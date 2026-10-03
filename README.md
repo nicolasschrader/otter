@@ -47,6 +47,13 @@ including independent sessions preserved during migration. Other browsers, nativ
 CLI sessions and API keys stay signed in. A failed hop stops the flow; it must not silently
 claim success. The flow does not rely on best-effort back-channel notification delivery.
 
+The pinned OAuth provider has a small pnpm patch: back-channel requests use `redirect:
+"manual"` because Workers rejects `"error"`. Its existing status check rejects redirects;
+logout tokens are never forwarded to a redirected URL. A Worker integration assertion
+verifies the signed notification actually reaches Drive. Remove the patch when upstream
+supports Workers. Browser form pages use `strict-origin` to retain the Origin CSRF check,
+and CSP permits only the next service and the fixed final application destination.
+
 Mail's private `IdentityLifecycle` entrypoint disconnects revoked sessions and removes Mail
 application data on account deletion. Drive receives signed logout/deletion events. Deletion
 fails closed until owned Drive documents/shared drives have been released. Drive's own

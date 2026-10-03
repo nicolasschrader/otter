@@ -1,0 +1,14 @@
+diff --git a/dist/authorize-CLuqtSXQ.mjs b/dist/authorize-CLuqtSXQ.mjs
+index 52dbf4ee9e5fd9ef25f9eaf5deea8ff2cc584c63..b9355662a64277bac0c4338f816f2fde4e2ea0d1 100644
+--- a/dist/authorize-CLuqtSXQ.mjs
++++ b/dist/authorize-CLuqtSXQ.mjs
+@@ -348,7 +348,8 @@ async function deliverBackchannelLogoutTokens(ctx, plan) {
+ 				},
+ 				body: new URLSearchParams({ logout_token: token }),
+ 				signal: AbortSignal.timeout(BACKCHANNEL_DISPATCH_TIMEOUT_MS),
+-				redirect: "error"
++				// Workers supports manual redirects; the status check below rejects 3xx.
++				redirect: "manual"
+ 			});
+ 			if (response.status !== 200 && response.status !== 204) logger.warn(`back-channel logout to client ${client.clientId} returned ${response.status}`);
+ 		} catch (error) {

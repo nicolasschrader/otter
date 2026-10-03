@@ -322,6 +322,26 @@ it("issues Drive tokens under the central issuer and rejects invalid redirects a
       await request(`/v1/auth/oauth2/authorize?${query}`, { headers: { cookie: signed.cookie } }),
     ),
   ).not.toContain("https://usercontent.otterware.app");
+  // Exercise the actual Worker fetch implementation, not a Node-only mock.
+  // Cloudflare rejects redirect: "error" before dispatching the notification.
+  const before = lifecycle.length;
+  expect(
+    (await request("/v1/auth/sign-out", json({}, { cookie: signed.cookie, origin: accounts })))
+      .status,
+  ).toBe(200);
+  const notification = lifecycle
+    .slice(before)
+    .map((value) => JSON.parse(value) as { drive?: string })
+    .find((value) => value.drive);
+  expect(notification).toBeDefined();
+  const logoutToken = new URLSearchParams(notification!.drive).get("logout_token")!;
+  const { payload } = await jwtVerify(logoutToken, createLocalJWKSet(keys), {
+    issuer: `${accounts}/v1/auth`,
+    audience: "otter-drive",
+  });
+  expect(payload.sub).toBe(signed.user.id);
+  expect(payload.sid).toBeTypeOf("string");
+  expect(payload.events).toEqual({ "http://schemas.openid.net/event/backchannel-logout": {} });
 });
 
 it("rejects untrusted Mail callbacks and content-origin sign-in", async () => {
@@ -443,12 +463,14 @@ it("ends current Accounts and legacy Mail browser sessions while preserving othe
     true,
   );
   expect(start.status).toBe(200);
+  expect(start.headers.get("referrer-policy")).toBe("strict-origin");
   expect(await start.text()).toContain(`action="${accounts}/otter/sign-out"`);
   const central = await request(
     "/otter/sign-out",
     form("mail", mail, signed.cookie, `Bearer ${native.token}`),
   );
   expect(central.status).toBe(200);
+  expect(central.headers.get("referrer-policy")).toBe("strict-origin");
   expect(central.headers.get("set-cookie")).toContain("Max-Age=0");
   expect(await central.text()).toContain(`action="${mail}/v1/auth/browser-sign-out"`);
   expect(
@@ -462,6 +484,10 @@ it("ends current Accounts and legacy Mail browser sessions while preserving othe
     true,
   );
   expect(finish.status).toBe(200);
+  expect(finish.headers.get("referrer-policy")).toBe("strict-origin");
+  expect(finish.headers.get("content-security-policy")).toContain(
+    `form-action https://drive.otterware.app ${app};`,
+  );
   expect(await finish.text()).toContain(
     'action="https://drive.otterware.app/api/auth/browser-sign-out"',
   );

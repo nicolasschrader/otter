@@ -18,11 +18,20 @@ export async function logoutDestination(c: Context<App>) {
 
 export function continueLogout(c: Context<App>, target: string, app: string) {
   const nonce = crypto.randomUUID();
+  const destination =
+    app === "mail"
+      ? c.env.APP_ORIGIN
+      : app === "drive"
+        ? c.env.DRIVE_ORIGIN
+        : c.env.BETTER_AUTH_URL;
   c.header("Cache-Control", "no-store");
-  c.header("Referrer-Policy", "no-referrer");
+  // Form POSTs under no-referrer carry Origin: null. Keep the origin for
+  // the next service's CSRF check without sharing this page's path or query.
+  c.header("Referrer-Policy", "strict-origin");
   c.header(
     "Content-Security-Policy",
-    `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; form-action ${new URL(target).origin}; frame-ancestors 'none'; base-uri 'none'`,
+    // Browsers apply form-action to Drive's final redirect as well as the POST.
+    `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; form-action ${new URL(target).origin} ${destination}; frame-ancestors 'none'; base-uri 'none'`,
   );
   return c.html(html`<!doctype html>
     <html lang="en">

@@ -200,7 +200,7 @@ routes.post("/delete-account", async (c) => {
 function page(c: Context<App>, title: string, content: ReturnType<typeof html>, query = "") {
   const nonce = crypto.randomUUID();
   c.header("Cache-Control", "no-store");
-  c.header("Referrer-Policy", "no-referrer");
+  c.header("Referrer-Policy", "strict-origin");
   c.header(
     "Content-Security-Policy",
     `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
