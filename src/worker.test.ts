@@ -96,6 +96,7 @@ beforeAll(async () => {
             MAIL_AUTH_URL: mail,
             APP_ORIGIN: app,
             DRIVE_ORIGIN: "https://drive.otterware.app",
+            SITE_ORIGIN: "https://otterware.app",
             COOKIE_DOMAIN: "mail.otterware.app",
             BETTER_AUTH_SECRET: secret,
             GOOGLE_CLIENT_ID: "google-test",
@@ -452,7 +453,7 @@ function form(app: string, origin: string, cookie = "", authorization?: string):
 
 it("only tells trusted app origins whether the browser has an Accounts session", async () => {
   const signed = await signIn();
-  for (const origin of [app, "https://drive.otterware.app"]) {
+  for (const origin of [app, "https://drive.otterware.app", "https://otterware.app"]) {
     const response = await request("/otter/session", {
       headers: { origin, cookie: signed.cookie },
     });

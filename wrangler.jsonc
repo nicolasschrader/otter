@@ -23,6 +23,7 @@
     "MAIL_AUTH_URL": "https://relay.mail.otterware.app",
     "APP_ORIGIN": "https://mail.otterware.app",
     "DRIVE_ORIGIN": "https://drive.otterware.app",
+    "SITE_ORIGIN": "https://otterware.app",
     "COOKIE_DOMAIN": "mail.otterware.app",
     "GOOGLE_CLIENT_ID": "187875144740-aspevse90oidb4ra3t2fcdfmbagm6jep.apps.googleusercontent.com",
     "GOOGLE_IOS_CLIENT_ID": "187875144740-tegr2te43tofcdogbr72tesmfcg3vbk3.apps.googleusercontent.com,187875144740-vu3ordog4vcqnn0nvh2o4jocvtbkbbdi.apps.googleusercontent.com",

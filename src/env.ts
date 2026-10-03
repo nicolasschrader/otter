@@ -13,6 +13,8 @@ export interface Env {
   MAIL_AUTH_URL: string;
   APP_ORIGIN: string;
   DRIVE_ORIGIN: string;
+  /** otterware.app, the apps' site: its nav asks whether this browser is signed in. */
+  SITE_ORIGIN: string;
   COOKIE_DOMAIN?: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_IOS_CLIENT_ID?: string;

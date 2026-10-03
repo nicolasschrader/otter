@@ -14,7 +14,8 @@ const routes = new Hono<App>();
 // A credentialed check only exposes whether this browser can reuse its login.
 routes.get("/session", async (c) => {
   const origin = c.req.header("origin") ?? "";
-  if (![c.env.APP_ORIGIN, c.env.DRIVE_ORIGIN].includes(origin)) throw new HTTPException(403);
+  if (![c.env.APP_ORIGIN, c.env.DRIVE_ORIGIN, c.env.SITE_ORIGIN].includes(origin))
+    throw new HTTPException(403);
   c.header("Access-Control-Allow-Origin", origin);
   c.header("Access-Control-Allow-Credentials", "true");
   c.header("Vary", "Origin");
@@ -173,6 +174,7 @@ routes.get("/account", async (c) => {
             ><span class="arrow">${icon("arrow")}</span></a
           >
         </nav>
+        <p class="fine"><a href=${c.env.SITE_ORIGIN}>More about Otterware's apps</a></p>
       </section>
       <section class="settings" aria-label="Account settings">
         <div class="row">
