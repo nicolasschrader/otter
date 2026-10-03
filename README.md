@@ -13,7 +13,8 @@ and `pnpm build`. Tests run the real Worker and D1 with a fake Google signer, a 
 Mail lifecycle service, and real OIDC code/PKCE exchanges. No production data is used.
 
 `wrangler.jsonc` owns the Worker, custom domain, D1 binding and private Mail service
-binding. SQL migrations live in `migrations/`. `pnpm deploy` applies them and deploys.
+binding. SQL migrations live in `migrations/`. `pnpm run deploy` applies them and deploys. Pushes to `main` run typechecking and the
+integration tests in Cloudflare Workers Builds, then apply migrations and deploy.
 Production requires the `BETTER_AUTH_SECRET` and `GOOGLE_WEB_CLIENT_SECRET` secrets.
 Retain the original Mail auth secret: existing session signatures and encrypted signing
 keys depend on it. Never store secrets or database exports in Git.
