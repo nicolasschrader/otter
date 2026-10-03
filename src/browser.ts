@@ -36,32 +36,115 @@ export function continueLogout(c: Context<App>, target: string, app: string) {
   return c.html(html`<!doctype html>
     <html lang="en">
       <head>
+        <meta charset="utf-8" />
+        <meta name="color-scheme" content="light dark" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <title>Signing out · Otter</title>
         <style nonce="${nonce}">
           :root {
             color-scheme: light dark;
-            font-family: system-ui;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+            --canvas: light-dark(#fff, #181818);
+            --frame: light-dark(#f9f9f9, #202020);
+            --text: light-dark(#0d0d0d, #ececec);
+            --muted: light-dark(#5d5d5d, #a3a3a3);
+            --line: light-dark(#e8e8e8, #2c2c2c);
+            background: var(--frame);
+            color: var(--text);
+          }
+          * {
+            box-sizing: border-box;
           }
           body {
-            max-width: 420px;
-            margin: 20vh auto;
-            padding: 24px;
+            margin: 0;
+          }
+          header {
+            height: 42px;
+            padding: 12px 16px;
+            font-size: 14px;
+            font-weight: 500;
+            letter-spacing: -0.025em;
+          }
+          main {
+            min-height: calc(100svh - 46px);
+            margin: 0 4px 4px;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: var(--canvas);
+            display: grid;
+            place-items: center;
+            padding: 32px;
+          }
+          .status {
+            width: 100%;
+            max-width: 360px;
+            text-align: center;
+          }
+          h1 {
+            margin: 20px 0 10px;
+            font-size: 24px;
+            font-weight: 500;
+            letter-spacing: -0.035em;
+          }
+          p {
+            margin: 0;
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 1.6;
+          }
+          .spinner {
+            width: 24px;
+            height: 24px;
+            margin: auto;
+            border: 2px solid var(--line);
+            border-top-color: var(--text);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+          }
+          form {
+            margin-top: 24px;
           }
           button {
             font: inherit;
-            padding: 12px 20px;
+            font-size: 14px;
+            padding: 10px 16px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: var(--canvas);
+            color: var(--text);
+            cursor: pointer;
+          }
+          button:focus-visible {
+            outline: 2px solid var(--text);
+            outline-offset: 3px;
+          }
+          @keyframes spin {
+            to {
+              transform: rotate(360deg);
+            }
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .spinner {
+              animation: none;
+            }
           }
         </style>
       </head>
       <body>
-        <h1>Signing out of Otter</h1>
-        <p>Ending Mail and Drive sessions in this browser.</p>
-        <form method="post" action="${target}">
-          <input type="hidden" name="app" value="${app}" /><button>Continue signing out</button>
-        </form>
+        <header>Otter</header>
+        <main>
+          <div class="status" role="status">
+            <div class="spinner" aria-hidden="true"></div>
+            <h1>Signing out…</h1>
+            <p>Just a moment.</p>
+            <form method="post" action="${target}">
+              <input type="hidden" name="app" value="${app}" />
+              <button>Continue signing out</button>
+            </form>
+          </div>
+        </main>
         <script nonce="${nonce}">
-          ${raw("document.querySelector('form').requestSubmit();")};
+          ${raw("const form = document.querySelector('form'); form.hidden = true; setTimeout(() => { form.hidden = false; }, 1500); form.requestSubmit();")};
         </script>
       </body>
     </html>`);
