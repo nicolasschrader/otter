@@ -1,0 +1,387 @@
+import { createServer, type Server } from "node:http";
+import { readFileSync, readdirSync } from "node:fs";
+import { build } from "esbuild";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet, jwtVerify } from "jose";
+import { beforeAll, afterAll, it, expect } from "vite-plus/test";
+
+const accounts = "https://accounts.otterware.app";
+const mail = "https://relay.mail.otterware.app";
+const app = "https://mail.otterware.app";
+const secret = "test-secret-that-is-long-enough-for-better-auth";
+let runtime: Miniflare;
+let google: Server;
+let privateKey: CryptoKey;
+let sequence = 0;
+const lifecycle: string[] = [];
+
+beforeAll(async () => {
+  const pair = await generateKeyPair("RS256");
+  privateKey = pair.privateKey;
+  const jwk = { ...(await exportJWK(pair.publicKey)), kid: "google", alg: "RS256" };
+  google = createServer((_req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ keys: [jwk] }));
+  });
+  await new Promise<void>((resolve) => google.listen(0, "127.0.0.1", resolve));
+  const googlePort = (google.address() as { port: number }).port;
+  const bundle = await build({
+    entryPoints: ["src/worker.ts"],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    target: "es2023",
+    external: ["cloudflare:workers", "node:*"],
+    conditions: ["workerd", "worker", "browser"],
+  });
+  runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      workers: [
+        {
+          name: "test",
+          modules: true,
+          compatibilityDate: "2026-09-01",
+          serviceBindings: { ACCOUNTS: "accounts", MAIL: "mail" },
+          script: `export default { fetch(request, env) {
+            const headers = new Headers(request.headers);
+            const origin = headers.get('x-test-origin');
+            if (origin) headers.set('origin', origin);
+            headers.delete('x-test-origin');
+            const target = headers.get('x-test-legacy') ? env.MAIL : env.ACCOUNTS;
+            headers.delete('x-test-legacy');
+            return target.fetch(new Request(request, { headers }));
+          } };`,
+        },
+        {
+          name: "accounts",
+          modules: true,
+          script: bundle.outputFiles[0]!.text,
+          compatibilityDate: "2026-09-01",
+          compatibilityFlags: ["nodejs_compat"],
+          d1Databases: { DB: "identity" },
+          serviceBindings: { MAIL: { name: "mail", entrypoint: "Lifecycle" } },
+          bindings: {
+            BETTER_AUTH_URL: accounts,
+            MAIL_AUTH_URL: mail,
+            APP_ORIGIN: app,
+            DRIVE_ORIGIN: "https://drive.otterware.app",
+            COOKIE_DOMAIN: "mail.otterware.app",
+            BETTER_AUTH_SECRET: secret,
+            GOOGLE_CLIENT_ID: "google-test",
+            GOOGLE_WEB_CLIENT_ID: "google-test",
+            GOOGLE_WEB_CLIENT_SECRET: "test",
+            GOOGLE_JWKS_URL: `http://127.0.0.1:${googlePort}/jwks`,
+          },
+        },
+        {
+          name: "mail",
+          modules: true,
+          compatibilityDate: "2026-09-01",
+          serviceBindings: {
+            ACCOUNTS: { name: "accounts", entrypoint: "MailIdentity" },
+            RECORD: async (req) => {
+              lifecycle.push(await req.text());
+              return new Response(null);
+            },
+          },
+          script: `
+      import { WorkerEntrypoint } from 'cloudflare:workers';
+      export class Lifecycle extends WorkerEntrypoint {
+        async disconnect(user, session) { await this.env.RECORD.fetch('http://record/', { method: 'POST', body: JSON.stringify({ user, session }) }); }
+        async deleteUser(user) { await this.disconnect(user); }
+      }
+      export default { async fetch(request, env) {
+        if (new URL(request.url).pathname === '/session') return Response.json(await env.ACCOUNTS.getSession(Object.fromEntries(request.headers)));
+        return env.ACCOUNTS.fetch(request);
+      } };
+    `,
+        },
+      ],
+    }),
+  );
+  const db = await runtime.getD1Database("DB", "accounts");
+  for (const name of readdirSync("migrations").sort()) {
+    const statements = readFileSync(`migrations/${name}`, "utf8")
+      .replace(/^\s*--.*$/gm, "")
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await db.batch(statements.map((sql) => db.prepare(sql)));
+  }
+}, 60_000);
+
+afterAll(async () => {
+  await runtime?.dispose();
+  google?.close();
+});
+
+async function request(path: string, init?: RequestInit, legacy = false) {
+  const worker = await runtime.getWorker("test");
+  const headers = new Headers(init?.headers);
+  if (headers.has("origin")) {
+    headers.set("x-test-origin", headers.get("origin")!);
+    headers.delete("origin");
+  }
+  if (legacy) headers.set("x-test-legacy", "1");
+  return worker.fetch(`${legacy ? mail : accounts}${path}`, {
+    redirect: "manual",
+    ...init,
+    headers: Object.fromEntries(headers),
+  } as Parameters<typeof worker.fetch>[1]);
+}
+function json(body: unknown, headers: Record<string, string> = {}): RequestInit {
+  return {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  };
+}
+type TestResponse = Awaited<ReturnType<typeof request>>;
+function cookies(response: TestResponse) {
+  return response.headers
+    .getSetCookie()
+    .map((v) => v.split(";")[0])
+    .join("; ");
+}
+async function signIn(legacy = false, email = `test-${++sequence}@otter.example`) {
+  const token = await new SignJWT({ email, email_verified: true, name: "Example" })
+    .setProtectedHeader({ alg: "RS256", kid: "google" })
+    .setIssuer("https://accounts.google.com")
+    .setAudience("google-test")
+    .setSubject(email)
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(privateKey);
+  const response = await request(
+    "/v1/auth/sign-in/social",
+    json({ provider: "google", idToken: { token } }),
+    legacy,
+  );
+  expect(response.status, await response.clone().text()).toBe(200);
+  return {
+    response,
+    cookie: cookies(response),
+    ...((await response.json()) as { token: string; user: { id: string; email: string } }),
+  };
+}
+async function redirect(response: TestResponse) {
+  if (response.status === 200) return ((await response.json()) as { url: string }).url;
+  expect(response.status, await response.clone().text()).toBe(302);
+  return response.headers.get("location")!;
+}
+
+it("publishes the neutral issuer with isolated cookies and no public RPC routes", async () => {
+  const config = await (await request("/v1/auth/.well-known/openid-configuration")).json();
+  expect(config).toMatchObject({
+    issuer: `${accounts}/v1/auth`,
+    code_challenge_methods_supported: ["S256"],
+  });
+  const user = await signIn();
+  expect(user.response.headers.get("set-cookie")).not.toContain("Domain=");
+  expect(user.cookie).toContain("__Host-otter-accounts.session_token=");
+  expect((await request("/mail/start", json({}))).status).toBe(404);
+});
+
+it("keeps native Mail credentials, cookie names, and user IDs compatible", async () => {
+  const native = await signIn(true, "existing@otter.example");
+  expect(native.response.headers.get("set-cookie")).toContain("Domain=mail.otterware.app");
+  const session = await request(
+    "/session",
+    { headers: { authorization: `Bearer ${native.token}` } },
+    true,
+  );
+  expect(await session.json()).toMatchObject({ user: { id: native.user.id } });
+  const browser = await signIn(false, "existing@otter.example");
+  expect(browser.user.id).toBe(native.user.id);
+  expect(
+    await (await request("/session", { headers: { cookie: native.cookie } }, true)).json(),
+  ).toMatchObject({ user: { id: native.user.id } });
+});
+
+it("uses central OIDC for Mail browser sign-in and validates state before issuing a Mail cookie", async () => {
+  const signed = await signIn();
+  const started = await request(
+    "/v1/auth/sign-in/social",
+    json({ provider: "google", callbackURL: `${app}/app` }, { origin: app }),
+    true,
+  );
+  expect(started.status, await started.clone().text()).toBe(200);
+  const stateCookies = cookies(started);
+  const url = new URL(((await started.json()) as { url: string }).url);
+  expect(url.origin).toBe(accounts);
+  expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+  const authorized = await request(`${url.pathname}${url.search}`, {
+    headers: { cookie: signed.cookie, accept: "text/html" },
+  });
+  const callback = new URL(await redirect(authorized));
+  const rejected = await request(`${callback.pathname}${callback.search}`, undefined, true);
+  expect(rejected.status).toBe(400);
+  const completed = await request(
+    `${callback.pathname}${callback.search}`,
+    { headers: { cookie: stateCookies } },
+    true,
+  );
+  expect(completed.status, await completed.clone().text()).toBe(302);
+  expect(completed.headers.get("location")).toBe(`${app}/app`);
+  expect(completed.headers.get("set-cookie")).toContain("Domain=mail.otterware.app");
+  const mailSession = await request("/session", { headers: { cookie: cookies(completed) } }, true);
+  expect(await mailSession.json()).toMatchObject({ user: { id: signed.user.id } });
+  expect(
+    (
+      await request(
+        `${callback.pathname}${callback.search}`,
+        { headers: { cookie: stateCookies } },
+        true,
+      )
+    ).status,
+  ).toBe(400);
+});
+
+it("keeps Google's registered callback while returning new flows to their state cookie", async () => {
+  const started = await request(
+    "/v1/auth/sign-in/social",
+    json(
+      { provider: "google", callbackURL: `${accounts}/otter/account`, disableRedirect: true },
+      { origin: accounts },
+    ),
+  );
+  const url = new URL(((await started.json()) as { url: string }).url);
+  expect(url.searchParams.get("redirect_uri")).toBe(`${mail}/v1/auth/callback/google`);
+  const route = `/v1/auth/callback/google?state=${url.searchParams.get("state")}&error=access_denied`;
+  const returned = await request(route, undefined, true);
+  expect(returned.headers.get("location")).toBe(`${accounts}${route}`);
+  const failed = await request(route, { headers: { cookie: cookies(started) } });
+  expect(failed.headers.get("location")).toContain("error=access_denied");
+});
+
+it("issues Drive tokens under the central issuer and rejects invalid redirects and PKCE", async () => {
+  const signed = await signIn();
+  const verifier = "x".repeat(64);
+  const challenge = Buffer.from(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
+  ).toString("base64url");
+  const query = new URLSearchParams({
+    client_id: "otter-drive",
+    redirect_uri: "https://drive.otterware.app/api/auth/callback/otter",
+    response_type: "code",
+    scope: "openid profile email",
+    state: "state",
+    nonce: "nonce",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  });
+  const authorization = await request(`/v1/auth/oauth2/authorize?${query}`, {
+    headers: { cookie: signed.cookie },
+  });
+  const callback = new URL(await redirect(authorization));
+  const response = await request("/v1/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: "otter-drive",
+      redirect_uri: query.get("redirect_uri")!,
+      grant_type: "authorization_code",
+      code: callback.searchParams.get("code")!,
+      code_verifier: verifier,
+    }),
+  });
+  expect(response.status, await response.clone().text()).toBe(200);
+  const { id_token } = (await response.json()) as { id_token: string };
+  const keys = (await (await request("/v1/auth/jwks")).json()) as Parameters<
+    typeof createLocalJWKSet
+  >[0];
+  expect(
+    (
+      await jwtVerify(id_token, createLocalJWKSet(keys), {
+        issuer: `${accounts}/v1/auth`,
+        audience: "otter-drive",
+      })
+    ).payload,
+  ).toMatchObject({ sub: signed.user.id, nonce: "nonce" });
+  const oldDelete = await request(
+    "/v1/auth/delete-user",
+    json({}, { authorization: `Bearer ${signed.token}` }),
+    true,
+  );
+  expect(oldDelete.status).toBe(403);
+  query.set("redirect_uri", "https://usercontent.otterware.app/callback");
+  expect(
+    await redirect(
+      await request(`/v1/auth/oauth2/authorize?${query}`, { headers: { cookie: signed.cookie } }),
+    ),
+  ).not.toContain("https://usercontent.otterware.app");
+});
+
+it("rejects untrusted Mail callbacks and content-origin sign-in", async () => {
+  expect(
+    (
+      await request(
+        "/v1/auth/sign-in/social",
+        json({ provider: "google", callbackURL: "https://evil.example" }, { origin: app }),
+        true,
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await request(
+        "/v1/auth/sign-in/social",
+        json({ provider: "google" }, { origin: "https://usercontent.otterware.app" }),
+        true,
+      )
+    ).status,
+  ).toBe(403);
+});
+
+it("revokes existing Mail sessions and notifies Mail's private lifecycle endpoint", async () => {
+  const signed = await signIn(true);
+  const response = await request(
+    "/v1/auth/sign-out",
+    json({}, { authorization: `Bearer ${signed.token}` }),
+    true,
+  );
+  expect(response.status).toBe(200);
+  expect(
+    await (
+      await request("/session", { headers: { authorization: `Bearer ${signed.token}` } }, true)
+    ).json(),
+  ).toBeNull();
+  expect(lifecycle.some((event) => JSON.parse(event).user === signed.user.id)).toBe(true);
+});
+
+it("requires same-origin confirmation and deletes the identity and Mail sessions together", async () => {
+  const signed = await signIn();
+  const native = await signIn(true, signed.user.email);
+  expect(
+    (
+      await request(
+        "/otter/delete-account",
+        json({ confirmation: "DELETE" }, { cookie: signed.cookie }),
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await request(
+        "/otter/delete-account",
+        json({ confirmation: "wrong" }, { cookie: signed.cookie, origin: accounts }),
+      )
+    ).status,
+  ).toBe(400);
+  const deleted = await request(
+    "/otter/delete-account",
+    json({ confirmation: "DELETE" }, { cookie: signed.cookie, origin: accounts }),
+  );
+  expect(deleted.status, await deleted.clone().text()).toBe(200);
+  expect(
+    await (
+      await request("/session", { headers: { authorization: `Bearer ${native.token}` } }, true)
+    ).json(),
+  ).toBeNull();
+  const db = await runtime.getD1Database("DB", "accounts");
+  expect(
+    await db.prepare("SELECT id FROM user WHERE id=?").bind(signed.user.id).first(),
+  ).toBeNull();
+  expect(lifecycle.some((event) => JSON.parse(event).user === signed.user.id)).toBe(true);
+});

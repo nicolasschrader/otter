@@ -1,0 +1,25 @@
+import type { Auth } from "./auth.ts";
+import type { Db } from "./store.ts";
+
+export interface Env {
+  DB: D1Database;
+  MAIL: {
+    disconnect(userId: string, sessionId?: string): Promise<void>;
+    deleteUser(userId: string): Promise<void>;
+  };
+  BETTER_AUTH_URL: string;
+  BETTER_AUTH_SECRET: string;
+  MAIL_AUTH_URL: string;
+  APP_ORIGIN: string;
+  DRIVE_ORIGIN: string;
+  COOKIE_DOMAIN?: string;
+  GOOGLE_CLIENT_ID: string;
+  GOOGLE_IOS_CLIENT_ID?: string;
+  GOOGLE_WEB_CLIENT_ID: string;
+  GOOGLE_WEB_CLIENT_SECRET: string;
+  GOOGLE_JWKS_URL?: string;
+  /** Stops identity writes while importing the original Mail identity database. */
+  MAINTENANCE?: string;
+}
+
+export type App = { Bindings: Env; Variables: { db: Db; auth: Auth } };

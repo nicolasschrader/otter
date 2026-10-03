@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "otter-accounts",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [{ "pattern": "accounts.otterware.app", "custom_domain": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "otter-accounts",
+      "database_id": "10e8f94e-0bee-4ccf-be35-8ecf293617a8",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "services": [
+    { "binding": "MAIL", "service": "otter-mail-relay", "entrypoint": "IdentityLifecycle" },
+  ],
+  "vars": {
+    "BETTER_AUTH_URL": "https://accounts.otterware.app",
+    "MAIL_AUTH_URL": "https://relay.mail.otterware.app",
+    "APP_ORIGIN": "https://mail.otterware.app",
+    "DRIVE_ORIGIN": "https://drive.otterware.app",
+    "COOKIE_DOMAIN": "mail.otterware.app",
+    "GOOGLE_CLIENT_ID": "187875144740-aspevse90oidb4ra3t2fcdfmbagm6jep.apps.googleusercontent.com",
+    "GOOGLE_IOS_CLIENT_ID": "187875144740-tegr2te43tofcdogbr72tesmfcg3vbk3.apps.googleusercontent.com,187875144740-vu3ordog4vcqnn0nvh2o4jocvtbkbbdi.apps.googleusercontent.com",
+    "GOOGLE_WEB_CLIENT_ID": "187875144740-drhr59ablkv4ovonrjisd7fj5dv28d6o.apps.googleusercontent.com",
+  },
+  "observability": { "enabled": true },
+}
