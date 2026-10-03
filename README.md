@@ -39,6 +39,14 @@ Google's existing registered callback stays on the Mail relay. New OAuth flows c
 marker so the callback redirects to Accounts, where the original state cookie is verified.
 Gmail permissions, mailbox tokens and preferences remain entirely in Mail.
 
+Mail and Drive use `/otter/session` to automatically reuse a browser login. It exposes only
+a boolean, permits credentialed CORS only from the two application origins, and is never cached.
+Browser **Sign out of Otter** uses exact-origin POST navigation through Accounts, the Mail
+relay and Drive. Each service revokes the session presented by its own cookie and clears it,
+including independent sessions preserved during migration. Other browsers, native devices,
+CLI sessions and API keys stay signed in. A failed hop stops the flow; it must not silently
+claim success. The flow does not rely on best-effort back-channel notification delivery.
+
 Mail's private `IdentityLifecycle` entrypoint disconnects revoked sessions and removes Mail
 application data on account deletion. Drive receives signed logout/deletion events. Deletion
 fails closed until owned Drive documents/shared drives have been released. Drive's own

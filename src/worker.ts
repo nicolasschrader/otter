@@ -8,6 +8,7 @@ import identity from "./identity.ts";
 import mail from "./mail.ts";
 import { verification } from "./schema.ts";
 import { openDb } from "./store.ts";
+import { continueLogout, endSession, logoutDestination, requireOrigin } from "./browser.ts";
 
 const app = new Hono<App>();
 app.use(async (c, next) => {
@@ -34,6 +35,16 @@ app.route("/mail", mail);
 app.on(["GET", "POST"], "/v1/auth/*", async (c) => {
   const url = new URL(c.req.url);
   const legacy = url.origin === c.env.MAIL_AUTH_URL;
+  if (legacy && c.req.method === "POST" && url.pathname === "/v1/auth/browser-sign-out/start") {
+    requireOrigin(c, [c.env.APP_ORIGIN]);
+    return continueLogout(c, `${c.env.BETTER_AUTH_URL}/otter/sign-out`, "mail");
+  }
+  if (legacy && c.req.method === "POST" && url.pathname === "/v1/auth/browser-sign-out") {
+    requireOrigin(c, [c.env.BETTER_AUTH_URL]);
+    const app = await logoutDestination(c);
+    await endSession(c);
+    return continueLogout(c, `${c.env.DRIVE_ORIGIN}/api/auth/browser-sign-out`, app);
+  }
   // Google's existing registered callback remains valid. Route new flows to the
   // host that owns their state cookie, then let Better Auth verify it normally.
   if (legacy && url.pathname === "/v1/auth/callback/google" && url.searchParams.has("state")) {

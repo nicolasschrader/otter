@@ -61,6 +61,17 @@ beforeAll(async () => {
           compatibilityFlags: ["nodejs_compat"],
           d1Databases: { DB: "identity" },
           serviceBindings: { MAIL: { name: "mail", entrypoint: "Lifecycle" } },
+          outboundService: async (request) => {
+            if (new URL(request.url).origin === "https://drive.otterware.app") {
+              lifecycle.push(JSON.stringify({ drive: await request.text() }));
+              return new Response(null, { status: 204 });
+            }
+            return fetch(request.url, {
+              method: request.method,
+              headers: Object.fromEntries(request.headers),
+              body: request.body ? await request.arrayBuffer() : undefined,
+            });
+          },
           bindings: {
             BETTER_AUTH_URL: accounts,
             MAIL_AUTH_URL: mail,
@@ -384,4 +395,115 @@ it("requires same-origin confirmation and deletes the identity and Mail sessions
     await db.prepare("SELECT id FROM user WHERE id=?").bind(signed.user.id).first(),
   ).toBeNull();
   expect(lifecycle.some((event) => JSON.parse(event).user === signed.user.id)).toBe(true);
+});
+
+function form(app: string, origin: string, cookie = "", authorization?: string): RequestInit {
+  return {
+    method: "POST",
+    headers: {
+      origin,
+      cookie,
+      ...(authorization ? { authorization } : {}),
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({ app }),
+  };
+}
+
+it("only tells trusted app origins whether the browser has an Accounts session", async () => {
+  const signed = await signIn();
+  for (const origin of [app, "https://drive.otterware.app"]) {
+    const response = await request("/otter/session", {
+      headers: { origin, cookie: signed.cookie },
+    });
+    expect(await response.json()).toEqual({ signedIn: true });
+    expect(response.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(response.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await (await request("/otter/session", { headers: { origin } })).json()).toEqual({
+      signedIn: false,
+    });
+  }
+  for (const origin of ["https://usercontent.otterware.app", "https://evil.example", ""]) {
+    const response = await request("/otter/session", {
+      headers: { origin, cookie: signed.cookie },
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  }
+});
+
+it("ends current Accounts and legacy Mail browser sessions while preserving other devices", async () => {
+  const signed = await signIn();
+  const legacy = await signIn(true, signed.user.email);
+  const native = await signIn(true, signed.user.email);
+  const start = await request(
+    "/v1/auth/browser-sign-out/start",
+    form("mail", app, legacy.cookie),
+    true,
+  );
+  expect(start.status).toBe(200);
+  expect(await start.text()).toContain(`action="${accounts}/otter/sign-out"`);
+  const central = await request(
+    "/otter/sign-out",
+    form("mail", mail, signed.cookie, `Bearer ${native.token}`),
+  );
+  expect(central.status).toBe(200);
+  expect(central.headers.get("set-cookie")).toContain("Max-Age=0");
+  expect(await central.text()).toContain(`action="${mail}/v1/auth/browser-sign-out"`);
+  expect(
+    await (
+      await request("/otter/session", { headers: { origin: app, cookie: signed.cookie } })
+    ).json(),
+  ).toEqual({ signedIn: false });
+  const finish = await request(
+    "/v1/auth/browser-sign-out",
+    form("mail", accounts, legacy.cookie),
+    true,
+  );
+  expect(finish.status).toBe(200);
+  expect(await finish.text()).toContain(
+    'action="https://drive.otterware.app/api/auth/browser-sign-out"',
+  );
+  expect(
+    await (await request("/session", { headers: { cookie: legacy.cookie } }, true)).json(),
+  ).toBeNull();
+  expect(
+    await (
+      await request("/session", { headers: { authorization: `Bearer ${native.token}` } }, true)
+    ).json(),
+  ).toMatchObject({ user: { id: signed.user.id } });
+  // Idempotent hops also clear cookies when the user was not signed into an app.
+  expect(
+    (await request("/otter/sign-out", form("drive", "https://drive.otterware.app"))).status,
+  ).toBe(200);
+  expect((await request("/v1/auth/browser-sign-out", form("drive", accounts), true)).status).toBe(
+    200,
+  );
+});
+
+it("rejects forged browser logout, unknown destinations and GET without ending sessions", async () => {
+  const signed = await signIn();
+  for (const origin of ["https://usercontent.otterware.app", "https://evil.example", ""]) {
+    expect((await request("/otter/sign-out", form("drive", origin, signed.cookie))).status).toBe(
+      403,
+    );
+    expect(
+      (await request("/v1/auth/browser-sign-out/start", form("mail", origin), true)).status,
+    ).toBe(403);
+    expect((await request("/v1/auth/browser-sign-out", form("mail", origin), true)).status).toBe(
+      403,
+    );
+  }
+  expect(
+    (await request("/otter/sign-out", form("https://evil.example", app, signed.cookie))).status,
+  ).toBe(400);
+  expect((await request("/otter/sign-out", { headers: { cookie: signed.cookie } })).status).toBe(
+    404,
+  );
+  expect(
+    await (
+      await request("/otter/session", { headers: { origin: app, cookie: signed.cookie } })
+    ).json(),
+  ).toEqual({ signedIn: true });
 });

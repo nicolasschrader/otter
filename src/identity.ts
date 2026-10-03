@@ -6,8 +6,32 @@ import { HTTPException } from "hono/http-exception";
 
 import { identityApps } from "./schema.ts";
 import type { App } from "./env.ts";
+import { continueLogout, endSession, logoutDestination, requireOrigin } from "./browser.ts";
 
 const routes = new Hono<App>();
+
+// A credentialed check only exposes whether this browser can reuse its login.
+routes.get("/session", async (c) => {
+  const origin = c.req.header("origin") ?? "";
+  if (![c.env.APP_ORIGIN, c.env.DRIVE_ORIGIN].includes(origin)) throw new HTTPException(403);
+  c.header("Access-Control-Allow-Origin", origin);
+  c.header("Access-Control-Allow-Credentials", "true");
+  c.header("Vary", "Origin");
+  const found = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
+  return c.json({ signedIn: Boolean(found) });
+});
+
+routes.post("/sign-out", async (c) => {
+  requireOrigin(c, [
+    c.env.APP_ORIGIN,
+    c.env.MAIL_AUTH_URL,
+    c.env.DRIVE_ORIGIN,
+    c.env.BETTER_AUTH_URL,
+  ]);
+  const app = await logoutDestination(c);
+  await endSession(c);
+  return continueLogout(c, `${c.env.MAIL_AUTH_URL}/v1/auth/browser-sign-out`, app);
+});
 
 const script = `
 const message = document.querySelector('#message');
@@ -96,6 +120,11 @@ routes.get("/account", async (c) => {
       <nav>
         <a href=${c.env.APP_ORIGIN}>Open Mail</a><a href=${c.env.DRIVE_ORIGIN}>Open Drive</a>
       </nav>
+      <form method="post" action="/otter/sign-out">
+        <input type="hidden" name="app" value="accounts" />
+        <button>Sign out of Otter</button>
+      </form>
+      <p>Signs out of Mail and Drive in this browser. Your other devices stay signed in.</p>
       <h2>Delete account</h2>
       <p>
         This removes your Otter identity, synced Mail settings and mailbox list, and signs out your
