@@ -2,6 +2,7 @@ import type { Auth } from "./auth.ts";
 import type { Db } from "./store.ts";
 
 export interface Env {
+  ASSETS?: Fetcher;
   DB: D1Database;
   MAIL: {
     disconnect(userId: string, sessionId?: string): Promise<void>;

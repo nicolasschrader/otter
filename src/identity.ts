@@ -1,10 +1,11 @@
 /** Browser sign-in and account management for the shared Otter identity. */
 import { eq } from "drizzle-orm";
-import { Hono, type Context } from "hono";
-import { html, raw } from "hono/html";
+import { Hono } from "hono";
+import { html } from "hono/html";
 import { HTTPException } from "hono/http-exception";
 
 import { identityApps } from "./schema.ts";
+import { icon, page } from "./page.ts";
 import type { App } from "./env.ts";
 import { continueLogout, endSession, logoutDestination, requireOrigin } from "./browser.ts";
 
@@ -42,15 +43,21 @@ async function request(path, body) {
   if (!response.ok) throw new Error(data.message || data.error || 'Please try again.');
   return data;
 }
-document.querySelector('#sign-in')?.addEventListener('click', async () => {
+document.querySelector('#sign-in')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
   try {
+    const retry = new URL(location.href);
+    retry.searchParams.delete('error');
+    retry.searchParams.delete('error_description');
     const data = await request('/v1/auth/sign-in/social', {
-      provider: 'google', callbackURL: location.origin + '/otter/account', disableRedirect: true,
+      provider: 'google', callbackURL: location.origin + '/otter/account',
+      errorCallbackURL: retry.href, disableRedirect: true,
       ...(document.body.dataset.query ? { oauth_query: document.body.dataset.query } : {}),
     });
     if (!data.url) throw new Error('Could not start sign-in.');
     location.assign(data.url);
-  } catch (error) { message.textContent = error.message; }
+  } catch (error) { message.textContent = error.message; button.disabled = false; }
 });
 document.querySelector('#consent')?.addEventListener('submit', async event => {
   event.preventDefault();
@@ -60,27 +67,47 @@ document.querySelector('#consent')?.addEventListener('submit', async event => {
     else if (data.redirect_uri) location.assign(data.redirect_uri);
   } catch (error) { message.textContent = error.message; }
 });
+const dialog = document.querySelector('#delete-dialog');
+document.querySelector('#delete-open')?.addEventListener('click', () => dialog.showModal());
+document.querySelector('#delete-cancel')?.addEventListener('click', () => dialog.close());
+document.querySelector('#confirmation')?.addEventListener('input', event => {
+  document.querySelector('#delete-submit').disabled = event.target.value !== 'DELETE';
+});
 document.querySelector('#delete')?.addEventListener('submit', async event => {
   event.preventDefault();
   const button = event.submitter;
+  const errorMessage = document.querySelector('#delete-message');
   button.disabled = true;
+  errorMessage.textContent = '';
   try {
     await request('/otter/delete-account', { confirmation: document.querySelector('#confirmation').value });
     location.assign('/otter/sign-in?deleted=1');
-  } catch (error) { message.textContent = error.message; button.disabled = false; }
+  } catch (error) { errorMessage.textContent = error.message; button.disabled = false; }
 });
 `;
 
-routes.get("/sign-in", (c) => {
+routes.get("/sign-in", async (c) => {
   const query = new URL(c.req.url).searchParams;
+  const error = query.get("error");
+  query.delete("error");
+  query.delete("error_description");
+  if (
+    !query.has("client_id") &&
+    !error &&
+    (await c.var.auth.api.getSession({ headers: c.req.raw.headers }))
+  )
+    return c.redirect("/otter/account");
   return page(
     c,
-    "Your Otter account",
+    "Welcome to Otter",
     html`
-      <p>One account for Otter Mail and Otter Drive. Sign in with Google to continue.</p>
-      ${query.has("deleted") ? html`<p>Your Otter account has been deleted.</p>` : ""}
-      <button id="sign-in">Continue with Google</button>
+      <p>One account for Mail and Drive.<br />Everything you need, together.</p>
+      ${query.has("deleted") ? html`<p class="notice" role="status">Your Otter account has been deleted.</p>` : ""}
+      ${error ? html`<p class="notice" role="status">${error === "access_denied" ? "Sign-in was cancelled. You can try again when you’re ready." : "Sign-in couldn't be completed. Please try again."}</p>` : ""}
+      <button id="sign-in" class="wide">${icon("google")}Continue with Google</button>
+      <p class="fine">Your mail and files stay in their own apps.</p>
     `,
+    script,
     query.has("client_id") ? query.toString() : "",
   );
 });
@@ -97,11 +124,12 @@ routes.get("/consent", (c) => {
         Otter Drive will receive your account ID, name, email address, and profile picture. Your
         mail stays in Otter Mail.
       </p>
-      <form id="consent">
+      <form id="consent" class="consent-actions">
         <button value="accept">Continue</button
         ><button class="secondary" value="deny">Cancel</button>
       </form>
     `,
+    script,
     query.toString(),
   );
 });
@@ -112,36 +140,93 @@ routes.get("/account", async (c) => {
   const linked = await c.var.db.query.identityApps.findFirst({
     where: eq(identityApps.userId, found.user.id),
   });
+  const fresh = Date.now() - found.session.createdAt.getTime() <= 10 * 60_000;
   return page(
     c,
     "Your Otter account",
     html`
-      <p>Signed in as <strong>${found.user.email}</strong>.</p>
-      <nav>
-        <a href=${c.env.APP_ORIGIN}>Open Mail</a><a href=${c.env.DRIVE_ORIGIN}>Open Drive</a>
-      </nav>
-      <form method="post" action="/otter/sign-out">
-        <input type="hidden" name="app" value="accounts" />
-        <button>Sign out of Otter</button>
-      </form>
-      <p>Signs out of Mail and Drive in this browser. Your other devices stay signed in.</p>
-      <h2>Delete account</h2>
-      <p>
-        This removes your Otter identity, synced Mail settings and mailbox list, and signs out your
-        devices. Your mail stays with your mail provider.
-      </p>
-      ${linked ? html`<p>This also signs you out of Drive and removes your API keys. First delete your personal Drive documents and transfer or delete any shared drives you own. Documents in shared drives owned by other people stay with them.</p>` : ""}
-      <p>Sign in within the last ten minutes before deleting your account.</p>
-      <button id="sign-in" class="secondary">Sign in again</button>
-      <form id="delete">
-        <label for="confirmation">Type DELETE to confirm</label
-        ><input id="confirmation" autocomplete="off" required pattern="DELETE" /><button
-          class="danger"
+      <header class="account-header">
+        <h1>Your account</h1>
+        <p>One place for your Otter account.</p>
+      </header>
+      <section class="profile" aria-label="Profile">
+        <span class="avatar" aria-hidden="true"
+          >${(found.user.name || found.user.email).slice(0, 1).toUpperCase()}</span
         >
-          Delete Otter account
-        </button>
-      </form>
+        <div class="profile-text">
+          <div class="profile-name">${found.user.name || "Otter account"}</div>
+          <div class="profile-email">${found.user.email}</div>
+        </div>
+        <span class="badge">${icon("google")}Google account</span>
+      </section>
+      <section aria-labelledby="apps-title">
+        <h2 id="apps-title">Your apps</h2>
+        <nav class="apps" aria-label="Your apps">
+          <a class="app" href=${c.env.APP_ORIGIN}
+            ><span class="app-mark">${icon("mail")}</span
+            ><span><strong>Otter Mail</strong><small>Open your inbox</small></span
+            ><span class="arrow">${icon("arrow")}</span></a
+          >
+          <a class="app" href=${c.env.DRIVE_ORIGIN}
+            ><span class="app-mark">${icon("drive")}</span
+            ><span><strong>Otter Drive</strong><small>Open your files</small></span
+            ><span class="arrow">${icon("arrow")}</span></a
+          >
+        </nav>
+      </section>
+      <section class="settings" aria-label="Account settings">
+        <div class="row">
+          <div>
+            <h2>Sign out</h2>
+            <p>Mail and Drive in this browser.<br />Your other devices stay signed in.</p>
+          </div>
+          <form method="post" action="/otter/sign-out">
+            <input type="hidden" name="app" value="accounts" /><button class="secondary">
+              Sign out of Otter
+            </button>
+          </form>
+        </div>
+        <div class="row">
+          <div>
+            <h2>Delete account</h2>
+            <p>Permanently remove your account and synced data.</p>
+          </div>
+          <button id="delete-open" class="danger-link">Delete account…</button>
+        </div>
+      </section>
+      <dialog id="delete-dialog" aria-labelledby="delete-title">
+        <h2 id="delete-title">Delete your Otter account?</h2>
+        <p>
+          This removes your account, synced Mail settings and mailbox list, and signs out your
+          devices. Your email stays with your mail provider.
+        </p>
+        ${linked ? html`<p>This also removes your Drive access and API keys. First delete your personal documents and transfer or delete shared drives you own. Documents in other people's shared drives stay with them.</p>` : ""}
+        ${
+          fresh
+            ? ""
+            : html`<p>For your security, sign in again before deleting your account.</p>
+                <button id="sign-in" class="secondary wide">${icon("google")}Sign in again</button>`
+        }
+        <form id="delete">
+          <label for="confirmation">Type DELETE to confirm</label
+          ><input
+            id="confirmation"
+            autocomplete="off"
+            required
+            pattern="DELETE"
+            ${fresh ? "" : "disabled"}
+          />
+          <p id="delete-message" role="alert"></p>
+          <div class="dialog-actions">
+            <button id="delete-cancel" type="button" class="secondary" autofocus>Cancel</button
+            ><button id="delete-submit" class="danger" disabled>Delete account</button>
+          </div>
+        </form>
+      </dialog>
     `,
+    script,
+    "",
+    "account",
   );
 });
 
@@ -196,110 +281,5 @@ routes.post("/delete-account", async (c) => {
   }
   return c.var.auth.api.deleteUser({ headers: c.req.raw.headers, body: {}, asResponse: true });
 });
-
-function page(c: Context<App>, title: string, content: ReturnType<typeof html>, query = "") {
-  const nonce = crypto.randomUUID();
-  c.header("Cache-Control", "no-store");
-  c.header("Referrer-Policy", "strict-origin");
-  c.header(
-    "Content-Security-Policy",
-    `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
-  );
-  return c.html(html`<!doctype html>
-    <html lang="en">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>${title} · Otter</title>
-        <style nonce=${nonce}>
-          :root {
-            color-scheme: light dark;
-            font-family: system-ui, sans-serif;
-            background: light-dark(#f8f8f7, #171717);
-            color: light-dark(#242424, #eee);
-          }
-          body {
-            margin: 0;
-            display: grid;
-            min-height: 100vh;
-            place-items: center;
-          }
-          main {
-            max-width: 420px;
-            padding: 40px;
-          }
-          h1 {
-            font-size: 26px;
-            letter-spacing: -0.6px;
-          }
-          h2 {
-            margin-top: 36px;
-            font-size: 18px;
-          }
-          p {
-            line-height: 1.6;
-            color: light-dark(#666, #aaa);
-          }
-          button,
-          input {
-            font: inherit;
-            box-sizing: border-box;
-            padding: 12px 16px;
-            border-radius: 8px;
-            border: 1px solid light-dark(#ddd, #444);
-            width: 100%;
-            margin-top: 12px;
-          }
-          button {
-            cursor: pointer;
-            background: light-dark(#252525, #eee);
-            color: light-dark(white, #181818);
-            font-weight: 600;
-          }
-          button:disabled {
-            opacity: 0.5;
-          }
-          .secondary {
-            background: transparent;
-            color: inherit;
-          }
-          .danger {
-            background: #a32c2c;
-            color: white;
-          }
-          label {
-            display: block;
-            margin-top: 24px;
-            font-size: 14px;
-          }
-          nav {
-            display: flex;
-            gap: 24px;
-          }
-          a {
-            color: inherit;
-          }
-          #message {
-            color: light-dark(#a32c2c, #ff9999);
-          }
-          small {
-            letter-spacing: 2px;
-            font-weight: 600;
-          }
-        </style>
-      </head>
-      <body data-query=${query}>
-        <main>
-          <small>OTTER</small>
-          <h1>${title}</h1>
-          ${content}
-          <p id="message" role="alert"></p>
-        </main>
-        <script nonce=${nonce}>
-          ${raw(script)};
-        </script>
-      </body>
-    </html>`);
-}
 
 export default routes;

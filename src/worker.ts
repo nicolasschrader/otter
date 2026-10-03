@@ -30,6 +30,7 @@ app.onError((error, c) => {
 });
 app.get("/", (c) => c.redirect("/otter/account"));
 app.get("/health", (c) => c.json({ service: "otter-accounts" }));
+app.get("/assets/*", (c) => c.env.ASSETS?.fetch(c.req.raw) ?? new Response(null, { status: 404 }));
 app.route("/otter", identity);
 app.route("/mail", mail);
 app.on(["GET", "POST"], "/v1/auth/*", async (c) => {

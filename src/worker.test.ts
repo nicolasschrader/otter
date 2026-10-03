@@ -14,6 +14,7 @@ let google: Server;
 let privateKey: CryptoKey;
 let sequence = 0;
 const lifecycle: string[] = [];
+const googleCodes = new Map<string, string>();
 
 beforeAll(async () => {
   const pair = await generateKeyPair("RS256");
@@ -48,6 +49,8 @@ beforeAll(async () => {
             const origin = headers.get('x-test-origin');
             if (origin) headers.set('origin', origin);
             headers.delete('x-test-origin');
+            if (headers.has('x-test-mode')) headers.set('sec-fetch-mode', headers.get('x-test-mode'));
+            headers.delete('x-test-mode');
             const target = headers.get('x-test-legacy') ? env.MAIL : env.ACCOUNTS;
             headers.delete('x-test-legacy');
             return target.fetch(new Request(request, { headers }));
@@ -62,6 +65,22 @@ beforeAll(async () => {
           d1Databases: { DB: "identity" },
           serviceBindings: { MAIL: { name: "mail", entrypoint: "Lifecycle" } },
           outboundService: async (request) => {
+            if (request.url === "https://www.googleapis.com/oauth2/v3/certs")
+              return Response.json({ keys: [jwk] });
+            if (request.url === "https://oauth2.googleapis.com/token") {
+              const body = new URLSearchParams(await request.text());
+              const token = googleCodes.get(body.get("code") ?? "");
+              expect(body.get("redirect_uri")).toBe(`${mail}/v1/auth/callback/google`);
+              expect(body.get("code_verifier")).toBeTruthy();
+              return token
+                ? Response.json({
+                    access_token: "fake-google-access",
+                    token_type: "Bearer",
+                    expires_in: 3600,
+                    id_token: token,
+                  })
+                : Response.json({ error: "invalid_grant" }, { status: 400 });
+            }
             if (new URL(request.url).origin === "https://drive.otterware.app") {
               lifecycle.push(JSON.stringify({ drive: await request.text() }));
               return new Response(null, { status: 204 });
@@ -134,6 +153,7 @@ async function request(path: string, init?: RequestInit, legacy = false) {
     headers.set("x-test-origin", headers.get("origin")!);
     headers.delete("origin");
   }
+  if (headers.has("sec-fetch-mode")) headers.set("x-test-mode", headers.get("sec-fetch-mode")!);
   if (legacy) headers.set("x-test-legacy", "1");
   return worker.fetch(`${legacy ? mail : accounts}${path}`, {
     redirect: "manual",
@@ -532,4 +552,108 @@ it("rejects forged browser logout, unknown destinations and GET without ending s
       await request("/otter/session", { headers: { origin: app, cookie: signed.cookie } })
     ).json(),
   ).toEqual({ signedIn: true });
+});
+
+it("returns a new Google browser sign-in to the original Mail deep link", async () => {
+  const destination = `${app}/all/inbox?from=login#message`;
+  const started = await request(
+    "/v1/auth/sign-in/social",
+    json({ provider: "google", callbackURL: destination }, { origin: app }),
+    true,
+  );
+  const authorize = new URL(((await started.json()) as { url: string }).url);
+  const login = new URL(
+    await redirect(
+      await request(authorize.pathname + authorize.search, { headers: { accept: "text/html" } }),
+    ),
+  );
+  expect(login.pathname).toBe("/otter/sign-in");
+  const beginGoogle = await request(
+    "/v1/auth/sign-in/social",
+    json(
+      {
+        provider: "google",
+        callbackURL: `${accounts}/otter/account`,
+        errorCallbackURL: login.href,
+        disableRedirect: true,
+        oauth_query: login.search.slice(1),
+      },
+      { origin: accounts },
+    ),
+  );
+  expect(beginGoogle.status, await beginGoogle.clone().text()).toBe(200);
+  const googleUrl = new URL(((await beginGoogle.json()) as { url: string }).url);
+  const code = `fake-google-code-${++sequence}`;
+  const email = `browser-${sequence}@otter.example`;
+  googleCodes.set(
+    code,
+    await new SignJWT({ email, email_verified: true, name: "Browser Example" })
+      .setProtectedHeader({ alg: "RS256", kid: "google" })
+      .setIssuer("https://accounts.google.com")
+      .setAudience("google-test")
+      .setSubject(email)
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(privateKey),
+  );
+  const googleCallback = `/v1/auth/callback/google?state=${googleUrl.searchParams.get("state")}&code=${code}`;
+  const relayCallback = await request(googleCallback, undefined, true);
+  expect(relayCallback.headers.get("location")).toBe(accounts + googleCallback);
+  const signed = await request(googleCallback, {
+    headers: { cookie: cookies(beginGoogle), accept: "text/html", "sec-fetch-mode": "navigate" },
+  });
+  const mailCallback = new URL(await redirect(signed));
+  expect(mailCallback.origin, mailCallback.href).toBe(mail);
+  expect(mailCallback.searchParams.has("code")).toBe(true);
+  const completed = await request(
+    mailCallback.pathname + mailCallback.search,
+    { headers: { cookie: cookies(started) } },
+    true,
+  );
+  expect(completed.headers.get("location")).toBe(destination);
+  const identity = await (
+    await request("/session", { headers: { cookie: cookies(completed) } }, true)
+  ).json();
+  expect(identity).toMatchObject({ user: { email } });
+  const status = await request("/otter/session", {
+    headers: { origin: app, cookie: cookies(signed) },
+  });
+  expect(await status.json()).toEqual({ signedIn: true });
+  const welcome = await request("/otter/sign-in", { headers: { cookie: cookies(signed) } });
+  expect(welcome.headers.get("location")).toBe("/otter/account");
+});
+
+it("returns Google cancellation to the branded page with a retryable app request", async () => {
+  const started = await request(
+    "/v1/auth/sign-in/social",
+    json({ provider: "google", callbackURL: `${app}/app` }, { origin: app }),
+    true,
+  );
+  const authorize = new URL(((await started.json()) as { url: string }).url);
+  const login = new URL(
+    await redirect(
+      await request(authorize.pathname + authorize.search, { headers: { accept: "text/html" } }),
+    ),
+  );
+  const body = {
+    provider: "google",
+    callbackURL: `${accounts}/otter/account`,
+    errorCallbackURL: login.href,
+    disableRedirect: true,
+    oauth_query: login.search.slice(1),
+  };
+  const begun = await request("/v1/auth/sign-in/social", json(body, { origin: accounts }));
+  const googleUrl = new URL(((await begun.json()) as { url: string }).url);
+  const cancelled = await request(
+    `/v1/auth/callback/google?state=${googleUrl.searchParams.get("state")}&error=access_denied`,
+    { headers: { cookie: cookies(begun) } },
+  );
+  const retry = new URL(cancelled.headers.get("location")!);
+  expect(retry.origin).toBe(accounts);
+  expect(retry.pathname).toBe("/otter/sign-in");
+  expect(retry.searchParams.get("client_id")).toBe("otter-mail");
+  const page = await request(retry.pathname + retry.search);
+  expect(await page.text()).toContain("Sign-in was cancelled.");
+  const second = await request("/v1/auth/sign-in/social", json(body, { origin: accounts }));
+  expect(second.status, await second.clone().text()).toBe(200);
 });

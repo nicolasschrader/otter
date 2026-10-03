@@ -5,6 +5,7 @@
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": true },
   "routes": [{ "pattern": "accounts.otterware.app", "custom_domain": true }],
   "d1_databases": [
     {
