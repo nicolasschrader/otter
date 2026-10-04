@@ -15,7 +15,8 @@ Mail lifecycle service, and real OIDC code/PKCE exchanges. No production data is
 `wrangler.jsonc` owns the Worker, custom domain, D1 binding and private Mail service
 binding. SQL migrations live in `migrations/`. `pnpm run deploy` applies them and deploys. Pushes to `main` run typechecking and the
 integration tests in Cloudflare Workers Builds, then apply migrations and deploy.
-Production requires the `BETTER_AUTH_SECRET` and `GOOGLE_WEB_CLIENT_SECRET` secrets.
+Production requires `BETTER_AUTH_SECRET`, `GOOGLE_AUTH_CLIENT_SECRET` (the current
+Otterware Web client), and the original `GOOGLE_WEB_CLIENT_SECRET` for compatibility.
 Retain the original Mail auth secret: existing session signatures and encrypted signing
 keys depend on it. Never store secrets or database exports in Git.
 
@@ -74,3 +75,29 @@ sessions and CLI keys remain in Drive; sharing permissions never live in Account
 6. Remove stale authentication rows from Mail while keeping its application profiles. After
    Accounts accepts writes, fix forward: switching to the old identity database would lose
    subsequent sign-ins, session revocations and account changes.
+
+## Google Cloud project and Calendar integration
+
+The shared Google project is [Otterware](https://console.cloud.google.com/home/dashboard?project=otterware),
+ID `otterware`, number `997327858649`.
+Google's Calendar API is enabled. Mail/Drive keep this service's existing issuer, database,
+canonical user IDs, sessions and signing keys. New Google sign-ins use
+`997327858649-hvcu3vfk5m83q9jid8g17pv6etmc491v.apps.googleusercontent.com`;
+the original Mail Web and native audiences remain trusted for existing apps.
+
+Calendar's Google Desktop client is
+`997327858649-lp9asje3r9shdf2iia4ce0vgbm0613n5.apps.googleusercontent.com`.
+Its ID and secret are stored as `T3CODE_GOOGLE_CLIENT_ID` (variable) and
+`T3CODE_GOOGLE_CLIENT_SECRET` (secret) in `otterware-app/otter-calendar` GitHub settings.
+`GOOGLE_CALENDAR_CLIENT_ID` trusts its ID tokens for native Otter sign-in. The Calendar API
+grant stays in Calendar; shared identity receives only the Google ID token.
+Google branding is verified; sensitive/restricted data-access review still requires updated
+demo evidence and Google approval. Mail's existing video is https://youtu.be/BDEHA3mwF9Y,
+but it shows the previous project IDs and does not cover Calendar's new client/scopes.
+
+For a browser/CLI OIDC integration, use discovery at
+`https://accounts.otterware.app/v1/auth/.well-known/openid-configuration`,
+S256 PKCE and `openid profile email`. Use the Otter `sub` as the canonical account ID.
+Dynamic client registration is disabled: add a fixed `otter-calendar` client in a SQL migration
+once Calendar's exact callback/logout URLs and lifecycle endpoints are implemented.
+Mail and Drive's existing registration, origins, cookies and lifecycle hooks stay unchanged.

@@ -23,12 +23,15 @@ const DAY_S = 24 * 60 * 60;
 
 export const googleKeys = (env: Env) => remoteKeys(env.GOOGLE_JWKS_URL || GOOGLE_JWKS_URL);
 
-/** The audiences of ID tokens from Otter Mail's own Google sign-ins (desktop, web and iPhone). */
+/** The audiences of ID tokens from Otter applications' Google sign-ins. */
 export const googleClientIds = (env: Env) =>
   [
+    env.GOOGLE_AUTH_CLIENT_ID,
     env.GOOGLE_WEB_CLIENT_ID,
     env.GOOGLE_CLIENT_ID,
+    env.GOOGLE_CALENDAR_CLIENT_ID,
     ...(env.GOOGLE_IOS_CLIENT_ID ?? "").split(","),
+    ...(env.GOOGLE_LEGACY_CLIENT_IDS ?? "").split(","),
   ].filter((id): id is string => Boolean(id));
 
 export function createAuth(env: Env, db: Db, legacy = false) {
@@ -44,7 +47,7 @@ export function createAuth(env: Env, db: Db, legacy = false) {
       google: {
         // The web client does the redirect sign-in; ID tokens may come from either app.
         clientId: googleClientIds(env),
-        clientSecret: env.GOOGLE_WEB_CLIENT_SECRET ?? "",
+        clientSecret: env.GOOGLE_AUTH_CLIENT_SECRET ?? env.GOOGLE_WEB_CLIENT_SECRET ?? "",
         redirectURI: `${env.MAIL_AUTH_URL}/v1/auth/callback/google`,
         verifyIdToken: async (token) => {
           try {

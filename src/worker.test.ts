@@ -70,6 +70,8 @@ beforeAll(async () => {
             if (request.url === "https://oauth2.googleapis.com/token") {
               const body = new URLSearchParams(await request.text());
               const token = googleCodes.get(body.get("code") ?? "");
+              expect(body.get("client_id")).toBe("new-google-web");
+              expect(body.get("client_secret")).toBe("new-test-secret");
               expect(body.get("redirect_uri")).toBe(`${mail}/v1/auth/callback/google`);
               expect(body.get("code_verifier")).toBeTruthy();
               return token
@@ -102,6 +104,10 @@ beforeAll(async () => {
             GOOGLE_CLIENT_ID: "google-test",
             GOOGLE_WEB_CLIENT_ID: "google-test",
             GOOGLE_WEB_CLIENT_SECRET: "test",
+            GOOGLE_AUTH_CLIENT_ID: "new-google-web",
+            GOOGLE_AUTH_CLIENT_SECRET: "new-test-secret",
+            GOOGLE_LEGACY_CLIENT_IDS: "legacy-google-native",
+            GOOGLE_CALENDAR_CLIENT_ID: "calendar-google",
             GOOGLE_JWKS_URL: `http://127.0.0.1:${googlePort}/jwks`,
           },
         },
@@ -176,11 +182,15 @@ function cookies(response: TestResponse) {
     .map((v) => v.split(";")[0])
     .join("; ");
 }
-async function signIn(legacy = false, email = `test-${++sequence}@otter.example`) {
+async function signIn(
+  legacy = false,
+  email = `test-${++sequence}@otter.example`,
+  audience = "google-test",
+) {
   const token = await new SignJWT({ email, email_verified: true, name: "Example" })
     .setProtectedHeader({ alg: "RS256", kid: "google" })
     .setIssuer("https://accounts.google.com")
-    .setAudience("google-test")
+    .setAudience(audience)
     .setSubject(email)
     .setIssuedAt()
     .setExpirationTime("1h")
@@ -202,6 +212,20 @@ async function redirect(response: TestResponse) {
   expect(response.status, await response.clone().text()).toBe(302);
   return response.headers.get("location")!;
 }
+
+it("preserves the account and existing sessions across Google OAuth projects", async () => {
+  const original = await signIn(true, "project-migration@otter.example", "legacy-google-native");
+  const current = await signIn(false, original.user.email, "new-google-web");
+  expect(current.user.id).toBe(original.user.id);
+  const calendar = await signIn(false, original.user.email, "calendar-google");
+  expect(calendar.user.id).toBe(original.user.id);
+  const session = await request(
+    "/session",
+    { headers: { authorization: `Bearer ${original.token}` } },
+    true,
+  );
+  expect(await session.json()).toMatchObject({ user: { id: original.user.id } });
+});
 
 it("publishes the neutral issuer with isolated cookies and no public RPC routes", async () => {
   const config = await (await request("/v1/auth/.well-known/openid-configuration")).json();

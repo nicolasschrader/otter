@@ -18,8 +18,13 @@ export interface Env {
   COOKIE_DOMAIN?: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_IOS_CLIENT_ID?: string;
+  GOOGLE_CALENDAR_CLIENT_ID?: string;
   GOOGLE_WEB_CLIENT_ID: string;
   GOOGLE_WEB_CLIENT_SECRET: string;
+  /** The shared Google sign-in client; legacy Mail clients remain trusted below. */
+  GOOGLE_AUTH_CLIENT_ID?: string;
+  GOOGLE_AUTH_CLIENT_SECRET?: string;
+  GOOGLE_LEGACY_CLIENT_IDS?: string;
   GOOGLE_JWKS_URL?: string;
   /** Stops identity writes while importing the original Mail identity database. */
   MAINTENANCE?: string;
