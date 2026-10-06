@@ -272,3 +272,19 @@ export const identityApps = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.appId] })],
 );
+
+/** Pending, single-use OAuth approvals for headless Code servers. */
+export const deviceCode = sqliteTable("device_code", {
+  id: text().primaryKey(),
+  deviceCode: text().notNull().unique(),
+  userCode: text().notNull().unique(),
+  userId: text().references(() => user.id, { onDelete: "cascade" }),
+  expiresAt: integer({ mode: "timestamp_ms" }).notNull(),
+  status: text().notNull(),
+  lastPolledAt: integer({ mode: "timestamp_ms" }),
+  pollingInterval: integer(),
+  clientId: text(),
+  scope: text(),
+  resources: text({ mode: "json" }).$type<string[]>(),
+  oauthClientId: text(),
+});

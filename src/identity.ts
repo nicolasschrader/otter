@@ -7,6 +7,7 @@ import { HTTPException } from "hono/http-exception";
 import { identityApps } from "./schema.ts";
 import { icon, page } from "./page.ts";
 import type { App } from "./env.ts";
+import { codeOrigin, codeRelayOrigin } from "./code.ts";
 import { continueLogout, endSession, logoutDestination, requireOrigin } from "./browser.ts";
 
 const routes = new Hono<App>();
@@ -14,7 +15,9 @@ const routes = new Hono<App>();
 // A credentialed check only exposes whether this browser can reuse its login.
 routes.get("/session", async (c) => {
   const origin = c.req.header("origin") ?? "";
-  if (![c.env.APP_ORIGIN, c.env.DRIVE_ORIGIN, c.env.SITE_ORIGIN].includes(origin))
+  if (
+    ![c.env.APP_ORIGIN, c.env.DRIVE_ORIGIN, c.env.SITE_ORIGIN, codeOrigin(c.env)].includes(origin)
+  )
     throw new HTTPException(403);
   c.header("Access-Control-Allow-Origin", origin);
   c.header("Access-Control-Allow-Credentials", "true");
@@ -29,6 +32,7 @@ routes.post("/sign-out", async (c) => {
     c.env.MAIL_AUTH_URL,
     c.env.DRIVE_ORIGIN,
     c.env.BETTER_AUTH_URL,
+    codeOrigin(c.env),
   ]);
   const app = await logoutDestination(c);
   await endSession(c);
@@ -102,7 +106,7 @@ routes.get("/sign-in", async (c) => {
     c,
     "Welcome to Otter",
     html`
-      <p>One account for Mail and Drive.<br />Everything you need, together.</p>
+      <p>One account for Mail, Drive and Code.<br />Everything you need, together.</p>
       ${query.has("deleted") ? html`<p class="notice" role="status">Your Otter account has been deleted.</p>` : ""}
       ${error ? html`<p class="notice" role="status">${error === "access_denied" ? "Sign-in was cancelled. You can try again when you’re ready." : "Sign-in couldn't be completed. Please try again."}</p>` : ""}
       <button id="sign-in" class="wide">${icon("google")}Continue with Google</button>
@@ -115,16 +119,21 @@ routes.get("/sign-in", async (c) => {
 
 routes.get("/consent", (c) => {
   const query = new URL(c.req.url).searchParams;
-  if (query.get("client_id") !== "otter-drive")
-    throw new HTTPException(400, { message: "Unknown app." });
+  const clientId = query.get("client_id");
+  const app =
+    clientId === "otter-drive"
+      ? "Otter Drive"
+      : ["otter-code-web", "otter-code-desktop", "otter-code-mobile", "otter-code-cli"].includes(
+            clientId ?? "",
+          )
+        ? "Otter Code"
+        : null;
+  if (!app) throw new HTTPException(400, { message: "Unknown app." });
   return page(
     c,
-    "Continue to Otter Drive",
+    `Continue to ${app}`,
     html`
-      <p>
-        Otter Drive will receive your account ID, name, email address, and profile picture. Your
-        mail stays in Otter Mail.
-      </p>
+      <p>${app} will receive your account ID, name, email address and profile picture.</p>
       <form id="consent" class="consent-actions">
         <button value="accept">Continue</button
         ><button class="secondary" value="deny">Cancel</button>
@@ -135,10 +144,74 @@ routes.get("/consent", (c) => {
   );
 });
 
+routes.get("/device", async (c) => {
+  const userCode = c.req.query("user_code") ?? "";
+  if (!/^[A-Za-z0-9-]{4,32}$/.test(userCode))
+    return page(
+      c,
+      "Connect Otter Code",
+      html`<p>Enter the code shown on your server.</p>
+        <form method="get">
+          <label for="user_code">Connection code</label
+          ><input id="user_code" name="user_code" required autocomplete="off" /><button>
+            Continue
+          </button>
+        </form>`,
+      "",
+    );
+  const found = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
+  if (!found)
+    return page(
+      c,
+      "Connect Otter Code",
+      html`<p>Sign in to approve the Code server connection.</p>
+        <button id="sign-in" class="wide">${icon("google")}Continue with Google</button>`,
+      script.replace(
+        "callbackURL: location.origin + '/otter/account'",
+        "callbackURL: location.href",
+      ),
+    );
+  const device = await c.var.auth.api.deviceVerify({
+    headers: c.req.raw.headers,
+    query: { user_code: userCode },
+  });
+  if (device.client_id !== "otter-code-cli")
+    throw new HTTPException(400, { message: "Unknown app or connection code." });
+  if (device.status !== "pending")
+    return page(
+      c,
+      "Connection reviewed",
+      html`<p>Return to your Code server to finish connecting.</p>`,
+      "",
+    );
+  return page(
+    c,
+    "Connect Otter Code",
+    html`
+      <p>
+        Connect the Code server displaying <strong>${userCode}</strong> to
+        <strong>${found.user.email}</strong>.
+      </p>
+      <p>Approve only if you started this connection on your own server.</p>
+      <form id="device">
+        <button value="approve">Connect server</button
+        ><button value="deny" class="secondary">Cancel</button>
+      </form>
+      <p id="device-result" role="status"></p>
+    `,
+    `document.querySelector('#device').addEventListener('submit', async event => {
+    event.preventDefault(); const action = event.submitter.value;
+    const response = await fetch('/v1/auth/device/' + action, { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ userCode: ${JSON.stringify(userCode)} }) });
+    document.querySelector('#device-result').textContent = response.ok ? 'Return to your Code server.' : 'Could not review this connection. Try again.';
+    if (response.ok) document.querySelector('#device').remove();
+  });`,
+  );
+});
+
 routes.get("/account", async (c) => {
   const found = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
   if (!found) return c.redirect("/otter/sign-in");
-  const linked = await c.var.db.query.identityApps.findFirst({
+  const linked = await c.var.db.query.identityApps.findMany({
     where: eq(identityApps.userId, found.user.id),
   });
   const fresh = Date.now() - found.session.createdAt.getTime() <= 10 * 60_000;
@@ -176,11 +249,19 @@ routes.get("/account", async (c) => {
         </nav>
         <p class="fine"><a href=${c.env.SITE_ORIGIN}>More about Otterware's apps</a></p>
       </section>
+      <a class="app" href=${codeOrigin(c.env)}
+        ><span class="app-mark">${icon("drive")}</span
+        ><span><strong>Otter Code</strong><small>Open your coding workspace</small></span
+        ><span class="arrow">${icon("arrow")}</span></a
+      >
       <section class="settings" aria-label="Account settings">
         <div class="row">
           <div>
             <h2>Sign out</h2>
-            <p>Mail and Drive in this browser.<br />Your other devices stay signed in.</p>
+            <p>
+              Mail, Drive and Code in this browser. Code connections authorized by this session also
+              end.
+            </p>
           </div>
           <form method="post" action="/otter/sign-out">
             <input type="hidden" name="app" value="accounts" /><button class="secondary">
@@ -202,7 +283,8 @@ routes.get("/account", async (c) => {
           This removes your account, synced Mail settings and mailbox list, and signs out your
           devices. Your email stays with your mail provider.
         </p>
-        ${linked ? html`<p>This also removes your Drive access and API keys. First delete your personal documents and transfer or delete shared drives you own. Documents in other people's shared drives stay with them.</p>` : ""}
+        ${linked.some((app) => app.appId === "otter-code") ? html`<p>This also removes your Code cloud connections, notification devices and personal Linear links. Projects and conversations stored on your machines stay there.</p>` : ""}
+        ${linked.some((app) => app.appId === "otter-drive") ? html`<p>This also removes your Drive access and API keys. First delete your personal documents and transfer or delete shared drives you own. Documents in other people's shared drives stay with them.</p>` : ""}
         ${
           fresh
             ? ""
@@ -246,16 +328,20 @@ routes.post("/delete-account", async (c) => {
   const body = await c.req.json<{ confirmation?: string }>();
   if (body.confirmation !== "DELETE")
     throw new HTTPException(400, { message: "Type DELETE to confirm." });
-  const linked = await c.var.db.query.identityApps.findFirst({
+  const linked = await c.var.db.query.identityApps.findMany({
     where: eq(identityApps.userId, found.user.id),
   });
-  if (linked) {
+  for (const app of [
+    { id: "otter-drive", name: "Drive", origin: c.env.DRIVE_ORIGIN, path: "/api/identity/delete" },
+    { id: "otter-code", name: "Code", origin: codeRelayOrigin(c.env), path: "/v1/identity/delete" },
+  ]) {
+    if (!linked.some((membership) => membership.appId === app.id)) continue;
     const now = Math.floor(Date.now() / 1000);
     const { token } = await c.var.auth.api.signJWT({
       body: {
         payload: {
           sub: found.user.id,
-          aud: "otter-drive",
+          aud: app.id,
           iat: now,
           exp: now + 60,
           jti: crypto.randomUUID(),
@@ -263,24 +349,22 @@ routes.post("/delete-account", async (c) => {
         },
       },
     });
-    // Fail closed: don't delete the identity until Drive has released it.
-    const response = await fetch(`${c.env.DRIVE_ORIGIN}/api/identity/delete`, {
+    // Each app releases its own data before the canonical identity is removed.
+    const response = await fetch(`${app.origin}${app.path}`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(15_000),
     }).catch(() => {
       throw new HTTPException(409, {
-        message: "Drive is unavailable. Your account has not been deleted; please try again.",
+        message: `${app.name} is unavailable. Your account has not been deleted; please try again.`,
       });
     });
-    if (!response.ok) {
-      const data = (await response.json().catch(() => ({}))) as { message?: string };
+    if (!response.ok)
       throw new HTTPException(409, {
-        message: data.message ?? "Drive couldn't release this account. Please try again.",
+        message: `${app.name} couldn't release this account. Please try again.`,
       });
-    }
-    await c.var.db.delete(identityApps).where(eq(identityApps.userId, found.user.id));
   }
+  await c.var.db.delete(identityApps).where(eq(identityApps.userId, found.user.id));
   return c.var.auth.api.deleteUser({ headers: c.req.raw.headers, body: {}, asResponse: true });
 });
 

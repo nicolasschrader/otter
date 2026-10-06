@@ -19,6 +19,18 @@ app.use(async (c, next) => {
   const db = openDb(c.env.DB);
   c.set("db", db);
   c.set("auth", createAuth(c.env, db, new URL(c.req.url).origin === c.env.MAIL_AUTH_URL));
+  // These public-client endpoints use bearer tokens/PKCE and never browser cookies.
+  const publicOAuth = [
+    "/v1/auth/oauth2/token",
+    "/v1/auth/oauth2/revoke",
+    "/v1/auth/code/session",
+  ].includes(c.req.path);
+  if (publicOAuth) {
+    c.header("Access-Control-Allow-Origin", "*");
+    c.header("Access-Control-Allow-Headers", "authorization, content-type");
+    c.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    if (c.req.method === "OPTIONS") return c.body(null, 204);
+  }
   c.header("Cache-Control", "no-store");
   c.header("Referrer-Policy", "no-referrer");
   await next();

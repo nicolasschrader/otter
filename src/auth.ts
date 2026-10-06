@@ -7,7 +7,7 @@
  * device, so Settings can list and sign out devices.
  */
 
-import { oauthProvider } from "@better-auth/oauth-provider";
+import { oauthDeviceAuthorization, oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
@@ -18,6 +18,7 @@ import { GOOGLE_JWKS_URL, remoteKeys, verifyGoogleJwt } from "./google-jwt.ts";
 import * as schema from "./schema.ts";
 import type { Db } from "./store.ts";
 import type { Env } from "./env.ts";
+import { codeIdentity, codeOAuthOptions } from "./code.ts";
 
 const DAY_S = 24 * 60 * 60;
 
@@ -77,7 +78,7 @@ export function createAuth(env: Env, db: Db, legacy = false) {
           });
           if (linked)
             throw new APIError("FORBIDDEN", {
-              message: `This account also signs in to Otter Drive. Manage deletion at ${env.BETTER_AUTH_URL}/otter/account.`,
+              message: `This account also signs in to other Otter apps. Manage deletion at ${env.BETTER_AUTH_URL}/otter/account.`,
             });
         },
       },
@@ -91,17 +92,14 @@ export function createAuth(env: Env, db: Db, legacy = false) {
         disableSettingJwtHeader: true,
       }),
       oauthProvider({
-        loginPage: `${env.BETTER_AUTH_URL}/otter/sign-in`,
-        consentPage: `${env.BETTER_AUTH_URL}/otter/consent`,
-        scopes: ["openid", "profile", "email"],
-        grantTypes: ["authorization_code"],
+        ...codeOAuthOptions(env),
         allowDynamicClientRegistration: false,
         clientPrivileges: () => false,
         customIdTokenClaims: async ({ user, metadata, scopes }) => {
-          if (metadata?.app === "otter-drive") {
+          if (metadata?.app === "otter-drive" || metadata?.app === "otter-code") {
             await db
               .insert(schema.identityApps)
-              .values({ userId: user.id, appId: "otter-drive" })
+              .values({ userId: user.id, appId: metadata.app })
               .onConflictDoNothing();
           }
           return {
@@ -112,6 +110,8 @@ export function createAuth(env: Env, db: Db, legacy = false) {
           };
         },
       }),
+      oauthDeviceAuthorization({ verificationUri: `${env.BETTER_AUTH_URL}/otter/device` }),
+      codeIdentity(env, db),
     ],
     databaseHooks: {
       session: {

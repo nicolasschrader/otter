@@ -83,6 +83,10 @@ beforeAll(async () => {
                   })
                 : Response.json({ error: "invalid_grant" }, { status: 400 });
             }
+            if (new URL(request.url).origin === "https://relay.code.otterware.app") {
+              lifecycle.push(JSON.stringify({ code: request.headers.get("authorization") }));
+              return new Response(null, { status: 204 });
+            }
             if (new URL(request.url).origin === "https://drive.otterware.app") {
               lifecycle.push(JSON.stringify({ drive: await request.text() }));
               return new Response(null, { status: 204 });
@@ -681,4 +685,223 @@ it("returns Google cancellation to the branded page with a retryable app request
   expect(await page.text()).toContain("Sign-in was cancelled.");
   const second = await request("/v1/auth/sign-in/social", json(body, { origin: accounts }));
   expect(second.status, await second.clone().text()).toBe(200);
+});
+
+async function codeTokens(
+  client = "otter-code-web",
+  redirectUri = "https://code.otterware.app/account/callback",
+) {
+  const signed = await signIn();
+  const verifier = "c".repeat(64);
+  const challenge = Buffer.from(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
+  ).toString("base64url");
+  const resource = "https://relay.code.otterware.app";
+  const query = new URLSearchParams({
+    client_id: client,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: "openid profile email offline_access",
+    resource,
+    state: "code-state",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  });
+  const authorization = await request(`/v1/auth/oauth2/authorize?${query}`, {
+    headers: { cookie: signed.cookie },
+  });
+  const callback = new URL(await redirect(authorization));
+  expect(callback.searchParams.get("state")).toBe("code-state");
+  expect(callback.searchParams.get("code"), callback.href).toBeTruthy();
+  const response = await request("/v1/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: client,
+      redirect_uri: redirectUri,
+      resource,
+      grant_type: "authorization_code",
+      code: callback.searchParams.get("code")!,
+      code_verifier: verifier,
+    }),
+  });
+  expect(response.status, await response.clone().text()).toBe(200);
+  return {
+    signed,
+    ...((await response.json()) as { access_token: string; refresh_token: string }),
+  };
+}
+
+it("signs Code in with the canonical identity, rotates refresh credentials and checks revocation", async () => {
+  const tokens = await codeTokens();
+  const session = await request("/v1/auth/code/session", {
+    headers: { authorization: `Bearer ${tokens.access_token}` },
+  });
+  expect(session.status, await session.clone().text()).toBe(200);
+  expect(await session.json()).toMatchObject({
+    id: tokens.signed.user.id,
+    email: tokens.signed.user.email,
+  });
+  const rotated = await request("/v1/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: "otter-code-web",
+      grant_type: "refresh_token",
+      refresh_token: tokens.refresh_token,
+      resource: "https://relay.code.otterware.app",
+    }),
+  });
+  expect(rotated.status, await rotated.clone().text()).toBe(200);
+  expect(await rotated.json()).toMatchObject({
+    token_type: "Bearer",
+    refresh_token: expect.any(String),
+  });
+  await request("/v1/auth/sign-out", json({}, { cookie: tokens.signed.cookie, origin: accounts }));
+  expect(
+    (
+      await request("/v1/auth/code/session", {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+      })
+    ).status,
+  ).toBe(401);
+});
+
+it("accepts exact native Code callbacks and rejects a Mail session as a Code API token", async () => {
+  for (const uri of [
+    "ottercode://account/callback",
+    "ottercode-dev://account/callback",
+    "ottercode-preview://account/callback",
+  ]) {
+    const tokens = await codeTokens("otter-code-mobile", uri);
+    expect(
+      (
+        await request("/v1/auth/code/session", {
+          headers: { authorization: `Bearer ${tokens.access_token}` },
+        })
+      ).status,
+    ).toBe(200);
+  }
+  const desktop = await codeTokens("otter-code-desktop", "http://127.0.0.1:45678/callback");
+  expect(desktop.refresh_token).toBeTruthy();
+  const mailSession = await signIn(true);
+  expect(
+    (
+      await request("/v1/auth/code/session", {
+        headers: { authorization: `Bearer ${mailSession.token}` },
+      })
+    ).status,
+  ).toBe(401);
+});
+
+it("approves a headless Code server and binds its OAuth token to the relay", async () => {
+  const signed = await signIn();
+  const resource = "https://relay.code.otterware.app";
+  const requested = await request("/v1/auth/device/code", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: "otter-code-cli",
+      scope: "openid profile email offline_access",
+      resource,
+    }),
+  });
+  expect(requested.status, await requested.clone().text()).toBe(200);
+  const device = (await requested.json()) as {
+    device_code: string;
+    user_code: string;
+    verification_uri_complete: string;
+  };
+  expect(device.verification_uri_complete).toContain("/otter/device");
+  const review = await request(`/otter/device?user_code=${device.user_code}`, {
+    headers: { cookie: signed.cookie },
+  });
+  expect(review.status, await review.clone().text()).toBe(200);
+  expect(await review.text()).toContain(signed.user.email);
+  const approval = await request(
+    "/v1/auth/device/approve",
+    json({ userCode: device.user_code }, { cookie: signed.cookie, origin: accounts }),
+  );
+  expect(approval.status, await approval.clone().text()).toBe(200);
+  const redeemed = await request("/v1/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: "otter-code-cli",
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: device.device_code,
+      resource,
+    }),
+  });
+  expect(redeemed.status, await redeemed.clone().text()).toBe(200);
+  const tokens = (await redeemed.json()) as { access_token: string; refresh_token: string };
+  expect(tokens.refresh_token).toBeTruthy();
+  expect(
+    await (
+      await request("/v1/auth/code/session", {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+      })
+    ).json(),
+  ).toMatchObject({ id: signed.user.id });
+  const deleted = await request(
+    "/otter/delete-account",
+    json({ confirmation: "DELETE" }, { cookie: signed.cookie, origin: accounts }),
+  );
+  expect(deleted.status, await deleted.clone().text()).toBe(200);
+  expect(lifecycle.some((event) => event.includes('"code":'))).toBe(true);
+  expect(
+    (
+      await request("/v1/auth/code/session", {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+      })
+    ).status,
+  ).toBe(401);
+});
+it("allows public token and identity requests from local Code browsers without granting cookies", async () => {
+  const preflight = await request("/v1/auth/oauth2/token", {
+    method: "OPTIONS",
+    headers: {
+      origin: "http://localhost:5733",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type",
+    },
+  });
+  expect(preflight.status).toBe(204);
+  expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+  expect(preflight.headers.has("access-control-allow-credentials")).toBe(false);
+  const tokens = await codeTokens();
+  const revoked = await request("/v1/auth/oauth2/revoke", {
+    method: "POST",
+    headers: {
+      origin: "http://localhost:5733",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({ client_id: "otter-code-web", token: tokens.refresh_token }),
+  });
+  expect(revoked.status, await revoked.clone().text()).toBe(200);
+});
+
+it("revokes Code OAuth access when the native client signs out of its grant", async () => {
+  const tokens = await codeTokens("otter-code-mobile", "ottercode://account/callback");
+  const revoked = await request("/v1/auth/oauth2/revoke", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: "otter-code-mobile",
+      token: tokens.refresh_token,
+      token_type_hint: "refresh_token",
+    }),
+  });
+  expect(revoked.status, await revoked.clone().text()).toBe(200);
+  expect(
+    (
+      await request("/v1/auth/code/session", {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+      })
+    ).status,
+  ).toBe(401);
+  expect(
+    (await request("/otter/session", { headers: { origin: app, cookie: tokens.signed.cookie } }))
+      .status,
+  ).toBe(200);
 });

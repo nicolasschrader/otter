@@ -22,6 +22,8 @@
     "BETTER_AUTH_URL": "https://accounts.otterware.app",
     "MAIL_AUTH_URL": "https://relay.mail.otterware.app",
     "APP_ORIGIN": "https://mail.otterware.app",
+    "CODE_ORIGIN": "https://code.otterware.app",
+    "CODE_RELAY_ORIGIN": "https://relay.code.otterware.app",
     "DRIVE_ORIGIN": "https://drive.otterware.app",
     "SITE_ORIGIN": "https://otterware.app",
     "COOKIE_DOMAIN": "mail.otterware.app",
