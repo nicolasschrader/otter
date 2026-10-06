@@ -25,15 +25,22 @@ app.use(async (c, next) => {
     "/v1/auth/oauth2/revoke",
     "/v1/auth/code/session",
   ].includes(c.req.path);
-  if (publicOAuth) {
-    c.header("Access-Control-Allow-Origin", "*");
-    c.header("Access-Control-Allow-Headers", "authorization, content-type");
-    c.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    if (c.req.method === "OPTIONS") return c.body(null, 204);
-  }
+  const responseHeaders = () => {
+    if (publicOAuth) {
+      c.header("Access-Control-Allow-Origin", "*");
+      c.header("Access-Control-Allow-Headers", "authorization, content-type");
+      c.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    }
+  };
   c.header("Cache-Control", "no-store");
   c.header("Referrer-Policy", "no-referrer");
+  if (publicOAuth && c.req.method === "OPTIONS") {
+    responseHeaders();
+    return c.body(null, 204);
+  }
   await next();
+  // Better Auth returns its own Response. Apply headers to the final response.
+  responseHeaders();
 });
 app.onError((error, c) => {
   if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);

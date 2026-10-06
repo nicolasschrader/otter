@@ -690,6 +690,7 @@ it("returns Google cancellation to the branded page with a retryable app request
 async function codeTokens(
   client = "otter-code-web",
   redirectUri = "https://code.otterware.app/account/callback",
+  origin = "https://code.otterware.app",
 ) {
   const signed = await signIn();
   const verifier = "c".repeat(64);
@@ -715,7 +716,7 @@ async function codeTokens(
   expect(callback.searchParams.get("code"), callback.href).toBeTruthy();
   const response = await request("/v1/auth/oauth2/token", {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
+    headers: { "content-type": "application/x-www-form-urlencoded", origin },
     body: new URLSearchParams({
       client_id: client,
       redirect_uri: redirectUri,
@@ -726,6 +727,8 @@ async function codeTokens(
     }),
   });
   expect(response.status, await response.clone().text()).toBe(200);
+  expect(response.headers.get("access-control-allow-origin")).toBe("*");
+  expect(response.headers.has("access-control-allow-credentials")).toBe(false);
   return {
     signed,
     ...((await response.json()) as { access_token: string; refresh_token: string }),
@@ -869,7 +872,7 @@ it("allows public token and identity requests from local Code browsers without g
   expect(preflight.status).toBe(204);
   expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
   expect(preflight.headers.has("access-control-allow-credentials")).toBe(false);
-  const tokens = await codeTokens();
+  const tokens = await codeTokens("otter-code-web", undefined, "http://localhost:5733");
   const revoked = await request("/v1/auth/oauth2/revoke", {
     method: "POST",
     headers: {
@@ -879,6 +882,22 @@ it("allows public token and identity requests from local Code browsers without g
     body: new URLSearchParams({ client_id: "otter-code-web", token: tokens.refresh_token }),
   });
   expect(revoked.status, await revoked.clone().text()).toBe(200);
+  expect(revoked.headers.get("access-control-allow-origin")).toBe("*");
+  const invalid = await request("/v1/auth/oauth2/token", {
+    method: "POST",
+    headers: {
+      origin: "https://code.otterware.app",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      client_id: "otter-code-web",
+      grant_type: "authorization_code",
+      code: "invalid-code",
+      code_verifier: "c".repeat(64),
+    }),
+  });
+  expect(invalid.status).toBe(400);
+  expect(invalid.headers.get("access-control-allow-origin")).toBe("*");
 });
 
 it("revokes Code OAuth access when the native client signs out of its grant", async () => {

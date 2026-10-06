@@ -33,7 +33,7 @@ export function codeIdentity(env: Env, db: Db) {
     hooks: {
       after: [
         {
-          matcher: (ctx: { path: string; body?: unknown }) =>
+          matcher: (ctx: { path?: string; body?: unknown }) =>
             ctx.path === "/oauth2/token" &&
             Boolean(
               ctx.body &&
