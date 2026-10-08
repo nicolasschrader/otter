@@ -112,6 +112,7 @@ beforeAll(async () => {
             GOOGLE_AUTH_CLIENT_SECRET: "new-test-secret",
             GOOGLE_LEGACY_CLIENT_IDS: "legacy-google-native",
             GOOGLE_CALENDAR_CLIENT_ID: "calendar-google",
+            GOOGLE_OTTERWARE_CLIENT_ID: "suite-google",
             GOOGLE_JWKS_URL: `http://127.0.0.1:${googlePort}/jwks`,
           },
         },
@@ -923,4 +924,121 @@ it("revokes Code OAuth access when the native client signs out of its grant", as
     (await request("/otter/session", { headers: { origin: app, cookie: tokens.signed.cookie } }))
       .status,
   ).toBe(200);
+});
+
+it("accepts Otterware's Google client without changing the standalone clients", async () => {
+  await signIn(true, "suite-google@otter.example", "suite-google");
+});
+
+it("derives a separate Mail-compatible device session from Code and revokes it with that grant", async () => {
+  const tokens = await codeTokens();
+  const exchange = () =>
+    request("/v1/auth/suite/session", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${tokens.access_token}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+  const response = await exchange();
+  expect(response.status, await response.clone().text()).toBe(200);
+  const device = (await response.json()) as {
+    token: string;
+    user: { id: string };
+    expiresAt: number;
+  };
+  expect(device.user.id).toBe(tokens.signed.user.id);
+  expect(device.token).not.toBe(tokens.signed.token);
+  expect(device.token).not.toBe(tokens.access_token);
+  expect(device.expiresAt).toBeLessThanOrEqual(Date.now() + 900_000);
+  expect(await (await exchange()).json()).toMatchObject({ token: device.token });
+  const me = () =>
+    request("/session", { headers: { authorization: `Bearer ${device.token}` } }, true);
+  expect(await (await me()).json()).toMatchObject({ user: { id: tokens.signed.user.id } });
+  const denied = await request("/v1/auth/suite/session", {
+    method: "POST",
+    headers: { authorization: `Bearer ${tokens.signed.token}`, "content-type": "application/json" },
+    body: "{}",
+  });
+  expect(denied.status).toBe(401);
+  const revoked = await request("/v1/auth/oauth2/revoke", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: "otter-code-web",
+      token: tokens.refresh_token,
+      token_type_hint: "refresh_token",
+    }),
+  });
+  expect(revoked.status, await revoked.clone().text()).toBe(200);
+  expect(await (await me()).json()).toBeNull();
+  expect((await exchange()).status).toBe(401);
+  expect(
+    await (
+      await request(
+        "/session",
+        { headers: { authorization: `Bearer ${tokens.signed.token}` } },
+        true,
+      )
+    ).json(),
+  ).not.toBeNull();
+});
+
+it("keeps the derived session usable across Code refresh rotation and revokes the current family", async () => {
+  const tokens = await codeTokens();
+  const derived = await request(
+    "/v1/auth/suite/session",
+    json({}, { authorization: `Bearer ${tokens.access_token}` }),
+  );
+  expect(derived.status, await derived.clone().text()).toBe(200);
+  const device = (await derived.json()) as { token: string };
+  const refresh = await request("/v1/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: "otter-code-web",
+      grant_type: "refresh_token",
+      refresh_token: tokens.refresh_token,
+      resource: "https://relay.code.otterware.app",
+    }),
+  });
+  expect(refresh.status, await refresh.clone().text()).toBe(200);
+  const rotated = (await refresh.json()) as { access_token: string; refresh_token: string };
+  const reused = await request(
+    "/v1/auth/suite/session",
+    json({}, { authorization: `Bearer ${rotated.access_token}` }),
+  );
+  expect(await reused.json()).toMatchObject({ token: device.token });
+  const revoked = await request("/v1/auth/oauth2/revoke", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: "otter-code-web",
+      token: rotated.refresh_token,
+      token_type_hint: "refresh_token",
+    }),
+  });
+  expect(revoked.status, await revoked.clone().text()).toBe(200);
+  expect(
+    await (
+      await request("/session", { headers: { authorization: `Bearer ${device.token}` } }, true)
+    ).json(),
+  ).toBeNull();
+});
+
+it("does not renew the derived native credential beyond the Code access-token expiry", async () => {
+  const tokens = await codeTokens();
+  const response = await request(
+    "/v1/auth/suite/session",
+    json({}, { authorization: `Bearer ${tokens.access_token}` }),
+  );
+  const device = (await response.json()) as { token: string; expiresAt: number };
+  const me = await request(
+    "/session",
+    { headers: { authorization: `Bearer ${device.token}` } },
+    true,
+  );
+  const current = (await me.json()) as { session: { expiresAt: string } };
+  expect(new Date(current.session.expiresAt).getTime()).toBe(device.expiresAt);
 });

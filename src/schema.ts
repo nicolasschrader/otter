@@ -288,3 +288,11 @@ export const deviceCode = sqliteTable("device_code", {
   resources: text({ mode: "json" }).$type<string[]>(),
   oauthClientId: text(),
 });
+
+/** Native app credentials derived from one Code authorization, never the browser's token. */
+export const suiteSession = sqliteTable("suite_session", {
+  sessionId: text()
+    .primaryKey()
+    .references(() => session.id, { onDelete: "cascade" }),
+  authorizationCodeId: text().notNull().unique(),
+});

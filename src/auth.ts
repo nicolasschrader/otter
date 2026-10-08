@@ -31,6 +31,7 @@ export const googleClientIds = (env: Env) =>
     env.GOOGLE_WEB_CLIENT_ID,
     env.GOOGLE_CLIENT_ID,
     env.GOOGLE_CALENDAR_CLIENT_ID,
+    env.GOOGLE_OTTERWARE_CLIENT_ID,
     ...(env.GOOGLE_IOS_CLIENT_ID ?? "").split(","),
     ...(env.GOOGLE_LEGACY_CLIENT_IDS ?? "").split(","),
   ].filter((id): id is string => Boolean(id));

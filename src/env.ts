@@ -21,6 +21,7 @@ export interface Env {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_IOS_CLIENT_ID?: string;
   GOOGLE_CALENDAR_CLIENT_ID?: string;
+  GOOGLE_OTTERWARE_CLIENT_ID?: string;
   GOOGLE_WEB_CLIENT_ID: string;
   GOOGLE_WEB_CLIENT_SECRET: string;
   /** The shared Google sign-in client; legacy Mail clients remain trusted below. */
