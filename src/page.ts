@@ -96,6 +96,8 @@ export function page(
           .canvas {
             position: relative;
             margin: 0 4px 4px;
+            /* With its border, it fills the window under the top bar exactly: no scrolling. */
+            box-sizing: border-box;
             min-height: calc(100svh - 46px);
             border: 1px solid var(--line);
             border-radius: 12px;
