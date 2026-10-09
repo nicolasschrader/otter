@@ -34,6 +34,8 @@
     "GOOGLE_AUTH_CLIENT_ID": "997327858649-hvcu3vfk5m83q9jid8g17pv6etmc491v.apps.googleusercontent.com",
     "GOOGLE_LEGACY_CLIENT_IDS": "187875144740-aspevse90oidb4ra3t2fcdfmbagm6jep.apps.googleusercontent.com,187875144740-tegr2te43tofcdogbr72tesmfcg3vbk3.apps.googleusercontent.com,187875144740-vu3ordog4vcqnn0nvh2o4jocvtbkbbdi.apps.googleusercontent.com",
     "GOOGLE_WEB_CLIENT_ID": "187875144740-drhr59ablkv4ovonrjisd7fj5dv28d6o.apps.googleusercontent.com",
+    "MICROSOFT_CLIENT_ID": "b0c4e8bf-e651-456e-9bc6-408a741b36f9",
+    "EMAIL_FROM": "Otter <noreply@otterware.app>",
   },
   "observability": { "enabled": true },
 }

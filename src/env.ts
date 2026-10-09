@@ -29,6 +29,12 @@ export interface Env {
   GOOGLE_AUTH_CLIENT_SECRET?: string;
   GOOGLE_LEGACY_CLIENT_IDS?: string;
   GOOGLE_JWKS_URL?: string;
+  /** Microsoft sign-in (work, school and personal accounts) when both are set. */
+  MICROSOFT_CLIENT_ID?: string;
+  MICROSOFT_CLIENT_SECRET?: string;
+  /** Email and password sign-in when set: Resend sends the confirmation and reset links. */
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
   /** Stops identity writes while importing the original Mail identity database. */
   MAINTENANCE?: string;
 }

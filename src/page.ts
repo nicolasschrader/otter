@@ -62,6 +62,9 @@ export function page(
           * {
             box-sizing: border-box;
           }
+          [hidden] {
+            display: none !important;
+          }
           body {
             margin: 0;
           }
@@ -385,6 +388,63 @@ export function page(
             gap: 8px;
             margin-top: 24px;
           }
+          .providers {
+            display: grid;
+            gap: 8px;
+          }
+          .divider {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 20px 0 4px;
+            color: var(--muted);
+            font-size: 12px;
+          }
+          .divider::before,
+          .divider::after {
+            content: "";
+            flex: 1;
+            border-top: 1px solid var(--line);
+          }
+          .email-form {
+            text-align: left;
+          }
+          .email-form label {
+            margin-top: 16px;
+          }
+          .email-form .wide {
+            margin-top: 20px;
+          }
+          .email-form .fine {
+            margin-top: 8px;
+          }
+          button.link {
+            padding: 0;
+            border: 0;
+            background: none;
+            color: var(--text);
+            font-weight: 400;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+          }
+          .switch {
+            line-height: 1.8;
+          }
+          #check-email h2 {
+            font-size: 18px;
+            margin-bottom: 10px;
+          }
+          .methods {
+            margin: 36px 0;
+          }
+          .method {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+          }
+          .method > svg {
+            color: var(--muted);
+          }
           .consent-actions {
             display: flex;
             gap: 8px;
@@ -463,13 +523,15 @@ ${script}`)};
     </html>`);
 }
 
-export function icon(name: "mail" | "drive" | "arrow" | "theme" | "google") {
+export function icon(name: "mail" | "drive" | "arrow" | "theme" | "google" | "microsoft" | "key") {
   const paths = {
     mail: html`<rect x="3" y="5" width="18" height="14" rx="3" /><path d="m3 7 9 6 9-6" />`,
     drive: html`<path d="m20 7-8-4-8 4v10l8 4 8-4zM4 7l8 4 8-4M12 11v10" />`,
     arrow: html`<path d="M7 17 17 7M7 7h10v10" />`,
     theme: html`<circle cx="12" cy="12" r="8" /><path d="M12 4v16" />`,
     google: html`<path d="M20 12h-8m8 0a8 8 0 1 1-2.3-5.7M20 12c0 4.4-3.6 8-8 8" />`,
+    microsoft: html`<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />`,
+    key: html`<circle cx="8" cy="15" r="4" /><path d="m11 12 8-8m-3 3 2 2m-4 0 1 1" />`,
   };
   return html`<svg
     viewBox="0 0 24 24"

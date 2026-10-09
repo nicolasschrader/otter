@@ -2,21 +2,29 @@
 
 The shared identity service for Otter applications, at https://accounts.otterware.app.
 
-Better Auth on a Cloudflare Worker with a dedicated D1 database. Google is the sign-in
-method. Otter Mail and Otter Drive use stable Otter user IDs; each application owns its
-data and permissions.
+Better Auth on a Cloudflare Worker with a dedicated D1 database. People sign in with
+Google, Microsoft, or an email and password. Otter Mail and Otter Drive use stable Otter
+user IDs; each application owns its data and permissions.
 
 ## Development and deployment
 
 `pnpm install`, then `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm fmt:check`,
-and `pnpm build`. Tests run the real Worker and D1 with a fake Google signer, a fake
-Mail lifecycle service, and real OIDC code/PKCE exchanges. No production data is used.
+and `pnpm build`. Tests run the real Worker and D1 with fake Google and Microsoft signers
+and token endpoints, a fake Resend, a fake Mail lifecycle service, and real OIDC
+code/PKCE exchanges. No production data is used.
+
+To see the pages locally, put `BETTER_AUTH_URL=http://localhost:8787` and any
+`BETTER_AUTH_SECRET` in an ignored `.dev.vars`, run
+`wrangler d1 migrations apply otter-accounts --local`, then `pnpm dev`. Add
+`MICROSOFT_CLIENT_SECRET` and `RESEND_API_KEY` there to show Microsoft and email sign-in.
 
 `wrangler.jsonc` owns the Worker, custom domain, D1 binding and private Mail service
 binding. SQL migrations live in `migrations/`. `pnpm run deploy` applies them and deploys. Pushes to `main` run typechecking and the
 integration tests in Cloudflare Workers Builds, then apply migrations and deploy.
 Production requires `BETTER_AUTH_SECRET`, `GOOGLE_AUTH_CLIENT_SECRET` (the current
 Otterware Web client), and the original `GOOGLE_WEB_CLIENT_SECRET` for compatibility.
+`MICROSOFT_CLIENT_SECRET` and `RESEND_API_KEY` turn on Microsoft and email sign-in
+(see below).
 Retain the original Mail auth secret: existing session signatures and encrypted signing
 keys depend on it. Never store secrets or database exports in Git.
 
@@ -59,6 +67,42 @@ Mail's private `IdentityLifecycle` entrypoint disconnects revoked sessions and r
 application data on account deletion. Drive receives signed logout/deletion events. Deletion
 fails closed until owned Drive documents/shared drives have been released. Drive's own
 sessions and CLI keys remain in Drive; sharing permissions never live in Accounts.
+
+## Sign-in methods
+
+One verified address is one Otter account (one user ID), however it signs in. Better Auth
+links a provider to the account with the same address only when both the account and the
+provider verified it, so an unverified address never joins or takes over an account.
+
+- **Google.** Google verifies its addresses. The callback stays on the Mail relay (above).
+- **Microsoft** (work, school and personal accounts), when `MICROSOFT_CLIENT_ID` (variable;
+  the "Otterware" app registration, `b0c4e8bf-e651-456e-9bc6-408a741b36f9`) and
+  `MICROSOFT_CLIENT_SECRET` (secret) are both set. Scopes are `openid email profile`; no
+  Graph access or refresh token. In the app registration's **Authentication**, add the
+  **Web** redirect URI `https://accounts.otterware.app/v1/auth/callback/microsoft`
+  (and `http://localhost:8787/v1/auth/callback/microsoft` to try it locally).
+  Microsoft's `email` claim is not verified for work and school tenants ("nOAuth"), so it
+  counts only for personal accounts (tenant `9188040d-6c67-4c5b-b112-36a304b66dad`), when
+  `xms_edov` is true, or when it equals the UPN (`preferred_username`, always in one of the
+  tenant's verified domains). Otherwise the sign-in is refused: it neither creates an account
+  nor joins one. Adding the `xms_edov` optional claim to the ID token (Token configuration)
+  lets more work accounts whose address differs from their UPN sign in.
+- **Email and password**, when `RESEND_API_KEY` (secret) is set; `EMAIL_FROM` (variable)
+  is the sender, as in Drive. Without it the form is not shown. Sign-up emails a
+  confirmation link; the password works only once the address is confirmed, and the link
+  signs the user in. "Forgot password?" emails a link to `/otter/reset-password`, which also
+  adds a password to a Google or Microsoft account. Signing up with an address that already
+  has an account answers the same as any sign-up and emails that link instead. A verified
+  Google or Microsoft sign-in removes an unconfirmed sign-up for its address, whose password
+  anyone could have chosen. Passwords are 10 to 128 characters.
+- Sign-in, sign-up, reset and confirmation requests are rate-limited per client IP
+  (`CF-Connecting-IP`) and path in D1 (`rate_limit`). Other endpoints are not limited:
+  Mail and Code reach them from shared servers.
+
+Mail's `MailIdentity.getSession` adds `user.signInMethods`, how the account can sign in, in
+the order the methods were added: an array of `"google"`, `"microsoft"` and `"password"`
+(the `credential` provider). Mail uses it to offer the matching mailbox after sign-in. The
+rest of the session is unchanged.
 
 ## Initial migration
 

@@ -12,20 +12,114 @@ const secret = "test-secret-that-is-long-enough-for-better-auth";
 let runtime: Miniflare;
 let google: Server;
 let privateKey: CryptoKey;
+let microsoftKey: CryptoKey;
 let sequence = 0;
 const lifecycle: string[] = [];
 const googleCodes = new Map<string, string>();
+const microsoftCodes = new Map<string, string>();
+const emails: { to: string[]; subject: string; text: string; html: string }[] = [];
+const PERSONAL_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
 beforeAll(async () => {
   const pair = await generateKeyPair("RS256");
   privateKey = pair.privateKey;
   const jwk = { ...(await exportJWK(pair.publicKey)), kid: "google", alg: "RS256" };
+  const microsoftPair = await generateKeyPair("RS256");
+  microsoftKey = microsoftPair.privateKey;
+  const microsoftJwk = {
+    ...(await exportJWK(microsoftPair.publicKey)),
+    kid: "microsoft",
+    alg: "RS256",
+  };
   google = createServer((_req, res) => {
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ keys: [jwk] }));
   });
   await new Promise<void>((resolve) => google.listen(0, "127.0.0.1", resolve));
   const googlePort = (google.address() as { port: number }).port;
+  const accountsWorker = (name: string, extra: Record<string, string>) => ({
+    name,
+    modules: true,
+    script: bundle.outputFiles[0]!.text,
+    compatibilityDate: "2026-09-01",
+    compatibilityFlags: ["nodejs_compat"],
+    d1Databases: { DB: "identity" },
+    serviceBindings: { MAIL: { name: "mail", entrypoint: "Lifecycle" } },
+    outboundService: async (request: Request) => {
+      if (request.url === "https://www.googleapis.com/oauth2/v3/certs")
+        return Response.json({ keys: [jwk] });
+      if (request.url === "https://oauth2.googleapis.com/token") {
+        const body = new URLSearchParams(await request.text());
+        const token = googleCodes.get(body.get("code") ?? "");
+        expect(body.get("client_id")).toBe("new-google-web");
+        expect(body.get("client_secret")).toBe("new-test-secret");
+        expect(body.get("redirect_uri")).toBe(`${mail}/v1/auth/callback/google`);
+        expect(body.get("code_verifier")).toBeTruthy();
+        return token
+          ? Response.json({
+              access_token: "fake-google-access",
+              token_type: "Bearer",
+              expires_in: 3600,
+              id_token: token,
+            })
+          : Response.json({ error: "invalid_grant" }, { status: 400 });
+      }
+      if (request.url === "https://login.microsoftonline.com/common/discovery/v2.0/keys")
+        return Response.json({ keys: [microsoftJwk] });
+      if (request.url === "https://login.microsoftonline.com/common/oauth2/v2.0/token") {
+        const body = new URLSearchParams(await request.text());
+        const token = microsoftCodes.get(body.get("code") ?? "");
+        expect(body.get("client_id")).toBe("microsoft-test");
+        expect(body.get("client_secret")).toBe("microsoft-secret");
+        expect(body.get("redirect_uri")).toBe(`${accounts}/v1/auth/callback/microsoft`);
+        return token
+          ? Response.json({
+              access_token: "fake-microsoft-access",
+              token_type: "Bearer",
+              expires_in: 3600,
+              id_token: token,
+            })
+          : Response.json({ error: "invalid_grant" }, { status: 400 });
+      }
+      if (request.url === "https://api.resend.com/emails") {
+        expect(request.headers.get("authorization")).toBe("Bearer re_test");
+        emails.push(await request.json());
+        return Response.json({ id: `email-${emails.length}` });
+      }
+      if (new URL(request.url).origin === "https://relay.code.otterware.app") {
+        lifecycle.push(JSON.stringify({ code: request.headers.get("authorization") }));
+        return new Response(null, { status: 204 });
+      }
+      if (new URL(request.url).origin === "https://drive.otterware.app") {
+        lifecycle.push(JSON.stringify({ drive: await request.text() }));
+        return new Response(null, { status: 204 });
+      }
+      return fetch(request.url, {
+        method: request.method,
+        headers: Object.fromEntries(request.headers),
+        body: request.body ? await request.arrayBuffer() : undefined,
+      });
+    },
+    bindings: {
+      BETTER_AUTH_URL: accounts,
+      MAIL_AUTH_URL: mail,
+      APP_ORIGIN: app,
+      DRIVE_ORIGIN: "https://drive.otterware.app",
+      SITE_ORIGIN: "https://otterware.app",
+      COOKIE_DOMAIN: "mail.otterware.app",
+      BETTER_AUTH_SECRET: secret,
+      GOOGLE_CLIENT_ID: "google-test",
+      GOOGLE_WEB_CLIENT_ID: "google-test",
+      GOOGLE_WEB_CLIENT_SECRET: "test",
+      GOOGLE_AUTH_CLIENT_ID: "new-google-web",
+      GOOGLE_AUTH_CLIENT_SECRET: "new-test-secret",
+      GOOGLE_LEGACY_CLIENT_IDS: "legacy-google-native",
+      GOOGLE_CALENDAR_CLIENT_ID: "calendar-google",
+      GOOGLE_OTTERWARE_CLIENT_ID: "suite-google",
+      GOOGLE_JWKS_URL: `http://127.0.0.1:${googlePort}/jwks`,
+      ...extra,
+    },
+  });
   const bundle = await build({
     entryPoints: ["src/worker.ts"],
     bundle: true,
@@ -43,7 +137,7 @@ beforeAll(async () => {
           name: "test",
           modules: true,
           compatibilityDate: "2026-09-01",
-          serviceBindings: { ACCOUNTS: "accounts", MAIL: "mail" },
+          serviceBindings: { ACCOUNTS: "accounts", MAIL: "mail", PLAIN: "plain" },
           script: `export default { fetch(request, env) {
             const headers = new Headers(request.headers);
             const origin = headers.get('x-test-origin');
@@ -51,71 +145,20 @@ beforeAll(async () => {
             headers.delete('x-test-origin');
             if (headers.has('x-test-mode')) headers.set('sec-fetch-mode', headers.get('x-test-mode'));
             headers.delete('x-test-mode');
-            const target = headers.get('x-test-legacy') ? env.MAIL : env.ACCOUNTS;
+            const target = headers.get('x-test-legacy') ? env.MAIL : headers.get('x-test-plain') ? env.PLAIN : env.ACCOUNTS;
             headers.delete('x-test-legacy');
+            headers.delete('x-test-plain');
             return target.fetch(new Request(request, { headers }));
           } };`,
         },
-        {
-          name: "accounts",
-          modules: true,
-          script: bundle.outputFiles[0]!.text,
-          compatibilityDate: "2026-09-01",
-          compatibilityFlags: ["nodejs_compat"],
-          d1Databases: { DB: "identity" },
-          serviceBindings: { MAIL: { name: "mail", entrypoint: "Lifecycle" } },
-          outboundService: async (request) => {
-            if (request.url === "https://www.googleapis.com/oauth2/v3/certs")
-              return Response.json({ keys: [jwk] });
-            if (request.url === "https://oauth2.googleapis.com/token") {
-              const body = new URLSearchParams(await request.text());
-              const token = googleCodes.get(body.get("code") ?? "");
-              expect(body.get("client_id")).toBe("new-google-web");
-              expect(body.get("client_secret")).toBe("new-test-secret");
-              expect(body.get("redirect_uri")).toBe(`${mail}/v1/auth/callback/google`);
-              expect(body.get("code_verifier")).toBeTruthy();
-              return token
-                ? Response.json({
-                    access_token: "fake-google-access",
-                    token_type: "Bearer",
-                    expires_in: 3600,
-                    id_token: token,
-                  })
-                : Response.json({ error: "invalid_grant" }, { status: 400 });
-            }
-            if (new URL(request.url).origin === "https://relay.code.otterware.app") {
-              lifecycle.push(JSON.stringify({ code: request.headers.get("authorization") }));
-              return new Response(null, { status: 204 });
-            }
-            if (new URL(request.url).origin === "https://drive.otterware.app") {
-              lifecycle.push(JSON.stringify({ drive: await request.text() }));
-              return new Response(null, { status: 204 });
-            }
-            return fetch(request.url, {
-              method: request.method,
-              headers: Object.fromEntries(request.headers),
-              body: request.body ? await request.arrayBuffer() : undefined,
-            });
-          },
-          bindings: {
-            BETTER_AUTH_URL: accounts,
-            MAIL_AUTH_URL: mail,
-            APP_ORIGIN: app,
-            DRIVE_ORIGIN: "https://drive.otterware.app",
-            SITE_ORIGIN: "https://otterware.app",
-            COOKIE_DOMAIN: "mail.otterware.app",
-            BETTER_AUTH_SECRET: secret,
-            GOOGLE_CLIENT_ID: "google-test",
-            GOOGLE_WEB_CLIENT_ID: "google-test",
-            GOOGLE_WEB_CLIENT_SECRET: "test",
-            GOOGLE_AUTH_CLIENT_ID: "new-google-web",
-            GOOGLE_AUTH_CLIENT_SECRET: "new-test-secret",
-            GOOGLE_LEGACY_CLIENT_IDS: "legacy-google-native",
-            GOOGLE_CALENDAR_CLIENT_ID: "calendar-google",
-            GOOGLE_OTTERWARE_CLIENT_ID: "suite-google",
-            GOOGLE_JWKS_URL: `http://127.0.0.1:${googlePort}/jwks`,
-          },
-        },
+        accountsWorker("accounts", {
+          MICROSOFT_CLIENT_ID: "microsoft-test",
+          MICROSOFT_CLIENT_SECRET: "microsoft-secret",
+          RESEND_API_KEY: "re_test",
+          EMAIL_FROM: "Otter <noreply@otterware.app>",
+        }),
+        // The same Worker without Microsoft or email configured.
+        accountsWorker("plain", {}),
         {
           name: "mail",
           modules: true,
@@ -1041,4 +1084,448 @@ it("does not renew the derived native credential beyond the Code access-token ex
   );
   const current = (await me.json()) as { session: { expiresAt: string } };
   expect(new Date(current.session.expiresAt).getTime()).toBe(device.expiresAt);
+});
+
+let client = 0;
+/** A distinct client address, so each test has its own password rate limits. */
+const ip = () => `192.0.2.${++client}`;
+
+async function microsoftToken(claims: Record<string, unknown>) {
+  const tid = (claims.tid as string | undefined) ?? "work-tenant";
+  const oid = (claims.oid as string | undefined) ?? crypto.randomUUID();
+  return new SignJWT({ name: "Microsoft Example", ...claims, tid, oid })
+    .setProtectedHeader({ alg: "RS256", kid: "microsoft" })
+    .setIssuer(`https://login.microsoftonline.com/${tid}/v2.0`)
+    .setAudience("microsoft-test")
+    .setSubject(`pairwise-${oid}`)
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(microsoftKey);
+}
+
+/** The browser redirect flow, from the sign-in page to Microsoft's callback. */
+async function microsoftRedirect(claims: Record<string, unknown>, cookie = "", link = false) {
+  const started = await request(
+    link ? "/v1/auth/link-social" : "/v1/auth/sign-in/social",
+    json(
+      {
+        provider: "microsoft",
+        callbackURL: `${accounts}/otter/account`,
+        errorCallbackURL: `${accounts}/otter/sign-in`,
+        disableRedirect: true,
+      },
+      { origin: accounts, cookie },
+    ),
+  );
+  expect(started.status, await started.clone().text()).toBe(200);
+  const url = new URL(((await started.json()) as { url: string }).url);
+  expect(url.origin + url.pathname).toBe(
+    "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+  );
+  expect(url.searchParams.get("redirect_uri")).toBe(`${accounts}/v1/auth/callback/microsoft`);
+  expect(url.searchParams.get("scope")).toBe("openid email profile");
+  const code = `fake-microsoft-code-${++sequence}`;
+  microsoftCodes.set(code, await microsoftToken(claims));
+  const callback = await request(
+    `/v1/auth/callback/microsoft?state=${url.searchParams.get("state")}&code=${code}`,
+    { headers: { cookie: [cookie, cookies(started)].filter(Boolean).join("; ") } },
+  );
+  expect(callback.status, await callback.clone().text()).toBe(302);
+  return { location: new URL(callback.headers.get("location")!), cookie: cookies(callback) };
+}
+
+async function sessionUser(cookie: string) {
+  const response = await request("/v1/auth/get-session", { headers: { cookie } });
+  return ((await response.json()) as { user: { id: string; emailVerified: boolean } } | null)?.user;
+}
+async function mailSession(token: string) {
+  const response = await request(
+    "/session",
+    { headers: { authorization: `Bearer ${token}` } },
+    true,
+  );
+  return (await response.json()) as { user: { id: string; signInMethods: string[] } } | null;
+}
+async function userCount(email: string) {
+  const db = await runtime.getD1Database("DB", "accounts");
+  return (await db.prepare("SELECT count(*) AS n FROM user WHERE email = ?").bind(email).first<{
+    n: number;
+  }>())!.n;
+}
+function emailedLink(to: string) {
+  const sent = emails.findLast((email) => email.to.includes(to));
+  expect(sent, `no email to ${to}`).toBeDefined();
+  expect(sent!.html).toContain("Otter");
+  return new URL(sent!.text.match(/https?:\/\/\S+/)![0]);
+}
+const password = (email: string, secret: string, client: string, path = "/v1/auth/sign-in/email") =>
+  request(
+    path,
+    json({ email, password: secret }, { origin: accounts, "cf-connecting-ip": client }),
+  );
+async function choosePassword(email: string, secret: string) {
+  const link = emailedLink(email);
+  expect(link.pathname).toMatch(/^\/v1\/auth\/reset-password\//);
+  const landed = new URL((await request(link.pathname + link.search)).headers.get("location")!);
+  expect(landed.pathname).toBe("/otter/reset-password");
+  const page = await request(landed.pathname + landed.search);
+  expect(await page.text()).toContain("Choose a password");
+  const reset = await request(
+    "/v1/auth/reset-password",
+    json(
+      { token: landed.searchParams.get("token"), newPassword: secret },
+      { origin: accounts, "cf-connecting-ip": ip() },
+    ),
+  );
+  expect(reset.status, await reset.clone().text()).toBe(200);
+}
+
+it("signs up and back in with Microsoft as one stable account", async () => {
+  const email = `personal-${++sequence}@outlook.example`;
+  const claims = { tid: PERSONAL_TENANT, oid: crypto.randomUUID(), email };
+  const first = await microsoftRedirect(claims);
+  expect(first.location.href).toBe(`${accounts}/otter/account`);
+  const user = await sessionUser(first.cookie);
+  expect(user).toMatchObject({ emailVerified: true });
+  const again = await microsoftRedirect(claims);
+  expect((await sessionUser(again.cookie))?.id).toBe(user!.id);
+  const account = await request("/otter/account", { headers: { cookie: again.cookie } });
+  expect(await account.text()).toContain("Microsoft");
+  // Mail's apps may also hand over a Microsoft ID token, like Google's.
+  const native = await request(
+    "/v1/auth/sign-in/social",
+    json({ provider: "microsoft", idToken: { token: await microsoftToken(claims) } }),
+    true,
+  );
+  expect(native.status, await native.clone().text()).toBe(200);
+  const { token } = (await native.json()) as { token: string };
+  expect(await mailSession(token)).toMatchObject({
+    user: { id: user!.id, signInMethods: ["microsoft"] },
+  });
+});
+
+it("never lets an unverified Microsoft work address claim or join an account (nOAuth)", async () => {
+  const google = await signIn();
+  const victim = google.user.email;
+  // Another tenant names the victim's address in `email`; its UPN is its own.
+  const forged = {
+    tid: "attacker-tenant",
+    email: victim,
+    preferred_username: "mallory@attacker.onmicrosoft.com",
+  };
+  const linked = await microsoftRedirect(forged);
+  expect(linked.location.pathname).toBe("/otter/sign-in");
+  expect(linked.location.searchParams.get("error")).toBe("account_not_linked");
+  expect(linked.cookie).not.toContain("session_token");
+  expect((await mailSession(google.token))?.user.signInMethods).toEqual(["google"]);
+  expect(
+    (
+      await request(
+        "/v1/auth/sign-in/social",
+        json({ provider: "microsoft", idToken: { token: await microsoftToken(forged) } }),
+        true,
+      )
+    ).status,
+  ).toBe(401);
+  // Nor may it create an account on an address nobody has used yet.
+  const unclaimed = `unclaimed-${++sequence}@gmail.example`;
+  const created = await microsoftRedirect({ ...forged, email: unclaimed });
+  expect(created.location.searchParams.get("error")).toBe("microsoft_email_unverified");
+  expect(await userCount(unclaimed)).toBe(0);
+  const page = await request(created.location.pathname + created.location.search);
+  expect(await page.text()).toContain("Microsoft hasn’t verified the email address");
+});
+
+it("links verified Microsoft work identities to the Google account with the same address", async () => {
+  const upn = await signIn(false, `upn-${++sequence}@contoso.example`);
+  const byUpn = await microsoftRedirect({
+    tid: "contoso",
+    email: upn.user.email,
+    preferred_username: upn.user.email.toUpperCase(),
+  });
+  expect((await sessionUser(byUpn.cookie))?.id).toBe(upn.user.id);
+  expect((await mailSession(upn.token))?.user.signInMethods).toEqual(["google", "microsoft"]);
+  const domain = await signIn(false, `edov-${++sequence}@fabrikam.example`);
+  const byDomain = await microsoftRedirect({
+    tid: "fabrikam",
+    email: domain.user.email,
+    preferred_username: "someone@fabrikam.onmicrosoft.com",
+    xms_edov: true,
+  });
+  expect((await sessionUser(byDomain.cookie))?.id).toBe(domain.user.id);
+  // Connecting from the account page needs the same address.
+  const other = await signIn();
+  const mismatched = await microsoftRedirect(
+    { tid: PERSONAL_TENANT, email: `someone-else-${++sequence}@outlook.example` },
+    other.cookie,
+    true,
+  );
+  expect(mismatched.location.searchParams.get("error")).toBe("email_does_not_match");
+  const connected = await microsoftRedirect(
+    { tid: PERSONAL_TENANT, email: other.user.email },
+    other.cookie,
+    true,
+  );
+  expect(connected.location.href).toBe(`${accounts}/otter/account`);
+  expect((await mailSession(other.token))?.user.signInMethods).toEqual(["google", "microsoft"]);
+});
+
+it("signs in with a password only after the emailed confirmation", async () => {
+  const email = `password-${++sequence}@otter.example`;
+  const client = ip();
+  const signUp = await request(
+    "/v1/auth/sign-up/email",
+    json(
+      {
+        name: "Password Example",
+        email,
+        password: "correct horse battery",
+        callbackURL: `${accounts}/otter/verified`,
+      },
+      { origin: accounts, "cf-connecting-ip": client },
+    ),
+  );
+  expect(signUp.status, await signUp.clone().text()).toBe(200);
+  expect(await signUp.json()).toMatchObject({ token: null });
+  expect(cookies(signUp)).not.toContain("session_token");
+  expect(emails.findLast((sent) => sent.to.includes(email))?.subject).toBe(
+    "Confirm your email for Otter",
+  );
+  const link = emailedLink(email);
+  const sent = emails.length;
+  const unconfirmed = await password(email, "correct horse battery", client);
+  expect(unconfirmed.status).toBe(403);
+  expect(await unconfirmed.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
+  expect(emails.length).toBe(sent + 1); // A new link, in case the first went missing.
+  expect(link.origin + link.pathname).toBe(`${accounts}/v1/auth/verify-email`);
+  const verified = await request(link.pathname + link.search);
+  expect(verified.headers.get("location")).toBe(`${accounts}/otter/verified`);
+  const landing = await request("/otter/verified", { headers: { cookie: cookies(verified) } });
+  expect(await landing.text()).toContain("Your email is confirmed");
+  expect(await sessionUser(cookies(verified))).toMatchObject({ emailVerified: true });
+  expect((await password(email, "wrong password!", client)).status).toBe(401);
+  const signedIn = await password(email, "correct horse battery", client);
+  expect(signedIn.status, await signedIn.clone().text()).toBe(200);
+  const { token } = (await signedIn.json()) as { token: string };
+  expect((await mailSession(token))?.user.signInMethods).toEqual(["password"]);
+  const expired = await request(`/otter/verified?error=INVALID_TOKEN`);
+  expect(await expired.text()).toContain("This link has expired");
+});
+
+it("continues an app's sign-in after the address is confirmed", async () => {
+  const email = `drive-${++sequence}@otter.example`;
+  const query = new URLSearchParams({
+    client_id: "otter-drive",
+    redirect_uri: "https://drive.otterware.app/api/auth/callback/otter",
+    response_type: "code",
+    scope: "openid profile email",
+    state: "drive-state",
+    code_challenge: "x".repeat(43),
+    code_challenge_method: "S256",
+    exp: "1",
+    sig: "signed",
+  });
+  await request(
+    "/v1/auth/sign-up/email",
+    json(
+      {
+        name: "",
+        email,
+        password: "a long enough password",
+        callbackURL: `${accounts}/otter/verified?${query}`,
+      },
+      { origin: accounts, "cf-connecting-ip": ip() },
+    ),
+  );
+  const link = emailedLink(email);
+  const verified = await request(link.pathname + link.search);
+  const landing = new URL(verified.headers.get("location")!);
+  const continued = await request(landing.pathname + landing.search, {
+    headers: { cookie: cookies(verified) },
+  });
+  const authorize = new URL(continued.headers.get("location")!, accounts);
+  expect(authorize.pathname).toBe("/v1/auth/oauth2/authorize");
+  expect(authorize.searchParams.get("client_id")).toBe("otter-drive");
+  expect(authorize.searchParams.has("sig")).toBe(false);
+  const callback = new URL(
+    await redirect(
+      await request(authorize.pathname + authorize.search, {
+        headers: { cookie: cookies(verified) },
+      }),
+    ),
+  );
+  expect(callback.origin).toBe("https://drive.otterware.app");
+  expect(callback.searchParams.get("code")).toBeTruthy();
+});
+
+it("resets a forgotten password through the emailed link", async () => {
+  const email = `forgot-${++sequence}@otter.example`;
+  const client = ip();
+  await request(
+    "/v1/auth/sign-up/email",
+    json(
+      { name: "", email, password: "first password!" },
+      { origin: accounts, "cf-connecting-ip": client },
+    ),
+  );
+  await request(emailedLink(email).pathname + emailedLink(email).search);
+  const asked = await request(
+    "/v1/auth/request-password-reset",
+    json(
+      { email, redirectTo: `${accounts}/otter/reset-password` },
+      { origin: accounts, "cf-connecting-ip": client },
+    ),
+  );
+  expect(asked.status, await asked.clone().text()).toBe(200);
+  await choosePassword(email, "second password!");
+  expect((await password(email, "first password!", client)).status).toBe(401);
+  expect((await password(email, "second password!", client)).status).toBe(200);
+  const expired = await request("/otter/reset-password?error=INVALID_TOKEN");
+  expect(await expired.text()).toContain("This link has expired");
+});
+
+it("adds a password to a Google account through its address, keeping one user", async () => {
+  const google = await signIn();
+  const email = google.user.email;
+  // Signing up with a taken address answers like any sign-up, and emails the owner a link.
+  const signUp = await request(
+    "/v1/auth/sign-up/email",
+    json(
+      { name: "Someone", email, password: "not their password" },
+      { origin: accounts, "cf-connecting-ip": ip() },
+    ),
+  );
+  expect(signUp.status).toBe(200);
+  expect(await signUp.json()).toMatchObject({ token: null, user: { email } });
+  expect(emails.findLast((sent) => sent.to.includes(email))?.subject).toBe(
+    "Choose a password for Otter",
+  );
+  expect((await password(email, "not their password", ip())).status).toBe(401);
+  await choosePassword(email, "their own password");
+  const signedIn = await password(email, "their own password", ip());
+  expect(signedIn.status, await signedIn.clone().text()).toBe(200);
+  expect(await signedIn.json()).toMatchObject({ user: { id: google.user.id } });
+  expect((await mailSession(google.token))?.user.signInMethods).toEqual(["google", "password"]);
+});
+
+it("lets a verified sign-in take back an address from an unconfirmed password sign-up", async () => {
+  const email = `squatted-${++sequence}@otter.example`;
+  const client = ip();
+  await request(
+    "/v1/auth/sign-up/email",
+    json(
+      { name: "Mallory", email, password: "mallory's password" },
+      { origin: accounts, "cf-connecting-ip": client },
+    ),
+  );
+  const google = await signIn(false, email);
+  expect(await userCount(email)).toBe(1);
+  expect((await mailSession(google.token))?.user.signInMethods).toEqual(["google"]);
+  expect((await password(email, "mallory's password", client)).status).toBe(401);
+  // The confirmation link sent for the abandoned sign-up no longer signs anyone in.
+  const stale = await request(emailedLink(email).pathname + emailedLink(email).search);
+  expect(cookies(stale)).not.toContain("session_token");
+  const microsoft = `squatted-${++sequence}@outlook.example`;
+  await request(
+    "/v1/auth/sign-up/email",
+    json(
+      { name: "Mallory", email: microsoft, password: "mallory's password" },
+      { origin: accounts, "cf-connecting-ip": client },
+    ),
+  );
+  const owner = await microsoftRedirect({ tid: PERSONAL_TENANT, email: microsoft });
+  expect(await sessionUser(owner.cookie)).toMatchObject({ emailVerified: true });
+  expect((await password(microsoft, "mallory's password", client)).status).toBe(401);
+});
+
+it("rate limits password attempts per client address", async () => {
+  const email = `limited-${++sequence}@otter.example`;
+  const client = ip();
+  for (let attempt = 0; attempt < 5; attempt++)
+    expect((await password(email, "guessing password", client)).status).toBe(401);
+  expect((await password(email, "guessing password", client)).status).toBe(429);
+  expect((await password(email, "guessing password", ip())).status).toBe(401);
+  // Google sign-in from Mail's shared servers is not limited.
+  for (let attempt = 0; attempt < 5; attempt++) await signIn(true);
+});
+
+it("offers Microsoft and email sign-in only when configured", async () => {
+  const configured = await (await request("/otter/sign-in")).text();
+  expect(configured).toContain("Continue with Microsoft");
+  expect(configured).toContain('id="email-form"');
+  const plain = { "x-test-plain": "1" };
+  const page = await (await request("/otter/sign-in", { headers: plain })).text();
+  expect(page).toContain("Continue with Google");
+  expect(page).not.toContain("Microsoft");
+  expect(page).not.toContain('id="email-form"');
+  const signUp = await request(
+    "/v1/auth/sign-up/email",
+    json(
+      { name: "", email: `off-${++sequence}@otter.example`, password: "long enough password" },
+      { ...plain, origin: accounts, "cf-connecting-ip": ip() },
+    ),
+  );
+  expect(signUp.status).toBe(400);
+  const social = await request(
+    "/v1/auth/sign-in/social",
+    json({ provider: "microsoft", disableRedirect: true }, { ...plain, origin: accounts }),
+  );
+  expect(social.status).toBe(404);
+  const google = await signIn();
+  const account = await (
+    await request("/otter/account", { headers: { ...plain, cookie: google.cookie } })
+  ).text();
+  expect(account).toContain("Sign-in methods");
+  expect(account).not.toContain("<h2>Microsoft</h2>");
+  expect(account).not.toContain("<h2>Password</h2>");
+});
+
+it("returns a password sign-in to the Mail browser flow that asked for it", async () => {
+  const google = await signIn();
+  await request(
+    "/v1/auth/sign-up/email",
+    json(
+      { name: "", email: google.user.email, password: "mail password!" },
+      { origin: accounts, "cf-connecting-ip": ip() },
+    ),
+  );
+  await choosePassword(google.user.email, "mail password!");
+  const started = await request(
+    "/v1/auth/sign-in/social",
+    json({ provider: "google", callbackURL: `${app}/inbox` }, { origin: app }),
+    true,
+  );
+  const authorize = new URL(((await started.json()) as { url: string }).url);
+  const login = new URL(
+    await redirect(
+      await request(authorize.pathname + authorize.search, { headers: { accept: "text/html" } }),
+    ),
+  );
+  expect(login.pathname).toBe("/otter/sign-in");
+  const signedIn = await request(
+    "/v1/auth/sign-in/email",
+    json(
+      {
+        email: google.user.email,
+        password: "mail password!",
+        callbackURL: `${accounts}/otter/verified?${login.search.slice(1)}`,
+        oauth_query: login.search.slice(1),
+      },
+      { origin: accounts, "cf-connecting-ip": ip() },
+    ),
+  );
+  const mailCallback = new URL(await redirect(signedIn));
+  expect(mailCallback.origin).toBe(mail);
+  const completed = await request(
+    mailCallback.pathname + mailCallback.search,
+    { headers: { cookie: cookies(started) } },
+    true,
+  );
+  expect(completed.headers.get("location")).toBe(`${app}/inbox`);
+  const identity = await (
+    await request("/session", { headers: { cookie: cookies(completed) } }, true)
+  ).json();
+  expect(identity).toMatchObject({
+    user: { id: google.user.id, signInMethods: ["google", "password"] },
+  });
 });

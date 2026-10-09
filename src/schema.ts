@@ -296,3 +296,11 @@ export const suiteSession = sqliteTable("suite_session", {
     .references(() => session.id, { onDelete: "cascade" }),
   authorizationCodeId: text().notNull().unique(),
 });
+
+/** Better Auth's rate limiter counts password sign-in attempts here. */
+export const rateLimit = sqliteTable("rate_limit", {
+  id: text().primaryKey(),
+  key: text().notNull().unique(),
+  count: integer().notNull(),
+  lastRequest: integer().notNull(),
+});

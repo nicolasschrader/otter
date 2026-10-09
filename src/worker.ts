@@ -2,7 +2,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { createAuth } from "./auth.ts";
+import { createAuth, signInMethods } from "./auth.ts";
 import type { App, Env } from "./env.ts";
 import identity from "./identity.ts";
 import mail from "./mail.ts";
@@ -85,9 +85,12 @@ app.on(["GET", "POST"], "/v1/auth/*", async (c) => {
       c.env,
       c.executionCtx,
     );
-  if (c.req.method === "POST" && url.pathname === "/v1/auth/sign-in/social") {
+  if (
+    c.req.method === "POST" &&
+    (url.pathname === "/v1/auth/sign-in/social" || url.pathname === "/v1/auth/link-social")
+  ) {
     const body = await c.req.json<Record<string, unknown>>();
-    if (legacy && !body.idToken)
+    if (legacy && !body.idToken && url.pathname === "/v1/auth/sign-in/social")
       return app.fetch(
         new Request(`${c.env.MAIL_AUTH_URL}/mail/start`, {
           method: "POST",
@@ -119,11 +122,18 @@ export class MailIdentity extends WorkerEntrypoint<Env> {
     incoming.host = canonical.host;
     return app.fetch(new Request(incoming, request), this.env, this.ctx);
   }
+  /** The session, with how its user can sign in: `user.signInMethods`. */
   async getSession(headers: Record<string, string>) {
     if (this.env.MAINTENANCE === "true") throw new Error("Accounts maintenance in progress.");
-    return createAuth(this.env, openDb(this.env.DB), true).api.getSession({
+    const db = openDb(this.env.DB);
+    const found = await createAuth(this.env, db, true).api.getSession({
       headers: new Headers(headers),
     });
+    if (!found) return found;
+    return {
+      ...found,
+      user: { ...found.user, signInMethods: await signInMethods(db, found.user.id) },
+    };
   }
 }
 
