@@ -6,7 +6,7 @@ import { HTTPException } from "hono/http-exception";
 
 import { signInMethods, signInOptions, type SignInMethod } from "./auth.ts";
 import { identityApps } from "./schema.ts";
-import { icon, page } from "./page.ts";
+import { appIcon, icon, page } from "./page.ts";
 import type { App } from "./env.ts";
 import { codeOrigin, codeRelayOrigin } from "./code.ts";
 import { continueLogout, endSession, logoutDestination, requireOrigin } from "./browser.ts";
@@ -365,6 +365,8 @@ routes.get("/consent", (c) => {
     `,
     script,
     query.toString(),
+    "welcome",
+    app === "Otter Drive" ? "drive" : "code",
   );
 });
 
@@ -382,6 +384,9 @@ routes.get("/device", async (c) => {
           </button>
         </form>`,
       "",
+      "",
+      "welcome",
+      "code",
     );
   const found = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
   if (!found)
@@ -391,6 +396,9 @@ routes.get("/device", async (c) => {
       html`<p>Sign in to approve the Code server connection.</p>
         ${signInChoices(c, `${c.env.BETTER_AUTH_URL}/otter/device?${new URLSearchParams({ user_code: userCode })}`)}`,
       script,
+      "",
+      "welcome",
+      "code",
     );
   const device = await c.var.auth.api.deviceVerify({
     headers: c.req.raw.headers,
@@ -404,6 +412,9 @@ routes.get("/device", async (c) => {
       "Connection reviewed",
       html`<p>Return to your Code server to finish connecting.</p>`,
       "",
+      "",
+      "welcome",
+      "code",
     );
   return page(
     c,
@@ -426,6 +437,9 @@ routes.get("/device", async (c) => {
     document.querySelector('#device-result').textContent = response.ok ? 'Return to your Code server.' : 'Could not review this connection. Try again.';
     if (response.ok) document.querySelector('#device').remove();
   });`,
+    "",
+    "welcome",
+    "code",
   );
 });
 
@@ -465,12 +479,12 @@ routes.get("/account", async (c) => {
         <h2 id="apps-title">Your apps</h2>
         <nav class="apps" aria-label="Your apps">
           <a class="app" href=${c.env.APP_ORIGIN}
-            ><span class="app-mark">${icon("mail")}</span
+            ><span class="app-mark">${appIcon("mail")}</span
             ><span><strong>Otter Mail</strong><small>Open your inbox</small></span
             ><span class="arrow">${icon("arrow")}</span></a
           >
           <a class="app" href=${c.env.DRIVE_ORIGIN}
-            ><span class="app-mark">${icon("drive")}</span
+            ><span class="app-mark">${appIcon("drive")}</span
             ><span><strong>Otter Drive</strong><small>Open your files</small></span
             ><span class="arrow">${icon("arrow")}</span></a
           >
@@ -478,7 +492,7 @@ routes.get("/account", async (c) => {
         <p class="fine"><a href=${c.env.SITE_ORIGIN}>More about Otterware's apps</a></p>
       </section>
       <a class="app" href=${codeOrigin(c.env)}
-        ><span class="app-mark">${icon("drive")}</span
+        ><span class="app-mark">${appIcon("code")}</span
         ><span><strong>Otter Code</strong><small>Open your coding workspace</small></span
         ><span class="arrow">${icon("arrow")}</span></a
       >

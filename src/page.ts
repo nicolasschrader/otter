@@ -1,6 +1,7 @@
 /** Accounts wears the same inset canvas, typography and quiet controls as Mail and Drive. */
 import type { Context } from "hono";
 import { html, raw } from "hono/html";
+import { APP_SYMBOLS, type AppName } from "./app-symbols.ts";
 import type { App } from "./env.ts";
 
 const themeScript = `
@@ -17,6 +18,8 @@ export function page(
   script: string,
   query = "",
   layout: "welcome" | "account" = "welcome",
+  /** The app a welcome page is for: its icon in place of the otter. */
+  app?: AppName,
 ) {
   const nonce = crypto.randomUUID();
   c.header("Cache-Control", "no-store");
@@ -114,10 +117,24 @@ export function page(
             text-align: center;
           }
           .brand-mark {
+            display: inline-block;
             width: 72px;
             height: 72px;
             object-fit: contain;
             margin-bottom: 20px;
+          }
+          .app-icon {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 22.5%;
+            box-shadow: 0 0 0 1px var(--line);
+          }
+          .app-icon rect {
+            fill: light-dark(#f8f5ec, #2c2f31);
+          }
+          .app-icon path {
+            fill: light-dark(#2c2f31, #f8f5ec);
           }
           h1 {
             margin: 0 0 12px;
@@ -305,13 +322,9 @@ export function page(
             background: var(--hover);
           }
           .app-mark {
+            flex: none;
             width: 36px;
             height: 36px;
-            border-radius: 9px;
-            background: var(--primary);
-            color: var(--on-primary);
-            display: grid;
-            place-items: center;
           }
           .app strong {
             display: block;
@@ -496,13 +509,17 @@ export function page(
           <main class=${layout}>
             ${
               layout === "welcome"
-                ? html`<img
-                      class="brand-mark"
-                      src="/assets/otter.png"
-                      alt=""
-                      width="72"
-                      height="72"
-                    />
+                ? html`${
+                      app
+                        ? html`<span class="brand-mark">${appIcon(app)}</span>`
+                        : html`<img
+                            class="brand-mark"
+                            src="/assets/otter.png"
+                            alt=""
+                            width="72"
+                            height="72"
+                          />`
+                    }
                     <h1>${title}</h1>`
                 : ""
             }
@@ -525,10 +542,16 @@ ${script}`)};
     </html>`);
 }
 
-export function icon(name: "mail" | "drive" | "arrow" | "theme" | "google" | "microsoft" | "key") {
+/** An Otterware app's icon: its symbol on the tile, ivory in light and charcoal in dark. */
+export function appIcon(app: AppName) {
+  return html`<svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true">
+    <rect width="1024" height="1024" rx="230" />
+    <path fill-rule="evenodd" d="${APP_SYMBOLS[app]}" />
+  </svg>`;
+}
+
+export function icon(name: "arrow" | "theme" | "google" | "microsoft" | "key") {
   const paths = {
-    mail: html`<rect x="3" y="5" width="18" height="14" rx="3" /><path d="m3 7 9 6 9-6" />`,
-    drive: html`<path d="m20 7-8-4-8 4v10l8 4 8-4zM4 7l8 4 8-4M12 11v10" />`,
     arrow: html`<path d="M7 17 17 7M7 7h10v10" />`,
     theme: html`<circle cx="12" cy="12" r="8" /><path d="M12 4v16" />`,
     google: html`<path d="M20 12h-8m8 0a8 8 0 1 1-2.3-5.7M20 12c0 4.4-3.6 8-8 8" />`,
