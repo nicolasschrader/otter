@@ -34,8 +34,7 @@ export function page(
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
-        <link rel="icon" href="/assets/otter.png" />
-        <title>${title} · Otter</title>
+        <title>${title} · Otterware</title>
         <script nonce=${nonce}>
           ${raw(themeScript)};
         </script>
@@ -494,8 +493,8 @@ export function page(
       </head>
       <body data-query=${query}>
         <header class="topbar">
-          <a class="wordmark" href="/otter/account" aria-label="Otter Accounts"
-            >Otter<span>Accounts</span></a
+          <a class="wordmark" href="/otter/account" aria-label="Otterware Accounts"
+            >Otterware<span>Accounts</span></a
           ><button
             id="theme-toggle"
             class="theme-toggle"
@@ -509,17 +508,7 @@ export function page(
           <main class=${layout}>
             ${
               layout === "welcome"
-                ? html`${
-                      app
-                        ? html`<span class="brand-mark">${appIcon(app)}</span>`
-                        : html`<img
-                            class="brand-mark"
-                            src="/assets/otter.png"
-                            alt=""
-                            width="72"
-                            height="72"
-                          />`
-                    }
+                ? html`${app ? html`<span class="brand-mark">${appIcon(app)}</span>` : ""}
                     <h1>${title}</h1>`
                 : ""
             }

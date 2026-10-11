@@ -131,7 +131,7 @@ export function continueLogout(c: Context<App>, target: string, app: string) {
         </style>
       </head>
       <body>
-        <header>Otter</header>
+        <header>Otterware</header>
         <main>
           <div class="status" role="status">
             <div class="spinner" aria-hidden="true"></div>

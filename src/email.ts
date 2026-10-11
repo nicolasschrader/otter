@@ -27,7 +27,7 @@ async function send(env: EmailEnv, to: string, subject: string, lines: string[],
       to: [to],
       subject,
       text: [lead, `${action}:\n\n${link}`, ...after].join("\n\n"),
-      html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:420px;margin:0 auto;padding:32px 24px;color:#0d0d0d"><p style="margin:0 0 24px;font-weight:500">Otter</p>${paragraph(lead)}<p style="margin:24px 0"><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 16px;border-radius:8px;background:#0d0d0d;color:#fff;font-size:14px;font-weight:500;text-decoration:none">${escapeHtml(action)}</a></p>${after.map(paragraph).join("")}</div>`,
+      html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:420px;margin:0 auto;padding:32px 24px;color:#0d0d0d"><p style="margin:0 0 24px;font-weight:500">Otterware</p>${paragraph(lead)}<p style="margin:24px 0"><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 16px;border-radius:8px;background:#0d0d0d;color:#fff;font-size:14px;font-weight:500;text-decoration:none">${escapeHtml(action)}</a></p>${after.map(paragraph).join("")}</div>`,
     }),
   });
   if (!response.ok) throw new Error(`Resend rejected the email with status ${response.status}.`);
@@ -37,9 +37,9 @@ export const sendVerificationEmail = (env: EmailEnv, to: string, link: string) =
   send(
     env,
     to,
-    "Confirm your email for Otter",
+    "Confirm your email for Otterware",
     [
-      "Welcome to Otter. Confirm your email address to finish creating your account.",
+      "Welcome to Otterware. Confirm your email address to finish creating your account.",
       "Confirm email",
       "The link works for one hour. If you didn't create an Otter account, you can ignore this email.",
     ],
@@ -50,7 +50,7 @@ export const sendPasswordEmail = (env: EmailEnv, to: string, link: string) =>
   send(
     env,
     to,
-    "Choose a password for Otter",
+    "Choose a password for Otterware",
     [
       `Someone asked to set a password for the Otter account ${to}. If it was you, choose one here.`,
       "Choose password",

@@ -155,7 +155,7 @@ beforeAll(async () => {
           MICROSOFT_CLIENT_ID: "microsoft-test",
           MICROSOFT_CLIENT_SECRET: "microsoft-secret",
           RESEND_API_KEY: "re_test",
-          EMAIL_FROM: "Otter <noreply@otterware.app>",
+          EMAIL_FROM: "Otterware <noreply@otterware.app>",
         }),
         // The same Worker without Microsoft or email configured.
         accountsWorker("plain", {}),
@@ -1155,7 +1155,7 @@ async function userCount(email: string) {
 function emailedLink(to: string) {
   const sent = emails.findLast((email) => email.to.includes(to));
   expect(sent, `no email to ${to}`).toBeDefined();
-  expect(sent!.html).toContain("Otter");
+  expect(sent!.html).toContain("Otterware");
   return new URL(sent!.text.match(/https?:\/\/\S+/)![0]);
 }
 const password = (email: string, secret: string, client: string, path = "/v1/auth/sign-in/email") =>
@@ -1289,7 +1289,7 @@ it("signs in with a password only after the emailed confirmation", async () => {
   expect(await signUp.json()).toMatchObject({ token: null });
   expect(cookies(signUp)).not.toContain("session_token");
   expect(emails.findLast((sent) => sent.to.includes(email))?.subject).toBe(
-    "Confirm your email for Otter",
+    "Confirm your email for Otterware",
   );
   const link = emailedLink(email);
   const sent = emails.length;
@@ -1398,7 +1398,7 @@ it("adds a password to a Google account through its address, keeping one user", 
   expect(signUp.status).toBe(200);
   expect(await signUp.json()).toMatchObject({ token: null, user: { email } });
   expect(emails.findLast((sent) => sent.to.includes(email))?.subject).toBe(
-    "Choose a password for Otter",
+    "Choose a password for Otterware",
   );
   expect((await password(email, "not their password", ip())).status).toBe(401);
   await choosePassword(email, "their own password");

@@ -270,7 +270,7 @@ routes.get("/sign-in", async (c) => {
     return c.redirect("/otter/account");
   return page(
     c,
-    "Welcome to Otter",
+    "Welcome to Otterware",
     html`
       <p>One account for Mail, Drive and Code.<br />Everything you need, together.</p>
       ${query.has("deleted") ? html`<p class="notice" role="status">Your Otter account has been deleted.</p>` : ""}
