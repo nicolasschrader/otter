@@ -147,9 +147,11 @@ once Calendar's exact callback/logout URLs and lifecycle endpoints are implement
 Mail and Drive's existing registration, origins, cookies and lifecycle hooks stay unchanged.
 
 Otterware on a laptop reuses Code's authorization through `POST /v1/auth/suite/session`.
-This returns a separate native Accounts session for the same canonical identity, bounded
-by the current access-token expiry. It never exposes the browser session token. Mail
-accepts it through its existing native API; Drive exchanges it for a local native/browser
+This returns a separate native Accounts session for the same canonical identity, expiring
+with the latest non-revoked refresh token for that authorization or 30 days after creation,
+whichever comes first; it is reused while more than one day remains and never slides on use.
+Every session lookup checks that the grant remains active. It never exposes the browser
+session token. Mail accepts it through its existing native API; Drive exchanges it for a local native/browser
 session. Code grant revocation deletes the derived Accounts session and runs the existing
 Mail/Drive lifecycle hooks. Gmail and Calendar provider grants remain in their applications.
 The exchange does not move provider credentials to a fleet server.

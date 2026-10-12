@@ -1,7 +1,7 @@
 /** Code uses OAuth access tokens; Mail's native session-token adapter stays separate. */
 import { getOAuthProviderApi, type OAuthOptions } from "@better-auth/oauth-provider";
 import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
-import { and, eq, gt, isNull, lt, notExists } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, notExists } from "drizzle-orm";
 import type { Env } from "./env.ts";
 import type { Db } from "./store.ts";
 import {
@@ -13,6 +13,8 @@ import {
 } from "./schema.ts";
 
 const clients = ["otter-code-web", "otter-code-desktop", "otter-code-mobile", "otter-code-cli"];
+const SUITE_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const SUITE_SESSION_REUSE_MIN_MS = 24 * 60 * 60 * 1000;
 export const codeRelayOrigin = (env: Env) =>
   env.CODE_RELAY_ORIGIN ?? "https://relay.code.otterware.app";
 export const codeOrigin = (env: Env) => env.CODE_ORIGIN ?? "https://code.otterware.app";
@@ -69,7 +71,7 @@ export function codeIdentity(env: Env, db: Db) {
       .insert(identityApps)
       .values({ userId: user.id, appId: "otter-code" })
       .onConflictDoNothing();
-    return { user, grant, active };
+    return { user, grant };
   };
   const cleanRevokedSessions = createAuthMiddleware(async (ctx) => {
     const linked = await db
@@ -119,7 +121,7 @@ export function codeIdentity(env: Env, db: Db) {
               where: eq(suiteSession.sessionId, device.id),
             });
             // Better Auth's default sliding lifetime is 90 days. A suite credential
-            // instead stays bounded by the access token from which it was derived.
+            // instead keeps its fixed, capped grant lifetime; every lookup checks the grant below.
             if (link) return { context: { query: { ...ctx.query, disableRefresh: true } } };
           }),
         },
@@ -204,8 +206,23 @@ export function codeIdentity(env: Env, db: Db) {
     },
     endpoints: {
       suiteSession: createAuthEndpoint("/suite/session", { method: "POST" }, async (ctx) => {
-        const { user, grant, active } = await identity(ctx);
+        const { user, grant } = await identity(ctx);
         if (!grant.authorizationCodeId) throw new APIError("UNAUTHORIZED");
+        const now = Date.now();
+        // Rotation revokes the old row and issues a new expiry within the same authorization.
+        const currentGrant = await db.query.oauthRefreshToken.findFirst({
+          where: and(
+            eq(oauthRefreshToken.authorizationCodeId, grant.authorizationCodeId),
+            isNull(oauthRefreshToken.revoked),
+            gt(oauthRefreshToken.expiresAt, new Date(now)),
+          ),
+          orderBy: [desc(oauthRefreshToken.createdAt), desc(oauthRefreshToken.expiresAt)],
+        });
+        if (!currentGrant) throw new APIError("UNAUTHORIZED");
+        // Cap each credential at 30 days even when the sign-in grant lasts longer.
+        const expiresAt = new Date(
+          Math.min(currentGrant.expiresAt.getTime(), now + SUITE_SESSION_MAX_AGE_MS),
+        );
         await db
           .insert(identityApps)
           .values([
@@ -219,8 +236,7 @@ export function codeIdentity(env: Env, db: Db) {
         const saved = link
           ? await db.query.session.findFirst({ where: eq(session.id, link.sessionId) })
           : null;
-        // Credentials stay within this Code authorization and cannot outlive its access token.
-        if (saved && saved.expiresAt.getTime() > Date.now() + 60_000)
+        if (saved && saved.expiresAt.getTime() > now + SUITE_SESSION_REUSE_MIN_MS)
           return ctx.json({
             token: saved.token,
             expiresAt: saved.expiresAt.getTime(),
@@ -230,7 +246,7 @@ export function codeIdentity(env: Env, db: Db) {
         const device = await ctx.context.internalAdapter.createSession(
           user.id,
           false,
-          { expiresAt: active.expiresAt, userAgent: "Otterware shared account" },
+          { expiresAt, userAgent: "Otterware shared account" },
           true,
         );
         if (!device) throw new APIError("INTERNAL_SERVER_ERROR");

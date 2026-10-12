@@ -87,11 +87,18 @@ beforeAll(async () => {
         return Response.json({ id: `email-${emails.length}` });
       }
       if (new URL(request.url).origin === "https://relay.code.otterware.app") {
-        lifecycle.push(JSON.stringify({ code: request.headers.get("authorization") }));
+        lifecycle.push(
+          JSON.stringify({
+            code: request.headers.get("authorization"),
+            path: new URL(request.url).pathname,
+          }),
+        );
         return new Response(null, { status: 204 });
       }
       if (new URL(request.url).origin === "https://drive.otterware.app") {
-        lifecycle.push(JSON.stringify({ drive: await request.text() }));
+        lifecycle.push(
+          JSON.stringify({ drive: await request.text(), path: new URL(request.url).pathname }),
+        );
         return new Response(null, { status: 204 });
       }
       return fetch(request.url, {
@@ -973,6 +980,29 @@ it("accepts Otterware's Google client without changing the standalone clients", 
   await signIn(true, "suite-google@otter.example", "suite-google");
 });
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+async function suiteCredential(accessToken: string) {
+  const response = await request(
+    "/v1/auth/suite/session",
+    json({}, { authorization: `Bearer ${accessToken}` }),
+  );
+  expect(response.status, await response.clone().text()).toBe(200);
+  return (await response.json()) as { token: string; expiresAt: number; user: { id: string } };
+}
+
+async function codeGrant(userId: string) {
+  const db = await runtime.getD1Database("DB", "accounts");
+  const grant = await db
+    .prepare(
+      "SELECT id, authorization_code_id, expires_at FROM oauth_refresh_token WHERE user_id=? AND revoked IS NULL",
+    )
+    .bind(userId)
+    .first<{ id: string; authorization_code_id: string; expires_at: number }>();
+  expect(grant).not.toBeNull();
+  return grant!;
+}
+
 it("derives a separate Mail-compatible device session from Code and revokes it with that grant", async () => {
   const tokens = await codeTokens();
   const exchange = () =>
@@ -994,7 +1024,8 @@ it("derives a separate Mail-compatible device session from Code and revokes it w
   expect(device.user.id).toBe(tokens.signed.user.id);
   expect(device.token).not.toBe(tokens.signed.token);
   expect(device.token).not.toBe(tokens.access_token);
-  expect(device.expiresAt).toBeLessThanOrEqual(Date.now() + 900_000);
+  expect(device.expiresAt).toBe((await codeGrant(tokens.signed.user.id)).expires_at);
+  expect(device.expiresAt).toBeGreaterThan(Date.now() + DAY_MS);
   expect(await (await exchange()).json()).toMatchObject({ token: device.token });
   const me = () =>
     request("/session", { headers: { authorization: `Bearer ${device.token}` } }, true);
@@ -1016,6 +1047,10 @@ it("derives a separate Mail-compatible device session from Code and revokes it w
   });
   expect(revoked.status, await revoked.clone().text()).toBe(200);
   expect(await (await me()).json()).toBeNull();
+  const db = await runtime.getD1Database("DB", "accounts");
+  expect(
+    await db.prepare("SELECT id FROM session WHERE token=?").bind(device.token).first(),
+  ).toBeNull();
   expect((await exchange()).status).toBe(401);
   expect(
     await (
@@ -1030,12 +1065,20 @@ it("derives a separate Mail-compatible device session from Code and revokes it w
 
 it("keeps the derived session usable across Code refresh rotation and revokes the current family", async () => {
   const tokens = await codeTokens();
+  const db = await runtime.getD1Database("DB", "accounts");
+  const originalGrant = await codeGrant(tokens.signed.user.id);
+  const originalExpiry = Date.now() + 3 * DAY_MS;
+  await db
+    .prepare("UPDATE oauth_refresh_token SET expires_at=? WHERE id=?")
+    .bind(originalExpiry, originalGrant.id)
+    .run();
   const derived = await request(
     "/v1/auth/suite/session",
     json({}, { authorization: `Bearer ${tokens.access_token}` }),
   );
   expect(derived.status, await derived.clone().text()).toBe(200);
-  const device = (await derived.json()) as { token: string };
+  const device = (await derived.json()) as { token: string; expiresAt: number };
+  expect(device.expiresAt).toBe(originalExpiry);
   const refresh = await request("/v1/auth/oauth2/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -1048,11 +1091,35 @@ it("keeps the derived session usable across Code refresh rotation and revokes th
   });
   expect(refresh.status, await refresh.clone().text()).toBe(200);
   const rotated = (await refresh.json()) as { access_token: string; refresh_token: string };
+  const currentGrant = await codeGrant(tokens.signed.user.id);
+  expect(currentGrant.id).not.toBe(originalGrant.id);
+  expect(currentGrant.authorization_code_id).toBe(originalGrant.authorization_code_id);
+  expect(currentGrant.expires_at).toBeGreaterThan(originalExpiry);
+  expect(
+    await db
+      .prepare("SELECT revoked FROM oauth_refresh_token WHERE id=?")
+      .bind(originalGrant.id)
+      .first(),
+  ).toMatchObject({ revoked: expect.any(Number) });
+  expect(
+    await (
+      await request("/v1/auth/get-session", {
+        headers: { authorization: `Bearer ${device.token}` },
+      })
+    ).json(),
+  ).toMatchObject({ session: { expiresAt: new Date(originalExpiry).toISOString() } });
   const reused = await request(
     "/v1/auth/suite/session",
     json({}, { authorization: `Bearer ${rotated.access_token}` }),
   );
-  expect(await reused.json()).toMatchObject({ token: device.token });
+  expect(await reused.json()).toMatchObject({ token: device.token, expiresAt: originalExpiry });
+  await db
+    .prepare("UPDATE session SET expires_at=? WHERE token=?")
+    .bind(Date.now() + 60_000, device.token)
+    .run();
+  const replacement = await suiteCredential(rotated.access_token);
+  expect(replacement.token).not.toBe(device.token);
+  expect(replacement.expiresAt).toBe(currentGrant.expires_at);
   const revoked = await request("/v1/auth/oauth2/revoke", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -1065,12 +1132,12 @@ it("keeps the derived session usable across Code refresh rotation and revokes th
   expect(revoked.status, await revoked.clone().text()).toBe(200);
   expect(
     await (
-      await request("/session", { headers: { authorization: `Bearer ${device.token}` } }, true)
+      await request("/session", { headers: { authorization: `Bearer ${replacement.token}` } }, true)
     ).json(),
   ).toBeNull();
 });
 
-it("does not renew the derived native credential beyond the Code access-token expiry", async () => {
+it("does not slide the derived native credential beyond its capped grant lifetime", async () => {
   const tokens = await codeTokens();
   const response = await request(
     "/v1/auth/suite/session",
@@ -1084,6 +1151,173 @@ it("does not renew the derived native credential beyond the Code access-token ex
   );
   const current = (await me.json()) as { session: { expiresAt: string } };
   expect(new Date(current.session.expiresAt).getTime()).toBe(device.expiresAt);
+});
+
+it.each([4, 90])(
+  "bounds the suite credential by a %i-day grant and the 30-day cap",
+  async (days) => {
+    const tokens = await codeTokens();
+    const db = await runtime.getD1Database("DB", "accounts");
+    const grant = await codeGrant(tokens.signed.user.id);
+    const grantExpiry = Date.now() + days * DAY_MS;
+    await db
+      .prepare("UPDATE oauth_refresh_token SET expires_at=? WHERE id=?")
+      .bind(grantExpiry, grant.id)
+      .run();
+    const before = Date.now();
+    const device = await suiteCredential(tokens.access_token);
+    const after = Date.now();
+    if (days < 30) expect(device.expiresAt).toBe(grantExpiry);
+    else {
+      expect(device.expiresAt).toBeGreaterThanOrEqual(before + 30 * DAY_MS);
+      expect(device.expiresAt).toBeLessThanOrEqual(after + 30 * DAY_MS);
+      expect(device.expiresAt).toBeLessThan(grantExpiry);
+    }
+    await db
+      .prepare("UPDATE oauth_access_token SET expires_at=? WHERE user_id=?")
+      .bind(Date.now() - 1000, tokens.signed.user.id)
+      .run();
+    expect(
+      await (
+        await request("/v1/auth/get-session", {
+          headers: { authorization: `Bearer ${device.token}` },
+        })
+      ).json(),
+    ).toMatchObject({ user: { id: tokens.signed.user.id } });
+  },
+);
+
+it("uses the latest live refresh row even when older or revoked rows expire later", async () => {
+  const tokens = await codeTokens();
+  const db = await runtime.getD1Database("DB", "accounts");
+  const grant = await codeGrant(tokens.signed.user.id);
+  const now = Date.now();
+  const latestExpiry = now + 5 * DAY_MS;
+  for (const [id, expiresAt, createdAt, revoked] of [
+    ["latest", latestExpiry, now + 1000, null],
+    ["revoked", now + 90 * DAY_MS, now + 2000, now],
+    ["expired", now - 1000, now + 3000, null],
+  ] as const) {
+    await db
+      .prepare(`INSERT INTO oauth_refresh_token
+      (id, token, client_id, user_id, authorization_code_id, scopes, expires_at, created_at, revoked)
+      SELECT ?, ?, client_id, user_id, authorization_code_id, scopes, ?, ?, ?
+      FROM oauth_refresh_token WHERE id=?`)
+      .bind(`${grant.id}-${id}`, `${grant.id}-token-${id}`, expiresAt, createdAt, revoked, grant.id)
+      .run();
+  }
+  expect((await suiteCredential(tokens.access_token)).expiresAt).toBe(latestExpiry);
+});
+
+it.each([
+  { name: "reuses above one day", replace: false },
+  { name: "replaces at the one-day boundary", replace: true },
+])("$name for the suite credential", async ({ replace }) => {
+  const tokens = await codeTokens();
+  const db = await runtime.getD1Database("DB", "accounts");
+  const device = await suiteCredential(tokens.access_token);
+  const expiry = Date.now() + DAY_MS + (replace ? 0 : 120_000);
+  await db
+    .prepare("UPDATE session SET expires_at=? WHERE token=?")
+    .bind(expiry, device.token)
+    .run();
+  const before = lifecycle.length;
+  const exchanged = await suiteCredential(tokens.access_token);
+  if (replace) {
+    expect(exchanged.token).not.toBe(device.token);
+    expect(exchanged.expiresAt).toBe((await codeGrant(tokens.signed.user.id)).expires_at);
+    expect(
+      await db.prepare("SELECT id FROM session WHERE token=?").bind(device.token).first(),
+    ).toBeNull();
+    expect(
+      lifecycle.slice(before).some((event) => JSON.parse(event).user === tokens.signed.user.id),
+    ).toBe(true);
+  } else expect(exchanged).toMatchObject({ token: device.token, expiresAt: expiry });
+  const links = await db
+    .prepare("SELECT session_id FROM suite_session WHERE authorization_code_id=?")
+    .bind((await codeGrant(tokens.signed.user.id)).authorization_code_id)
+    .all();
+  expect(links.results).toHaveLength(1);
+});
+
+it.each(["revoked", "expired"])(
+  "checks a %s grant again on get-session and deletes the suite session",
+  async (state) => {
+    const tokens = await codeTokens();
+    const db = await runtime.getD1Database("DB", "accounts");
+    const grant = await codeGrant(tokens.signed.user.id);
+    const device = await suiteCredential(tokens.access_token);
+    const me = () =>
+      request("/v1/auth/get-session", {
+        headers: { authorization: `Bearer ${device.token}` },
+      });
+    for (let i = 0; i < 2; i++)
+      expect(await (await me()).json()).toMatchObject({ user: { id: tokens.signed.user.id } });
+    if (state === "revoked")
+      await db
+        .prepare("UPDATE oauth_refresh_token SET revoked=? WHERE id=?")
+        .bind(Date.now(), grant.id)
+        .run();
+    else
+      await db
+        .prepare("UPDATE oauth_refresh_token SET expires_at=? WHERE id=?")
+        .bind(Date.now() - 1000, grant.id)
+        .run();
+    const before = lifecycle.length;
+    expect(await (await me()).json()).toBeNull();
+    expect(
+      await db.prepare("SELECT id FROM session WHERE token=?").bind(device.token).first(),
+    ).toBeNull();
+    expect(
+      await db
+        .prepare("SELECT session_id FROM suite_session WHERE authorization_code_id=?")
+        .bind(grant.authorization_code_id)
+        .first(),
+    ).toBeNull();
+    expect(
+      lifecycle.slice(before).some((event) => JSON.parse(event).user === tokens.signed.user.id),
+    ).toBe(true);
+    expect(await (await me()).json()).toBeNull();
+  },
+);
+
+it("deletes the suite credential and still fans account deletion out to Mail, Drive and Code", async () => {
+  const tokens = await codeTokens();
+  const device = await suiteCredential(tokens.access_token);
+  const before = lifecycle.length;
+  const deleted = await request(
+    "/otter/delete-account",
+    json(
+      { confirmation: "DELETE" },
+      {
+        cookie: tokens.signed.cookie,
+        origin: accounts,
+      },
+    ),
+  );
+  expect(deleted.status, await deleted.clone().text()).toBe(200);
+  const events = lifecycle
+    .slice(before)
+    .map(
+      (event) =>
+        JSON.parse(event) as { user?: string; drive?: string; code?: string; path?: string },
+    );
+  expect(events.some((event) => event.user === tokens.signed.user.id)).toBe(true);
+  expect(
+    events.some((event) => event.drive !== undefined && event.path === "/api/identity/delete"),
+  ).toBe(true);
+  expect(events.some((event) => event.code && event.path === "/v1/identity/delete")).toBe(true);
+  expect(
+    await (
+      await request("/v1/auth/get-session", {
+        headers: { authorization: `Bearer ${device.token}` },
+      })
+    ).json(),
+  ).toBeNull();
+  const db = await runtime.getD1Database("DB", "accounts");
+  expect(
+    await db.prepare("SELECT id FROM session WHERE token=?").bind(device.token).first(),
+  ).toBeNull();
 });
 
 let client = 0;
