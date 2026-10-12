@@ -1,7 +1,7 @@
 /** Accounts wears the same inset canvas, typography and quiet controls as Mail and Drive. */
 import type { Context } from "hono";
 import { html, raw } from "hono/html";
-import { APP_SYMBOLS, type AppName } from "./app-symbols.ts";
+import { APP_SYMBOLS, type AppName, OTTERWARE_SYMBOL } from "./app-symbols.ts";
 import type { App } from "./env.ts";
 
 const themeScript = `
@@ -18,7 +18,7 @@ export function page(
   script: string,
   query = "",
   layout: "welcome" | "account" = "welcome",
-  /** The app a welcome page is for: its icon in place of the otter. */
+  /** The app a welcome page is for: its icon in place of Otterware's. */
   app?: AppName,
 ) {
   const nonce = crypto.randomUUID();
@@ -35,6 +35,7 @@ export function page(
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
         <title>${title} · Otterware</title>
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <script nonce=${nonce}>
           ${raw(themeScript)};
         </script>
@@ -87,9 +88,15 @@ export function page(
             position: relative;
           }
           .wordmark {
+            display: flex;
+            align-items: center;
             font-weight: 500;
             letter-spacing: -0.025em;
             text-decoration: none;
+          }
+          .wordmark svg {
+            width: 20px;
+            height: 20px;
           }
           .wordmark span {
             color: var(--muted);
@@ -494,7 +501,9 @@ export function page(
       <body data-query=${query}>
         <header class="topbar">
           <a class="wordmark" href="/otter/account" aria-label="Otterware Accounts"
-            >Otterware<span>Accounts</span></a
+            ><svg viewBox="134 129 758 758" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="${OTTERWARE_SYMBOL}" /></svg
+            ><span>Accounts</span></a
           ><button
             id="theme-toggle"
             class="theme-toggle"
@@ -508,7 +517,7 @@ export function page(
           <main class=${layout}>
             ${
               layout === "welcome"
-                ? html`${app ? html`<span class="brand-mark">${appIcon(app)}</span>` : ""}
+                ? html`<span class="brand-mark">${appIcon(app)}</span>
                     <h1>${title}</h1>`
                 : ""
             }
@@ -531,11 +540,11 @@ ${script}`)};
     </html>`);
 }
 
-/** An Otterware app's icon: its symbol on the tile, ivory in light and charcoal in dark. */
-export function appIcon(app: AppName) {
+/** An Otterware app's icon (Otterware's own without one): its symbol on the tile, ivory in light and charcoal in dark. */
+export function appIcon(app?: AppName) {
   return html`<svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true">
     <rect width="1024" height="1024" rx="230" />
-    <path fill-rule="evenodd" d="${APP_SYMBOLS[app]}" />
+    <path fill-rule="evenodd" d="${app ? APP_SYMBOLS[app] : OTTERWARE_SYMBOL}" />
   </svg>`;
 }
 
@@ -559,3 +568,6 @@ export function icon(name: "arrow" | "theme" | "google" | "microsoft" | "key") {
     ${paths[name]}
   </svg>`;
 }
+
+/** The tab's icon: Otterware's, following the system's light or dark. */
+export const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><style>rect{fill:#f8f5ec}path{fill:#2c2f31}@media (prefers-color-scheme:dark){rect{fill:#2c2f31}path{fill:#f8f5ec}}</style><rect width="1024" height="1024" rx="230"/><path fill-rule="evenodd" d="${OTTERWARE_SYMBOL}"/></svg>`;

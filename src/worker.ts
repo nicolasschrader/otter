@@ -6,11 +6,19 @@ import { createAuth, signInMethods } from "./auth.ts";
 import type { App, Env } from "./env.ts";
 import identity from "./identity.ts";
 import mail from "./mail.ts";
+import { favicon } from "./page.ts";
 import { verification } from "./schema.ts";
 import { openDb } from "./store.ts";
 import { continueLogout, endSession, logoutDestination, requireOrigin } from "./browser.ts";
 
 const app = new Hono<App>();
+// Before the middleware: a static file, cached, that needs no database.
+app.get("/favicon.svg", (c) =>
+  c.body(favicon, 200, {
+    "Content-Type": "image/svg+xml",
+    "Cache-Control": "public, max-age=86400",
+  }),
+);
 app.use(async (c, next) => {
   if (c.env.MAINTENANCE === "true" && c.req.path !== "/health") {
     c.header("Retry-After", "60");
