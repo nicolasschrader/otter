@@ -488,14 +488,14 @@ routes.get("/account", async (c) => {
             ><span><strong>Otter Drive</strong><small>Open your files</small></span
             ><span class="arrow">${icon("arrow")}</span></a
           >
+          <a class="app" href=${codeOrigin(c.env)}
+            ><span class="app-mark">${appIcon("code")}</span
+            ><span><strong>Otter Code</strong><small>Open your coding workspace</small></span
+            ><span class="arrow">${icon("arrow")}</span></a
+          >
         </nav>
         <p class="fine"><a href=${c.env.SITE_ORIGIN}>More about Otterware's apps</a></p>
       </section>
-      <a class="app" href=${codeOrigin(c.env)}
-        ><span class="app-mark">${appIcon("code")}</span
-        ><span><strong>Otter Code</strong><small>Open your coding workspace</small></span
-        ><span class="arrow">${icon("arrow")}</span></a
-      >
       <section class="methods" aria-labelledby="methods-title">
         <h2 id="methods-title">Sign-in methods</h2>
         <div class="settings">

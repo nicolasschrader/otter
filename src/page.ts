@@ -105,16 +105,19 @@ export function page(
           .canvas {
             position: relative;
             margin: 0 4px 4px;
-            /* With its border, it fills the window under the top bar exactly: no scrolling. */
+            /* With its border, it fills the window under the top bar exactly. The window never
+               scrolls; a page taller than the canvas scrolls inside it, as in Mail and Drive. */
             box-sizing: border-box;
-            min-height: calc(100svh - 46px);
+            height: calc(100svh - 46px);
+            overflow-y: auto;
             border: 1px solid var(--line);
             border-radius: 12px;
             background: var(--canvas);
-            display: grid;
-            place-items: center;
+            display: flex;
           }
           main {
+            /* Centered while it fits; from the top, not clipped, once it doesn't. */
+            margin: auto;
             width: 100%;
             max-width: 416px;
             padding: 48px 32px;
