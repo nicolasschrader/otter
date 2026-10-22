@@ -821,6 +821,21 @@ it("signs Code in with the canonical identity, rotates refresh credentials and c
   ).toBe(401);
 });
 
+it("lists this account's sign-ins and revokes one with its sessions", async () => {
+  const tokens = await codeTokens();
+  const bearer = { authorization: `Bearer ${tokens.access_token}` };
+  const listed = await request("/v1/auth/code/grants", { headers: bearer });
+  expect(listed.status, await listed.clone().text()).toBe(200);
+  expect(listed.headers.get("access-control-allow-origin")).toBe("*");
+  const { grants } = (await listed.json()) as {
+    grants: { id: string; clientId: string; current: boolean }[];
+  };
+  expect(grants).toEqual([expect.objectContaining({ clientId: "otter-code-web", current: true })]);
+  const revoked = await request("/v1/auth/code/grants/revoke", json({ id: grants[0]!.id }, bearer));
+  expect(await revoked.json()).toEqual({ revoked: true });
+  expect((await request("/v1/auth/code/session", { headers: bearer })).status).toBe(401);
+});
+
 it("accepts exact native Code callbacks and rejects a Mail session as a Code API token", async () => {
   for (const uri of [
     "ottercode://account/callback",
