@@ -4,6 +4,15 @@ import { html, raw } from "hono/html";
 import { HTTPException } from "hono/http-exception";
 import type { App } from "./env.ts";
 
+/**
+ * Every Mail relay host, in the order browser sign-out visits them to clear their cookies: the
+ * MAIL_HOSTS ones, then MAIL_AUTH_URL's, whose web app is where Drive ends the sign-out.
+ */
+export function mailHosts(env: App["Bindings"]): string[] {
+  const primary = env.MAIL_PRIMARY_URL ?? env.MAIL_AUTH_URL;
+  return [...Object.keys(JSON.parse(env.MAIL_HOSTS || "{}") as object), primary];
+}
+
 export function requireOrigin(c: Context<App>, allowed: string[]) {
   if (!allowed.includes(c.req.header("origin") ?? ""))
     throw new HTTPException(403, { message: "Start sign-out from Otter." });

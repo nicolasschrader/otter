@@ -242,7 +242,7 @@ function cookies(response: TestResponse) {
     .join("; ");
 }
 async function signIn(
-  legacy = false,
+  legacy: boolean | string = false,
   email = `test-${++sequence}@otter.example`,
   audience = "google-test",
 ) {
@@ -609,15 +609,19 @@ it("ends current Accounts and legacy Mail browser sessions while preserving othe
   expect(central.status).toBe(200);
   expect(central.headers.get("referrer-policy")).toBe("strict-origin");
   expect(central.headers.get("set-cookie")).toContain("Max-Age=0");
-  expect(await central.text()).toContain(`action="${mail}/v1/auth/browser-sign-out"`);
+  expect(await central.text()).toContain(`action="${otterRelay}/v1/auth/browser-sign-out"`);
   expect(
     await (
       await request("/otter/session", { headers: { origin: app, cookie: signed.cookie } })
     ).json(),
   ).toEqual({ signedIn: false });
+  // Each Mail relay host clears its own cookie; the configured one last, before Drive.
+  const hop = await request("/v1/auth/browser-sign-out", form("mail", accounts), otterRelay);
+  expect(hop.status).toBe(200);
+  expect(await hop.text()).toContain(`action="${mail}/v1/auth/browser-sign-out"`);
   const finish = await request(
     "/v1/auth/browser-sign-out",
-    form("mail", accounts, legacy.cookie),
+    form("mail", otterRelay, legacy.cookie),
     true,
   );
   expect(finish.status).toBe(200);
@@ -643,6 +647,38 @@ it("ends current Accounts and legacy Mail browser sessions while preserving othe
   expect((await request("/v1/auth/browser-sign-out", form("drive", accounts), true)).status).toBe(
     200,
   );
+});
+
+it("signs out on Otter's relay host, clearing its cookie on the way", async () => {
+  const signed = await signIn();
+  const otter = await signIn(otterRelay, signed.user.email);
+  const start = await request(
+    "/v1/auth/browser-sign-out/start",
+    form("mail", otterApp, otter.cookie),
+    otterRelay,
+  );
+  expect(start.status).toBe(200);
+  expect(await start.text()).toContain(`action="${accounts}/otter/sign-out"`);
+  const central = await request("/otter/sign-out", form("mail", otterRelay, signed.cookie));
+  expect(central.status).toBe(200);
+  expect(await central.text()).toContain(`action="${otterRelay}/v1/auth/browser-sign-out"`);
+  const hop = await request(
+    "/v1/auth/browser-sign-out",
+    form("mail", accounts, otter.cookie),
+    otterRelay,
+  );
+  expect(hop.status).toBe(200);
+  expect(hop.headers.get("set-cookie")).toContain("Max-Age=0");
+  expect(await hop.text()).toContain(`action="${mail}/v1/auth/browser-sign-out"`);
+  expect(
+    await (await request("/session", { headers: { cookie: otter.cookie } }, true)).json(),
+  ).toBeNull();
+  const forged = await request(
+    "/v1/auth/browser-sign-out/start",
+    form("mail", app, otter.cookie),
+    otterRelay,
+  );
+  expect(forged.status).toBe(403);
 });
 
 it("rejects forged browser logout, unknown destinations and GET without ending sessions", async () => {
