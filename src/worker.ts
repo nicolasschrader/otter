@@ -122,14 +122,26 @@ app.on(["GET", "POST"], "/v1/auth/*", async (c) => {
 });
 app.get("/.well-known/*", (c) => c.var.auth.handler(c.req.raw));
 
+/** The env as a Mail relay host listed in MAIL_HOSTS sees it: its own callbacks, web app and cookies. */
+function forMailHost(env: Env, origin: string): Env {
+  const host = env.MAIL_HOSTS
+    ? (JSON.parse(env.MAIL_HOSTS) as Record<string, { app: string; cookieDomain?: string }>)[origin]
+    : undefined;
+  if (!host) return env;
+  return { ...env, MAIL_AUTH_URL: origin, APP_ORIGIN: host.app, COOKIE_DOMAIN: host.cookieDomain };
+}
+
 /** Only Mail's private service binding reaches legacy hosts and session RPC. */
 export class MailIdentity extends WorkerEntrypoint<Env> {
   override fetch(request: Request) {
     const incoming = new URL(request.url);
-    const canonical = new URL(this.env.MAIL_AUTH_URL);
-    incoming.protocol = canonical.protocol;
-    incoming.host = canonical.host;
-    return app.fetch(new Request(incoming, request), this.env, this.ctx);
+    const env = forMailHost(this.env, incoming.origin);
+    if (env === this.env) {
+      const canonical = new URL(this.env.MAIL_AUTH_URL);
+      incoming.protocol = canonical.protocol;
+      incoming.host = canonical.host;
+    }
+    return app.fetch(new Request(incoming, request), env, this.ctx);
   }
   /** The session, with how its user can sign in: `user.signInMethods`. */
   async getSession(headers: Record<string, string>) {

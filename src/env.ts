@@ -10,6 +10,11 @@ export interface Env {
   BETTER_AUTH_URL: string;
   BETTER_AUTH_SECRET: string;
   MAIL_AUTH_URL: string;
+  /**
+   * JSON: other Mail relay origins → their web app (and cookie domain), as the relay's RELAY_HOSTS.
+   * Each one signs in on its own callback; MAIL_AUTH_URL's host keeps the env as it is.
+   */
+  MAIL_HOSTS?: string;
   APP_ORIGIN: string;
   DRIVE_ORIGIN: string;
   CODE_ORIGIN?: string;
