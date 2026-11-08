@@ -9,7 +9,13 @@ import mail from "./mail.ts";
 import { favicon } from "./page.ts";
 import { verification } from "./schema.ts";
 import { openDb } from "./store.ts";
-import { continueLogout, endSession, logoutDestination, requireOrigin } from "./browser.ts";
+import {
+  continueLogout,
+  endSession,
+  logoutDestination,
+  mailHosts,
+  requireOrigin,
+} from "./browser.ts";
 
 const app = new Hono<App>();
 // Before the middleware: a static file, cached, that needs no database.
@@ -70,10 +76,16 @@ app.on(["GET", "POST"], "/v1/auth/*", async (c) => {
     return continueLogout(c, `${c.env.BETTER_AUTH_URL}/otter/sign-out`, "mail");
   }
   if (legacy && c.req.method === "POST" && url.pathname === "/v1/auth/browser-sign-out") {
-    requireOrigin(c, [c.env.BETTER_AUTH_URL]);
+    const hosts = mailHosts(c.env);
+    requireOrigin(c, [c.env.BETTER_AUTH_URL, ...hosts]);
     const app = await logoutDestination(c);
     await endSession(c);
-    return continueLogout(c, `${c.env.DRIVE_ORIGIN}/api/auth/browser-sign-out`, app);
+    const next = hosts[hosts.indexOf(url.origin) + 1];
+    return continueLogout(
+      c,
+      next ? `${next}/v1/auth/browser-sign-out` : `${c.env.DRIVE_ORIGIN}/api/auth/browser-sign-out`,
+      app,
+    );
   }
   // Google's existing registered callback remains valid. Route new flows to the
   // host that owns their state cookie, then let Better Auth verify it normally.
@@ -122,14 +134,32 @@ app.on(["GET", "POST"], "/v1/auth/*", async (c) => {
 });
 app.get("/.well-known/*", (c) => c.var.auth.handler(c.req.raw));
 
+/** The env as a Mail relay host listed in MAIL_HOSTS sees it: its own callbacks, web app and cookies. */
+function forMailHost(env: Env, origin: string): Env {
+  const host = env.MAIL_HOSTS
+    ? (JSON.parse(env.MAIL_HOSTS) as Record<string, { app: string; cookieDomain?: string }>)[origin]
+    : undefined;
+  if (!host) return env;
+  return {
+    ...env,
+    MAIL_AUTH_URL: origin,
+    MAIL_PRIMARY_URL: env.MAIL_AUTH_URL,
+    APP_ORIGIN: host.app,
+    COOKIE_DOMAIN: host.cookieDomain,
+  };
+}
+
 /** Only Mail's private service binding reaches legacy hosts and session RPC. */
 export class MailIdentity extends WorkerEntrypoint<Env> {
   override fetch(request: Request) {
     const incoming = new URL(request.url);
-    const canonical = new URL(this.env.MAIL_AUTH_URL);
-    incoming.protocol = canonical.protocol;
-    incoming.host = canonical.host;
-    return app.fetch(new Request(incoming, request), this.env, this.ctx);
+    const env = forMailHost(this.env, incoming.origin);
+    if (env === this.env) {
+      const canonical = new URL(this.env.MAIL_AUTH_URL);
+      incoming.protocol = canonical.protocol;
+      incoming.host = canonical.host;
+    }
+    return app.fetch(new Request(incoming, request), env, this.ctx);
   }
   /** The session, with how its user can sign in: `user.signInMethods`. */
   async getSession(headers: Record<string, string>) {

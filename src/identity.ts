@@ -9,7 +9,13 @@ import { identityApps } from "./schema.ts";
 import { appIcon, icon, page } from "./page.ts";
 import type { App } from "./env.ts";
 import { codeOrigin, codeRelayOrigin } from "./code.ts";
-import { continueLogout, endSession, logoutDestination, requireOrigin } from "./browser.ts";
+import {
+  continueLogout,
+  endSession,
+  logoutDestination,
+  mailHosts,
+  requireOrigin,
+} from "./browser.ts";
 
 const routes = new Hono<App>();
 
@@ -30,14 +36,14 @@ routes.get("/session", async (c) => {
 routes.post("/sign-out", async (c) => {
   requireOrigin(c, [
     c.env.APP_ORIGIN,
-    c.env.MAIL_AUTH_URL,
+    ...mailHosts(c.env),
     c.env.DRIVE_ORIGIN,
     c.env.BETTER_AUTH_URL,
     codeOrigin(c.env),
   ]);
   const app = await logoutDestination(c);
   await endSession(c);
-  return continueLogout(c, `${c.env.MAIL_AUTH_URL}/v1/auth/browser-sign-out`, app);
+  return continueLogout(c, `${mailHosts(c.env)[0]}/v1/auth/browser-sign-out`, app);
 });
 
 const script = `

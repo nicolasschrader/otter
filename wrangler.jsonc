@@ -21,6 +21,8 @@
     "BETTER_AUTH_URL": "https://accounts.otterware.app",
     "MAIL_AUTH_URL": "https://relay.mail.otterware.app",
     "APP_ORIGIN": "https://mail.otterware.app",
+    // Otter's relay host, beside relay.mail.otterware.app (the relay's RELAY_HOSTS).
+    "MAIL_HOSTS": "{\"https://relay.otterware.app\":{\"app\":\"https://otter.otterware.app\"}}",
     "CODE_ORIGIN": "https://code.otterware.app",
     "CODE_RELAY_ORIGIN": "https://relay.code.otterware.app",
     "DRIVE_ORIGIN": "https://drive.otterware.app",
