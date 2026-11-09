@@ -815,8 +815,9 @@ async function codeTokens(
   client = "otter-code-web",
   redirectUri = "https://code.otterware.app/account/callback",
   origin = "https://code.otterware.app",
+  existing?: Awaited<ReturnType<typeof signIn>>,
 ) {
-  const signed = await signIn();
+  const signed = existing ?? (await signIn());
   const verifier = "c".repeat(64);
   const challenge = Buffer.from(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
@@ -859,6 +860,19 @@ async function codeTokens(
   };
 }
 
+async function refreshCode(refreshToken: string) {
+  return request("/v1/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: "otter-code-web",
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      resource: "https://relay.code.otterware.app",
+    }),
+  });
+}
+
 it("signs Code in with the canonical identity, rotates refresh credentials and checks revocation", async () => {
   const tokens = await codeTokens();
   const session = await request("/v1/auth/code/session", {
@@ -880,10 +894,8 @@ it("signs Code in with the canonical identity, rotates refresh credentials and c
     }),
   });
   expect(rotated.status, await rotated.clone().text()).toBe(200);
-  expect(await rotated.json()).toMatchObject({
-    token_type: "Bearer",
-    refresh_token: expect.any(String),
-  });
+  const current = (await rotated.json()) as { refresh_token: string };
+  expect(current).toMatchObject({ token_type: "Bearer", refresh_token: expect.any(String) });
   await request("/v1/auth/sign-out", json({}, { cookie: tokens.signed.cookie, origin: accounts }));
   expect(
     (
@@ -892,6 +904,58 @@ it("signs Code in with the canonical identity, rotates refresh credentials and c
       })
     ).status,
   ).toBe(401);
+  // The offline grant outlives the browser session, so clients refresh rather than sign out.
+  const renewed = await refreshCode(current.refresh_token);
+  expect(renewed.status, await renewed.clone().text()).toBe(200);
+  const { access_token } = (await renewed.json()) as { access_token: string };
+  expect(
+    (
+      await request("/v1/auth/code/session", {
+        headers: { authorization: `Bearer ${access_token}` },
+      })
+    ).status,
+  ).toBe(200);
+});
+
+it("answers a retried refresh and ends only the replayed sign-in after the grace window", async () => {
+  const laptop = await codeTokens();
+  const other = await codeTokens(undefined, undefined, undefined, laptop.signed);
+  const rotated = await refreshCode(laptop.refresh_token);
+  expect(rotated.status, await rotated.clone().text()).toBe(200);
+  const current = (await rotated.json()) as { refresh_token: string };
+  // The client lost that response and retries with the token it still holds.
+  const retried = await refreshCode(laptop.refresh_token);
+  expect(retried.status, await retried.clone().text()).toBe(200);
+  expect(await retried.json()).toMatchObject({ refresh_token: current.refresh_token });
+  const db = await runtime.getD1Database("DB", "accounts");
+  await db
+    .prepare(
+      "UPDATE oauth_refresh_token SET rotation_replay_expires_at=? WHERE user_id=? AND rotated_at IS NOT NULL",
+    )
+    .bind(Date.now() - 1_000, laptop.signed.user.id)
+    .run();
+  const replayed = await refreshCode(laptop.refresh_token);
+  expect(replayed.status).toBe(400);
+  expect(await replayed.json()).toMatchObject({ error: "invalid_grant" });
+  expect((await refreshCode(current.refresh_token)).status).toBe(400);
+  const untouched = await refreshCode(other.refresh_token);
+  expect(untouched.status, await untouched.clone().text()).toBe(200);
+});
+
+it("keeps refreshing Code after the approving browser session expires", async () => {
+  const tokens = await codeTokens();
+  const db = await runtime.getD1Database("DB", "accounts");
+  await db
+    .prepare("UPDATE session SET expires_at=? WHERE token=?")
+    .bind(Date.now() - 1_000, tokens.signed.token)
+    .run();
+  const renewed = await refreshCode(tokens.refresh_token);
+  expect(renewed.status, await renewed.clone().text()).toBe(200);
+  const { access_token } = (await renewed.json()) as { access_token: string };
+  const session = await request("/v1/auth/code/session", {
+    headers: { authorization: `Bearer ${access_token}` },
+  });
+  expect(session.status, await session.clone().text()).toBe(200);
 });
 
 it("lists this account's sign-ins and revokes one with its sessions", async () => {

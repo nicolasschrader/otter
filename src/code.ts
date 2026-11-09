@@ -30,6 +30,9 @@ export function codeOAuthOptions(env: Env) {
     consentPage: `${env.BETTER_AUTH_URL}/otter/consent`,
     scopes: ["openid", "profile", "email", "offline_access"],
     grantTypes: ["authorization_code", "refresh_token"],
+    // A client that lost a refresh response (timeout, quit, update restart) retries with the
+    // old token; inside this window it gets the same response instead of a replay revocation.
+    refreshTokenReuseInterval: 5 * 60,
     resources: [
       {
         identifier: codeRelayOrigin(env),
