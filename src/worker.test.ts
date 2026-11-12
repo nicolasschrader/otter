@@ -314,6 +314,20 @@ it("keeps native Mail credentials, cookie names, and user IDs compatible", async
   ).toMatchObject({ user: { id: native.user.id } });
 });
 
+it("checks a Mail session without reading the OAuth resource table each time", async () => {
+  const native = await signIn(true, "resource-free@otter.example");
+  const session = () =>
+    request("/session", { headers: { authorization: `Bearer ${native.token}` } }, true);
+  expect(await (await session()).json()).toMatchObject({ user: { id: native.user.id } });
+  const db = await runtime.getD1Database("DB", "accounts");
+  await db.exec("ALTER TABLE oauth_resource RENAME COLUMN identifier TO identifier_hidden");
+  try {
+    expect(await (await session()).json()).toMatchObject({ user: { id: native.user.id } });
+  } finally {
+    await db.exec("ALTER TABLE oauth_resource RENAME COLUMN identifier_hidden TO identifier");
+  }
+});
+
 it("uses central OIDC for Mail browser sign-in and validates state before issuing a Mail cookie", async () => {
   const signed = await signIn();
   const started = await request(

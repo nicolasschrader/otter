@@ -2,7 +2,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { createAuth, signInMethods } from "./auth.ts";
+import { createAuth, signInMethods, type Auth } from "./auth.ts";
 import type { App, Env } from "./env.ts";
 import identity from "./identity.ts";
 import mail from "./mail.ts";
@@ -149,6 +149,23 @@ function forMailHost(env: Env, origin: string): Env {
   };
 }
 
+/**
+ * Better Auth seeds its OAuth resources when an instance starts, a D1 read. Mail checks a
+ * session on every relay request, so its instance lives as long as the isolate; one whose
+ * start failed is dropped so the next check starts over.
+ */
+const sessionAuths = new WeakMap<Env, Auth>();
+function sessionAuth(env: Env) {
+  let auth = sessionAuths.get(env);
+  if (auth) return auth;
+  const created = createAuth(env, openDb(env.DB), true);
+  created.$context.catch(() => {
+    if (sessionAuths.get(env) === created) sessionAuths.delete(env);
+  });
+  sessionAuths.set(env, created);
+  return created;
+}
+
 /** Only Mail's private service binding reaches legacy hosts and session RPC. */
 export class MailIdentity extends WorkerEntrypoint<Env> {
   override fetch(request: Request) {
@@ -164,14 +181,14 @@ export class MailIdentity extends WorkerEntrypoint<Env> {
   /** The session, with how its user can sign in: `user.signInMethods`. */
   async getSession(headers: Record<string, string>) {
     if (this.env.MAINTENANCE === "true") throw new Error("Accounts maintenance in progress.");
-    const db = openDb(this.env.DB);
-    const found = await createAuth(this.env, db, true).api.getSession({
-      headers: new Headers(headers),
-    });
+    const found = await sessionAuth(this.env).api.getSession({ headers: new Headers(headers) });
     if (!found) return found;
     return {
       ...found,
-      user: { ...found.user, signInMethods: await signInMethods(db, found.user.id) },
+      user: {
+        ...found.user,
+        signInMethods: await signInMethods(openDb(this.env.DB), found.user.id),
+      },
     };
   }
 }
