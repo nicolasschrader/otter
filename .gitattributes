@@ -1,3 +1,6 @@
+design/*.pen filter=lfs diff=lfs merge=lfs -text
+design/**/*.png filter=lfs diff=lfs merge=lfs -text
+design/**/*.webp filter=lfs diff=lfs merge=lfs -text
 design/*.pen !text !filter !merge !diff
 design/**/*.png !text !filter !merge !diff
 design/**/*.webp !text !filter !merge !diff
