@@ -151,17 +151,16 @@ function forMailHost(env: Env, origin: string): Env {
 
 /**
  * Better Auth seeds its OAuth resources when an instance starts, a D1 read. Mail checks a
- * session on every relay request, so its instance lives as long as the isolate; one whose
- * start failed is dropped so the next check starts over.
+ * session on every relay request, so its instance lives as long as the isolate. It is kept
+ * only once started: its start is a promise of the request that made it, which never settles
+ * for another request if that one ends first (a relay client hanging up).
  */
 const sessionAuths = new WeakMap<Env, Auth>();
-function sessionAuth(env: Env) {
-  let auth = sessionAuths.get(env);
-  if (auth) return auth;
+async function sessionAuth(env: Env) {
+  const kept = sessionAuths.get(env);
+  if (kept) return kept;
   const created = createAuth(env, openDb(env.DB), true);
-  created.$context.catch(() => {
-    if (sessionAuths.get(env) === created) sessionAuths.delete(env);
-  });
+  await created.$context;
   sessionAuths.set(env, created);
   return created;
 }
@@ -181,7 +180,9 @@ export class MailIdentity extends WorkerEntrypoint<Env> {
   /** The session, with how its user can sign in: `user.signInMethods`. */
   async getSession(headers: Record<string, string>) {
     if (this.env.MAINTENANCE === "true") throw new Error("Accounts maintenance in progress.");
-    const found = await sessionAuth(this.env).api.getSession({ headers: new Headers(headers) });
+    const found = await (
+      await sessionAuth(this.env)
+    ).api.getSession({ headers: new Headers(headers) });
     if (!found) return found;
     return {
       ...found,

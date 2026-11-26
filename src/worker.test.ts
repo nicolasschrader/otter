@@ -39,14 +39,21 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => google.listen(0, "127.0.0.1", resolve));
   const googlePort = (google.address() as { port: number }).port;
-  const accountsWorker = (name: string, extra: Record<string, string>) => ({
+  const accountsWorker = (
+    name: string,
+    extra: Record<string, string>,
+    db: object = { d1Databases: { DB: "identity" } },
+  ) => ({
     name,
     modules: true,
     script: bundle.outputFiles[0]!.text,
     compatibilityDate: "2026-09-01",
     compatibilityFlags: ["nodejs_compat"],
-    d1Databases: { DB: "identity" },
-    serviceBindings: { MAIL: { name: "mail", entrypoint: "Lifecycle" } },
+    ...db,
+    serviceBindings: {
+      MAIL: { name: "mail", entrypoint: "Lifecycle" },
+      ...("serviceBindings" in db ? (db.serviceBindings as object) : {}),
+    },
     outboundService: async (request: Request) => {
       if (request.url === "https://www.googleapis.com/oauth2/v3/certs")
         return Response.json({ keys: [jwk] });
@@ -169,12 +176,42 @@ beforeAll(async () => {
         }),
         // The same Worker without Microsoft or email configured.
         accountsWorker("plain", {}),
+        // An isolate that hasn't started Better Auth yet, whose first database read is slow.
+        accountsWorker(
+          "fresh",
+          {},
+          { serviceBindings: { DB: { name: "slow-db", entrypoint: "SlowD1" } } },
+        ),
+        {
+          name: "slow-db",
+          modules: true,
+          compatibilityDate: "2026-09-01",
+          d1Databases: { DB: "identity" },
+          script: `
+      import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers';
+      let slow = true;
+      const wait = () => slow && ((slow = false), scheduler.wait(500));
+      class Statement extends RpcTarget {
+        constructor(db, sql, params = []) { super(); this.db = db; this.sql = sql; this.params = params; }
+        bind(...params) { return new Statement(this.db, this.sql, params); }
+        statement() { return this.db.prepare(this.sql).bind(...this.params); }
+        async all() { await wait(); return this.statement().all(); }
+        async raw(options) { await wait(); return this.statement().raw(options); }
+        async run() { await wait(); return this.statement().run(); }
+      }
+      export class SlowD1 extends WorkerEntrypoint {
+        prepare(sql) { return new Statement(this.env.DB, sql); }
+      }
+      export default { fetch: () => new Response(null) };
+    `,
+        },
         {
           name: "mail",
           modules: true,
           compatibilityDate: "2026-09-01",
           serviceBindings: {
             ACCOUNTS: { name: "accounts", entrypoint: "MailIdentity" },
+            FRESH: { name: "fresh", entrypoint: "MailIdentity" },
             RECORD: async (req) => {
               lifecycle.push(await req.text());
               return new Response(null);
@@ -187,7 +224,11 @@ beforeAll(async () => {
         async deleteUser(user) { await this.disconnect(user); }
       }
       export default { async fetch(request, env) {
-        if (new URL(request.url).pathname === '/session') return Response.json(await env.ACCOUNTS.getSession(Object.fromEntries(request.headers)));
+        const path = new URL(request.url).pathname;
+        if (path === '/session') return Response.json(await env.ACCOUNTS.getSession(Object.fromEntries(request.headers)));
+        if (path === '/fresh/session') return Response.json(await env.FRESH.getSession(Object.fromEntries(request.headers)));
+        // A client that hangs up: the request ends while its session check is still running.
+        if (path === '/fresh/abandon') { env.FRESH.getSession(Object.fromEntries(request.headers)).catch(() => {}); await scheduler.wait(100); return new Response(null, { status: 202 }); }
         return env.ACCOUNTS.fetch(request);
       } };
     `,
@@ -326,6 +367,17 @@ it("checks a Mail session without reading the OAuth resource table each time", a
   } finally {
     await db.exec("ALTER TABLE oauth_resource RENAME COLUMN identifier_hidden TO identifier");
   }
+});
+
+it("checks a Mail session after an earlier check's request ended mid-check", async () => {
+  const native = await signIn(true, "abandoned-check@otter.example");
+  const headers = { authorization: `Bearer ${native.token}` };
+  expect((await request("/fresh/abandon", { headers }, true)).status).toBe(202);
+  const session = await Promise.race([
+    request("/fresh/session", { headers }, true).then((r) => r.json()),
+    new Promise((resolve) => setTimeout(resolve, 2000, "never settled")),
+  ]);
+  expect(session).toMatchObject({ user: { id: native.user.id } });
 });
 
 it("uses central OIDC for Mail browser sign-in and validates state before issuing a Mail cookie", async () => {
