@@ -252,6 +252,29 @@ describe("verified notification credentials", () => {
     await expect(accessToken(env, row)).rejects.toThrow();
     expect(await connection(env, "owner", mailbox)).toBeNull();
   });
+  it("treats a token refresh that times out as a temporary failure", async () => {
+    await save(
+      env,
+      "owner",
+      mailbox,
+      { provider: "gmail", clientId: "google-notifications", refreshToken: "original" },
+      session,
+    );
+    const row = (await connection(env, "owner", mailbox))!;
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockRejectedValue(
+          new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+        ),
+    );
+    await expect(accessToken(env, row)).rejects.toMatchObject({
+      reauthorize: false,
+      reason: "provider_temporary",
+      detail: "token timeout",
+    });
+  });
   it("doesn't inherit the full Outlook app's permissions", () => {
     expect(configured(env, "outlook")).toBe(true);
     expect(
