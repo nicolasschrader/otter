@@ -33,7 +33,7 @@ const config: ExpoConfig = {
   platforms: ["ios"],
   orientation: "portrait",
   userInterfaceStyle: "automatic",
-  scheme: [bundleIdentifier, "ottermail-notifications"],
+  scheme: [bundleIdentifier, "ottermail-notifications", "mailto"],
   ios: {
     bundleIdentifier,
     buildNumber: process.env.OTTER_MAIL_RELEASE_BUILD,

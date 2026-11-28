@@ -18,6 +18,9 @@ import { followColorScheme } from "../settings/preferences.ts";
 
 export { ErrorBoundary } from "expo-router";
 
+// A link that opens Compose on launch opens it over the mailboxes.
+export const unstable_settings = { anchor: "index" };
+
 const queries = new QueryClient();
 
 // What was touched, as breadcrumbs for error reports.
