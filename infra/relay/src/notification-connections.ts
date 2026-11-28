@@ -258,20 +258,29 @@ export async function tokenRequest(
     provider === "gmail"
       ? (env.GOOGLE_TOKEN_URL ?? "https://oauth2.googleapis.com/token")
       : (env.MICROSOFT_TOKEN_URL ?? `${authority}/token`);
-  const response = await fetch(url, {
-    redirect: "manual",
-    method: "POST",
-    body: new URLSearchParams({
-      client_id: clientId!,
-      client_secret: secret!,
-      ...(provider === "outlook"
-        ? { scope: `${microsoftIdentityScope} ${microsoftScope} offline_access` }
-        : {}),
-      ...params,
-    }),
-    signal: AbortSignal.timeout(8000),
-  });
-  const body = (await response.json()) as Tokens & { error?: string };
+  let response: Response;
+  let body: Tokens & { error?: string };
+  try {
+    response = await fetch(url, {
+      redirect: "manual",
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: clientId!,
+        client_secret: secret!,
+        ...(provider === "outlook"
+          ? { scope: `${microsoftIdentityScope} ${microsoftScope} offline_access` }
+          : {}),
+        ...params,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    body = (await response.json()) as Tokens & { error?: string };
+  } catch (error) {
+    // A slow token endpoint is a temporary failure: the alarm retries it after its backoff.
+    if (error instanceof DOMException && error.name === "TimeoutError")
+      throw new NotificationFailure(false, undefined, "token timeout");
+    throw error;
+  }
   if (!response.ok || !body.access_token) {
     const revoked = body.error === "invalid_grant" || body.error === "interaction_required";
     throw new NotificationFailure(
