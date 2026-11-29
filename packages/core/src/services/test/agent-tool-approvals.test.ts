@@ -56,6 +56,20 @@ describe("tool approvals", () => {
     expect(other.asked).toEqual(["Open a page"]);
   });
 
+  it("keeps what two chats allow at once", async () => {
+    const [a, b] = [inChat("chat-4", "session"), inChat("chat-5", "session")];
+    await Promise.all([
+      runAgentTool(a.caller, "browser_open", { url: "https://a.b" }),
+      runAgentTool(b.caller, "browser_open", { url: "https://a.b" }),
+    ]);
+    for (const chatId of ["chat-4", "chat-5"]) {
+      const again = inChat(chatId, "deny");
+      expect(
+        (await runAgentTool(again.caller, "browser_open", { url: "https://a.b" })).isError,
+      ).toBe(false);
+    }
+  });
+
   it("asks nothing in full access", async () => {
     const chat = inChat("chat-3", "deny", "full-access");
     expect((await runAgentTool(chat.caller, "browser_open", { url: "https://a.b" })).isError).toBe(
