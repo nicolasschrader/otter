@@ -261,7 +261,7 @@ export function ChatComposer({
   const pickAgent = (id: AgentId, gatewayAgent: string | null) =>
     updateSettings(agentPick(id, gatewayAgent));
 
-  const { runtimeMode, pickModels, traitOptions, traitValues } = composerControls(
+  const { runtimeMode, runtimeModes, pickModels, traitOptions, traitValues } = composerControls(
     provider,
     agentContribution(provider?.kind ?? ""),
   );
@@ -470,6 +470,7 @@ export function ChatComposer({
                   <RuntimeModePicker
                     returnFocus={focusComposer}
                     value={runtimeMode}
+                    modes={runtimeModes}
                     onChange={(mode) => {
                       updateSettings({
                         [agentId]: { runtimeMode: mode },

@@ -213,8 +213,22 @@ export const RUNTIME_MODES: { value: RuntimeMode; label: string; description: st
   },
 ];
 
-export const runtimeModeOf = (value: RuntimeMode) =>
-  RUNTIME_MODES.find((o) => o.value === value) ?? RUNTIME_MODES[2];
+/** For an agent whose gateway asks before its own tools (OpenClaw): the mode covers only Otter's. */
+export const TOOL_RUNTIME_MODES: typeof RUNTIME_MODES = [
+  {
+    value: "approval-required",
+    label: "Supervised",
+    description: "Ask before it changes your mail or calendars, or uses the browser.",
+  },
+  {
+    value: "full-access",
+    label: "Full access",
+    description: "Let it change your mail and calendars, and use the browser, without asking.",
+  },
+];
+
+export const runtimeModeOf = (value: RuntimeMode, modes = RUNTIME_MODES) =>
+  modes.find((o) => o.value === value) ?? modes.at(-1)!;
 
 export type ModelGroup = "favorite" | "visible" | "hidden";
 

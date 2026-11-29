@@ -2,6 +2,7 @@ import {
   toBase64,
   fromBase64,
   utf8Encode,
+  agentSettings,
   logger,
   platform,
   readAttachment,
@@ -850,7 +851,7 @@ export type OpenClawProvider = ChatProvider<OpenClawSettings> & {
  * One OpenClaw gateway you added: this device pairs with it as a device of its own (its own key
  * and token, in the agent's secrets), and its connection, runs, watchers and calls are its own.
  */
-export function createOpenClaw({ secrets }: AgentContext): OpenClawProvider {
+export function createOpenClaw({ id, secrets }: AgentContext): OpenClawProvider {
   let identity: Promise<GatewayBrowserDeviceIdentity> | null = null;
 
   /** A saved JSON value; one that doesn't parse is absent, and the device pairs again. */
@@ -1817,8 +1818,8 @@ export function createOpenClaw({ secrets }: AgentContext): OpenClawProvider {
     let caller = toolCallers.get(sessionKey);
     if (!caller) {
       caller = {
-        // A change asks in the chat first, as Claude's and Codex's do.
-        mode: () => "approval-required",
+        // A change asks in the chat first unless the agent has full access, as Claude's and Codex's do.
+        mode: async () => ((await agentSettings(id)) as OpenClawSettings).runtimeMode,
         turn: () => {
           const here = [...turns.values()].filter((t) => t.sessionKey === sessionKey);
           const run = toolRuns.get(sessionKey);
@@ -2750,7 +2751,12 @@ export const openClawAgent: AgentType<OpenClawSettings> = {
   kind: "openclaw",
   displayName: "OpenClaw",
   defaults: OPENCLAW_DEFAULTS,
-  fields: { enabled: "boolean", model: "string", disabledAgents: "strings" },
+  fields: {
+    enabled: "boolean",
+    model: "string",
+    disabledAgents: "strings",
+    runtimeMode: "runtimeMode",
+  },
   secrets: ["token", "bootstrap-token", "device-key", "device-token"],
   deviceSecrets: ["bootstrap-token", "device-key", "device-token"],
   create: createOpenClaw,

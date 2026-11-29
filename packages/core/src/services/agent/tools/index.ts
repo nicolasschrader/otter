@@ -7,8 +7,10 @@
  * the agents' own approvals do, unless the chat has full access.
  */
 
+import { readJson, writeJson } from "../../../json-file.ts";
 import { logger } from "../../../logger.ts";
 import { runs } from "../../../modules.ts";
+import { turnChat } from "../turn-chats.ts";
 import type { ApprovalDecision, ApprovalRequest } from "../types.ts";
 import { browserTools, hasBrowser } from "./browser.ts";
 import { calendarTools } from "./calendar.ts";
@@ -64,6 +66,23 @@ type Pending = { caller: ToolCaller; resolve: (decision: ApprovalDecision | "can
 const pending = new Map<string, Pending>();
 const allowed = new WeakMap<ToolCaller, Set<string>>();
 
+/** What each chat allowed for itself, kept across restarts: chat id → tools (or a tool's `approval`). */
+const ALLOWED_FILE = "tool-approvals.json";
+const KEPT_CHATS = 500;
+
+async function chatAllowed(chatId: string): Promise<string[]> {
+  return (await readJson<Record<string, string[]>>(ALLOWED_FILE))?.[chatId] ?? [];
+}
+
+async function allowForChat(chatId: string, key: string): Promise<void> {
+  const all = (await readJson<Record<string, string[]>>(ALLOWED_FILE)) ?? {};
+  const keys = all[chatId] ?? [];
+  delete all[chatId];
+  all[chatId] = [...new Set([...keys, key])];
+  const kept = Object.entries(all).slice(-KEPT_CHATS);
+  await writeJson(ALLOWED_FILE, Object.fromEntries(kept));
+}
+
 export function answerToolApproval(approvalId: string, decision: ApprovalDecision): boolean {
   const waiting = pending.get(approvalId);
   waiting?.resolve(decision);
@@ -80,9 +99,12 @@ async function confirm(
   detail: string,
   signal: AbortSignal | undefined,
 ): Promise<void> {
-  if (caller.mode() === "full-access" || allowed.get(caller)?.has(tool.name)) return;
+  const key = tool.approval ?? tool.name;
+  if ((await caller.mode()) === "full-access" || allowed.get(caller)?.has(key)) return;
   const turn = caller.turn();
   if (!turn) throw new Error("No one is there to approve this.");
+  const chatId = turnChat(turn.requestId);
+  if (chatId && (await chatAllowed(chatId)).includes(key)) return;
   signal?.throwIfAborted();
   const approval: ApprovalRequest = {
     id: crypto.randomUUID(),
@@ -101,7 +123,8 @@ async function confirm(
   turn.emit({ requestId: turn.requestId, type: "approvalResolved", approvalId: approval.id });
   if (decision === "session" || decision === "always") {
     const tools = allowed.get(caller) ?? new Set<string>();
-    allowed.set(caller, tools.add(tool.name));
+    allowed.set(caller, tools.add(key));
+    if (chatId) await allowForChat(chatId, key);
   } else if (decision !== "once") {
     throw new Error(decision === "cancel" ? "Stopped by the user." : "The user declined.");
   }

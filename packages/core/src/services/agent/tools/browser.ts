@@ -43,6 +43,7 @@ const tool = (
   description,
   input: { type: "object", properties, required },
   readOnly,
+  approval: "browser",
   run: async (args, ctx) => {
     if (!readOnly) {
       const what = [args.url, args.text !== undefined ? "typing" : "", args.ref, args.key]

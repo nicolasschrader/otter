@@ -18,7 +18,6 @@ import {
   agentUnavailable,
   currentChoice,
   pickerModels,
-  RUNTIME_MODES,
   runtimeModeOf,
   searchAgentItems,
   type AgentItem,
@@ -248,8 +247,8 @@ export function ModelSheet() {
               {controls.runtimeMode ? (
                 <ChoiceRow
                   title="Mode"
-                  value={runtimeModeOf(controls.runtimeMode).label}
-                  choices={RUNTIME_MODES.map((m) => ({ id: m.value, label: m.label }))}
+                  value={runtimeModeOf(controls.runtimeMode, controls.runtimeModes).label}
+                  choices={controls.runtimeModes.map((m) => ({ id: m.value, label: m.label }))}
                   onChoose={(value) => update({ [current.id]: { runtimeMode: value } })}
                 />
               ) : null}
