@@ -328,7 +328,9 @@ export class UserHub extends DurableObject<Env> {
         else if (result === "retry")
           retryDelay = Math.max(retryDelay, 30_000 * (event.attempts + 1));
         else await this.ctx.storage.put(receipt, event.historyId);
-        if (result === "sent") await this.alerted(event.email, selected.messageId, recipient);
+        // IMAP's alerts aren't cleared from here: its watcher can't tell when they're read.
+        if (result === "sent" && selected.provider !== "imap")
+          await this.alerted(event.email, selected.messageId, recipient);
       }
       await this.ctx.storage.put(`last:${event.email}`, Date.now());
       await this.ctx.storage.transaction(async (storage) => {

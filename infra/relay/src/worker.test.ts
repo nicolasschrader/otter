@@ -174,6 +174,11 @@ beforeAll(async () => {
             .map((m) => ({ messagesAdded: [{ message: { id: m.id } }] })),
         };
       } else if (url.pathname.endsWith("/messages")) {
+        // As Gmail answers a gmail.metadata grant: no search.
+        if (url.searchParams.has("q")) {
+          res.writeHead(403).end(JSON.stringify({ error: { errors: [{ reason: "forbidden" }] } }));
+          return;
+        }
         const unread = state.added.filter(
           (m) =>
             m.labels.includes("UNREAD") && !m.labels.some((l) => l === "TRASH" || l === "SPAM"),

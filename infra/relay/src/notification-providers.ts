@@ -37,18 +37,29 @@ export type Alert = { id: string; at: number };
 export type CheckResult = { cursor: MailCursor; messages: IncomingMessage[]; cleared?: string[] };
 
 /**
- * The alerted messages missing from `unread`, the mailbox's unread mail since the oldest alert (a
- * day early, for mail dated before it arrived). Null when there's more of it than one page holds:
- * one past it could be any of them.
+ * The alerted messages no longer unread. `unread` is one page of the mailbox's unread mail since
+ * the oldest alert (a day early, for mail dated before it arrived); an alerted message missing
+ * from a page that isn't all of it is asked after on its own, ten a check. Best effort: a failure
+ * clears nothing, and never holds up new mail.
  */
 async function cleared(
   alerted: Alert[],
   unread: (since: number) => Promise<{ ids: Set<string>; complete: boolean }>,
+  stillUnread: (id: string) => Promise<boolean>,
 ): Promise<string[]> {
   if (!alerted.length) return [];
-  const since = Math.min(...alerted.map((alert) => alert.at)) - 86_400_000;
-  const { ids, complete } = await unread(since);
-  return complete ? alerted.filter((alert) => !ids.has(alert.id)).map((alert) => alert.id) : [];
+  try {
+    const { ids, complete } = await unread(
+      Math.min(...alerted.map((alert) => alert.at)) - 86_400_000,
+    );
+    const missing = alerted.filter((alert) => !ids.has(alert.id)).map((alert) => alert.id);
+    if (complete) return missing;
+    const gone: string[] = [];
+    for (const id of missing.slice(-10)) if (!(await stillUnread(id))) gone.push(id);
+    return gone;
+  } catch {
+    return [];
+  }
 }
 type Json = Record<string, unknown>;
 
@@ -221,20 +232,31 @@ export async function gmailCheck(
       }
     }
   }
-  // Unread in Gmail's sense: neither read, nor in Trash or Spam (which a list leaves out).
-  const gone =
-    historyId === cursor.historyId
-      ? []
-      : await cleared(alerted, async (since) => {
-          const params = new URLSearchParams({
-            q: `is:unread after:${Math.floor(since / 1000)}`,
-            maxResults: "500",
-            fields: "messages/id,nextPageToken",
-          });
-          const list = await get("/messages?" + params);
-          const found = (list.messages ?? []) as { id: string }[];
-          return { ids: new Set(found.map((m) => m.id)), complete: !list.nextPageToken };
-        });
+  // Unread: neither read, nor in Trash or Spam (which a list leaves out). The metadata grant
+  // allows no search, so the list is the newest unread mail, by label.
+  const gone = await cleared(
+    alerted,
+    async () => {
+      const params = new URLSearchParams({
+        labelIds: "UNREAD",
+        maxResults: "500",
+        fields: "messages/id,nextPageToken",
+      });
+      const list = await get("/messages?" + params);
+      const found = (list.messages ?? []) as { id: string }[];
+      return { ids: new Set(found.map((m) => m.id)), complete: !list.nextPageToken };
+    },
+    async (id) => {
+      try {
+        const message = await get(`/messages/${id}?format=minimal&fields=id,labelIds`);
+        const labels = new Set((message.labelIds as string[]) ?? []);
+        return labels.has("UNREAD") && !labels.has("TRASH") && !labels.has("SPAM");
+      } catch (error) {
+        if (error instanceof MissingResource) return false;
+        throw error;
+      }
+    },
+  );
   return { cursor: { ...cursor, historyId }, messages, cleared: gone };
 }
 
@@ -335,25 +357,33 @@ export async function outlookCheck(
     if (url && pages === 4) throw new NotificationFailure(false);
   }
   // Unread, and not deleted, sent, a draft or junk.
-  const gone = await cleared(alerted, async (since) => {
-    const params = new URLSearchParams({
-      $filter: `isRead eq false and receivedDateTime ge ${new Date(since).toISOString()}`,
-      $select: "id,parentFolderId,isDraft",
-      $top: "500",
-    });
-    const result = await json(root + "/me/messages?" + params, token);
-    const found = (result.value ?? []) as {
-      id: string;
-      parentFolderId: string;
-      isDraft: boolean;
-    }[];
-    return {
-      ids: new Set(
-        found.filter((m) => !m.isDraft && !excluded.has(m.parentFolderId)).map((m) => m.id),
-      ),
-      complete: !result["@odata.nextLink"],
-    };
-  });
+  type Unread = { id: string; parentFolderId: string; isDraft: boolean; isRead: boolean };
+  const unread = (m: Unread) => !m.isRead && !m.isDraft && !excluded.has(m.parentFolderId);
+  const select = "id,parentFolderId,isDraft,isRead";
+  const gone = await cleared(
+    alerted,
+    async (since) => {
+      const params = new URLSearchParams({
+        $filter: `isRead eq false and receivedDateTime ge ${new Date(since).toISOString()}`,
+        $select: select,
+        $top: "500",
+      });
+      const result = await json(root + "/me/messages?" + params, token);
+      return {
+        ids: new Set(((result.value ?? []) as Unread[]).filter(unread).map((m) => m.id)),
+        complete: !result["@odata.nextLink"],
+      };
+    },
+    async (id) => {
+      try {
+        const path = `/me/messages/${encodeURIComponent(id)}?$select=${select}`;
+        return unread((await json(root + path, token)) as unknown as Unread);
+      } catch (error) {
+        if (error instanceof MissingResource) return false;
+        throw error;
+      }
+    },
+  );
   return {
     cursor: { ...cursor, since: newest, seen: [...seen].slice(-500) },
     messages,
