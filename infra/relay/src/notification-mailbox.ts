@@ -58,12 +58,14 @@ export class NotificationMailbox extends DurableObject<Env> {
     const cursor = await this.ctx.storage.get<providers.MailCursor>("cursor");
     let next = row.provider === "imap" ? 2000 : 300_000;
     let stage = "provider-read";
+    const hub = this.env.USER_HUB.get(this.env.USER_HUB.idFromName(userId));
     try {
+      const alerted = row.provider === "imap" ? [] : await hub.mailAlerts(email);
       const result =
         row.provider === "gmail"
-          ? await providers.gmailCheck(this.env, row, cursor)
+          ? await providers.gmailCheck(this.env, row, cursor, alerted)
           : row.provider === "outlook"
-            ? await providers.outlookCheck(this.env, row, cursor)
+            ? await providers.outlookCheck(this.env, row, cursor, alerted)
             : await providers.imapCheck(
                 this.env,
                 row,
@@ -108,7 +110,6 @@ export class NotificationMailbox extends DurableObject<Env> {
           provider: "gmail" | "outlook" | "imap";
         }
       >({ prefix: "outbox:" });
-      const hub = this.env.USER_HUB.get(this.env.USER_HUB.idFromName(userId));
       stage = "enqueue";
       for (const [key, message] of outbox) {
         if (message.generation === row.generation) {
@@ -116,6 +117,16 @@ export class NotificationMailbox extends DurableObject<Env> {
           await hub.publish({ type: "mail", email, historyId: "" });
         }
         await this.ctx.storage.delete(key);
+      }
+      if (result.cleared?.length) {
+        stage = "clear";
+        log("mail.cleared", {
+          provider: row.provider,
+          userId,
+          email,
+          messages: result.cleared.length,
+        });
+        await hub.clearMail(userId, email, result.cleared);
       }
       await this.ctx.storage.delete("failures");
     } catch (error) {

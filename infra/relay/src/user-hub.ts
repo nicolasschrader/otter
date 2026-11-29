@@ -43,6 +43,12 @@ type PendingPush = {
   inboxMessage?: PendingPush["verified"];
 };
 
+/** An alert an iPhone got for a message, until the message is read or deleted. */
+type MailAlert = { id: string; at: number; sessions: string[] };
+
+const MAIL_ALERTS_KEPT_MS = 3 * 86_400_000;
+const MAIL_CLEARS_KEPT_MS = 86_400_000;
+
 type PendingAgentPush = {
   userId: string;
   pointer: AgentPointer;
@@ -322,6 +328,9 @@ export class UserHub extends DurableObject<Env> {
         else if (result === "retry")
           retryDelay = Math.max(retryDelay, 30_000 * (event.attempts + 1));
         else await this.ctx.storage.put(receipt, event.historyId);
+        // IMAP's alerts aren't cleared from here: its watcher can't tell when they're read.
+        if (result === "sent" && selected.provider !== "imap")
+          await this.alerted(event.email, selected.messageId, recipient);
       }
       await this.ctx.storage.put(`last:${event.email}`, Date.now());
       await this.ctx.storage.transaction(async (storage) => {
@@ -364,6 +373,64 @@ export class UserHub extends DurableObject<Env> {
     if (dues.length) await this.ctx.storage.setAlarm(Math.min(...dues));
   }
 
+  private async alerted(email: string, id: string, device: push.PushDevice): Promise<void> {
+    await this.ctx.storage.transaction(async (storage) => {
+      const kept = Date.now() - MAIL_ALERTS_KEPT_MS;
+      const alerts = ((await storage.get<MailAlert[]>(`alerts:${email}`)) ?? []).filter(
+        (alert) => alert.at > kept,
+      );
+      const existing = alerts.find((alert) => alert.id === id);
+      if (existing) existing.sessions = [...new Set([...existing.sessions, device.session_id])];
+      else alerts.push({ id, at: Date.now(), sessions: [device.session_id] });
+      await storage.put(`alerts:${email}`, alerts.slice(-50));
+    });
+  }
+
+  /** The messages whose alerts iPhones may still show, for the mailbox's watcher to recheck. */
+  async mailAlerts(email: string): Promise<{ id: string; at: number }[]> {
+    const kept = Date.now() - MAIL_ALERTS_KEPT_MS;
+    return ((await this.ctx.storage.get<MailAlert[]>(`alerts:${email}`)) ?? [])
+      .filter((alert) => alert.at > kept)
+      .map(({ id, at }) => ({ id, at }));
+  }
+
+  /** These messages were read or deleted: the iPhones that alerted about them remove the alerts. */
+  async clearMail(userId: string, email: string, ids: string[]): Promise<void> {
+    if (!apns.configured(this.env)) return;
+    const gone = new Set(ids);
+    const cleared = await this.ctx.storage.transaction(async (storage) => {
+      const alerts = (await storage.get<MailAlert[]>(`alerts:${email}`)) ?? [];
+      const now = alerts.filter((alert) => gone.has(alert.id));
+      if (!now.length) return null;
+      const kept = Date.now() - MAIL_CLEARS_KEPT_MS;
+      const recent = [
+        ...now.map((alert) => ({ ...alert, at: Date.now() })),
+        ...((await storage.get<MailAlert[]>(`cleared:${email}`)) ?? []).filter(
+          (alert) => alert.at > kept && !gone.has(alert.id),
+        ),
+      ].slice(0, 30);
+      await storage.put({
+        [`alerts:${email}`]: alerts.filter((alert) => !gone.has(alert.id)),
+        [`cleared:${email}`]: recent,
+      });
+      return { now, recent };
+    });
+    if (!cleared) return;
+    const sessions = new Set(cleared.now.flatMap((alert) => alert.sessions));
+    const devices = await push.devices(this.env, userId, email);
+    await Promise.all(
+      devices
+        .filter((device) => sessions.has(device.session_id))
+        .map(async (device) => {
+          const messageIds = cleared.recent
+            .filter((alert) => alert.sessions.includes(device.session_id))
+            .map((alert) => alert.id);
+          const result = await apns.clearMail(this.env, device, userId, email, messageIds);
+          if (result === "invalid") await push.invalidate(this.env, device);
+        }),
+    );
+  }
+
   async disconnect(sessionId?: string): Promise<void> {
     for (const socket of this.ctx.getWebSockets(sessionId)) {
       socket.close(4001, "Signed out");
@@ -383,6 +450,8 @@ export class UserHub extends DurableObject<Env> {
       `marker:${email}`,
       `new-marker:${email}`,
       `last:${email}`,
+      `alerts:${email}`,
+      `cleared:${email}`,
     ]);
     for (const prefix of ["sent:", "new-sent:"]) {
       const receipts = await this.ctx.storage.list({ prefix });

@@ -19,6 +19,7 @@ import { AppState } from "react-native";
 import { benchmark, fake } from "../core.ts";
 import { useMailboxes } from "../mail/mailboxes.ts";
 import { configureMailRefresh } from "./background-refresh.ts";
+import { followReadAlerts } from "./clear-read-alerts.ts";
 import { followMailDevice, pushMailboxes } from "./mail-device.ts";
 
 export const mailSettingsKey = ["settings:mail"];
@@ -116,6 +117,10 @@ export function useMailNotifications() {
       configuration ? (JSON.parse(configuration) as Parameters<typeof followMailDevice>[0]) : null,
     );
   }, [configuration]);
+
+  useEffect(() => {
+    if (!benchmark) return followReadAlerts();
+  }, []);
 
   const { refetch } = connections;
   useEffect(() => {

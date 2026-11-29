@@ -126,6 +126,19 @@ export interface NewMailPushMetadata {
   mode: "inbox" | "all";
 }
 
+/**
+ * A silent push to Otter Mail: these messages were read or deleted elsewhere, so their alerts go.
+ * It names every message cleared lately, not only the newest: APNs keeps one push for an iPhone
+ * that's offline.
+ */
+export interface MailClearPushMetadata {
+  version: 2;
+  kind: "mail-clear";
+  userId: string;
+  email: string;
+  messageIds: string[];
+}
+
 export interface NotificationConnection {
   email: string;
   provider: "gmail" | "outlook" | "imap";
