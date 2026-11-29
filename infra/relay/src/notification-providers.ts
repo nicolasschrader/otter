@@ -55,7 +55,9 @@ async function cleared(
     const missing = alerted.filter((alert) => !ids.has(alert.id)).map((alert) => alert.id);
     if (complete) return missing;
     const gone: string[] = [];
-    for (const id of missing.slice(-10)) if (!(await stillUnread(id))) gone.push(id);
+    // Ten at random, so the same unread ones can't keep a read one from ever being asked after.
+    const asked = missing.sort(() => Math.random() - 0.5).slice(0, 10);
+    for (const id of asked) if (!(await stillUnread(id))) gone.push(id);
     return gone;
   } catch {
     return [];
