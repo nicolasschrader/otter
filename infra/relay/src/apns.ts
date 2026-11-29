@@ -4,6 +4,7 @@ import type {
   AgentClearPushMetadata,
   AgentPointer,
   AgentPushMetadata,
+  MailClearPushMetadata,
   MailPushMetadata,
   NewMailPushMetadata,
 } from "@otter/contracts/relay";
@@ -166,6 +167,44 @@ export function clearAgent(
   return post(env, device, `${userId}:${sessionKey}:clear`, body, transport, "5", "background");
 }
 
+/**
+ * Silent: the iPhone removes these messages' alerts. Kept by APNs for a day, as an iPhone that's
+ * asleep or offline would otherwise never hear it; each names every recent one, as APNs keeps
+ * only the last.
+ */
+export function clearMail(
+  env: Env,
+  device: PushDevice,
+  userId: string,
+  email: string,
+  messageIds: string[],
+  transport: typeof fetch = fetch,
+): Promise<Result> {
+  const body = (ids: string[]) => ({
+    aps: { "content-available": 1 },
+    otter: {
+      version: 2,
+      kind: "mail-clear",
+      userId,
+      email,
+      messageIds: ids,
+    } satisfies MailClearPushMetadata,
+  });
+  let ids = messageIds;
+  while (ids.length > 1 && bytes(body(ids)) > APNS_MAX_BYTES) ids = ids.slice(0, -1);
+  const expiration = String(Math.floor(Date.now() / 1000) + 86_400);
+  return post(
+    env,
+    device,
+    `${userId}:${email}:mail-clear`,
+    body(ids),
+    transport,
+    "5",
+    "background",
+    expiration,
+  );
+}
+
 async function post(
   env: Env,
   device: PushDevice,
@@ -174,6 +213,7 @@ async function post(
   transport: typeof fetch,
   priority: "5" | "10" = "10",
   type: "alert" | "background" = "alert",
+  expiration = "0", // Don't queue stale alerts across sign-out/offline periods.
 ): Promise<Result> {
   const host =
     device.environment === "sandbox" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
@@ -199,7 +239,7 @@ async function post(
         "apns-topic": device.topic,
         "apns-push-type": type,
         "apns-priority": priority,
-        "apns-expiration": "0", // Don't queue stale alerts across sign-out/offline periods.
+        "apns-expiration": expiration,
         "apns-collapse-id": collapse,
         "content-type": "application/json",
       },

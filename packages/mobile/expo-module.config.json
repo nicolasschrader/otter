@@ -7,6 +7,9 @@
       "OtterAgentBrowserModule",
       "OtterAgentNotificationsModule"
     ],
-    "appDelegateSubscribers": ["OtterAgentNotificationsSubscriber"]
+    "appDelegateSubscribers": [
+      "OtterAgentNotificationsSubscriber",
+      "OtterMailNotificationsSubscriber"
+    ]
   }
 }

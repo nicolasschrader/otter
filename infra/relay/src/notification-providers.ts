@@ -25,12 +25,31 @@ export type MailCursor = {
   historyId?: string;
   watchedUntil?: number;
   subscriptionId?: string;
+  /** What the Graph subscription reports: a lone "created" from before it reported reads too. */
+  subscriptionChanges?: string;
   since?: string;
   seen?: string[];
   folders?: Record<string, { uidValidity: number; uidNext: number; checkedAt: number }>;
   folderOffset?: number;
 };
-export type CheckResult = { cursor: MailCursor; messages: IncomingMessage[] };
+/** The messages iPhones alerted about, by when: those a check finds read or deleted are `cleared`. */
+export type Alert = { id: string; at: number };
+export type CheckResult = { cursor: MailCursor; messages: IncomingMessage[]; cleared?: string[] };
+
+/**
+ * The alerted messages missing from `unread`, the mailbox's unread mail since the oldest alert (a
+ * day early, for mail dated before it arrived). Null when there's more of it than one page holds:
+ * one past it could be any of them.
+ */
+async function cleared(
+  alerted: Alert[],
+  unread: (since: number) => Promise<{ ids: Set<string>; complete: boolean }>,
+): Promise<string[]> {
+  if (!alerted.length) return [];
+  const since = Math.min(...alerted.map((alert) => alert.at)) - 86_400_000;
+  const { ids, complete } = await unread(since);
+  return complete ? alerted.filter((alert) => !ids.has(alert.id)).map((alert) => alert.id) : [];
+}
 type Json = Record<string, unknown>;
 
 async function json(url: string, token: string, options: RequestInit = {}): Promise<Json> {
@@ -121,6 +140,7 @@ export async function gmailCheck(
   env: Env,
   row: Connection,
   previous?: MailCursor,
+  alerted: Alert[] = [],
 ): Promise<CheckResult> {
   const token = await accessToken(env, row);
   const root = `${env.NOTIFICATION_GOOGLE_API_ORIGIN ?? "https://gmail.googleapis.com"}/gmail/v1/users/me`;
@@ -201,13 +221,30 @@ export async function gmailCheck(
       }
     }
   }
-  return { cursor: { ...cursor, historyId }, messages };
+  // Unread in Gmail's sense: neither read, nor in Trash or Spam (which a list leaves out).
+  const gone =
+    historyId === cursor.historyId
+      ? []
+      : await cleared(alerted, async (since) => {
+          const params = new URLSearchParams({
+            q: `is:unread after:${Math.floor(since / 1000)}`,
+            maxResults: "500",
+            fields: "messages/id,nextPageToken",
+          });
+          const list = await get("/messages?" + params);
+          const found = (list.messages ?? []) as { id: string }[];
+          return { ids: new Set(found.map((m) => m.id)), complete: !list.nextPageToken };
+        });
+  return { cursor: { ...cursor, historyId }, messages, cleared: gone };
 }
+
+const OUTLOOK_CHANGES = "created,updated";
 
 export async function outlookCheck(
   env: Env,
   row: Connection,
   previous?: MailCursor,
+  alerted: Alert[] = [],
 ): Promise<CheckResult> {
   const token = await accessToken(env, row);
   const root = `${env.MICROSOFT_GRAPH_URL ?? "https://graph.microsoft.com"}/v1.0`;
@@ -215,10 +252,20 @@ export async function outlookCheck(
     previous?.provider === "outlook"
       ? { ...previous }
       : { provider: "outlook", since: new Date().toISOString(), seen: [] };
-  if ((cursor.watchedUntil ?? 0) < Date.now() + 86_400_000) {
+  if (
+    (cursor.watchedUntil ?? 0) < Date.now() + 86_400_000 ||
+    cursor.subscriptionChanges !== OUTLOOK_CHANGES
+  ) {
     await renewWatch(row, cursor, async () => {
       const expirationDateTime = new Date(Date.now() + 70 * 3_600_000).toISOString();
       let subscription: Json | undefined;
+      // Graph can't change what a subscription reports: one that doesn't tell of reads is replaced.
+      if (cursor.subscriptionId && cursor.subscriptionChanges !== OUTLOOK_CHANGES) {
+        await json(root + `/subscriptions/${encodeURIComponent(cursor.subscriptionId)}`, token, {
+          method: "DELETE",
+        }).catch(() => {});
+        cursor.subscriptionId = undefined;
+      }
       if (cursor.subscriptionId) {
         try {
           subscription = await json(
@@ -233,7 +280,7 @@ export async function outlookCheck(
       subscription ??= await json(root + "/subscriptions", token, {
         method: "POST",
         body: JSON.stringify({
-          changeType: "created",
+          changeType: OUTLOOK_CHANGES,
           resource: "me/messages",
           notificationUrl: outlook.notificationUrl(env, row.email),
           clientState: await outlook.clientState(env, row.email),
@@ -241,6 +288,7 @@ export async function outlookCheck(
         }),
       });
       cursor.subscriptionId = String(subscription.id);
+      cursor.subscriptionChanges = OUTLOOK_CHANGES;
       cursor.watchedUntil = Date.parse(expirationDateTime);
     });
   }
@@ -286,7 +334,31 @@ export async function outlookCheck(
       throw new NotificationFailure(false);
     if (url && pages === 4) throw new NotificationFailure(false);
   }
-  return { cursor: { ...cursor, since: newest, seen: [...seen].slice(-500) }, messages };
+  // Unread, and not deleted, sent, a draft or junk.
+  const gone = await cleared(alerted, async (since) => {
+    const params = new URLSearchParams({
+      $filter: `isRead eq false and receivedDateTime ge ${new Date(since).toISOString()}`,
+      $select: "id,parentFolderId,isDraft",
+      $top: "500",
+    });
+    const result = await json(root + "/me/messages?" + params, token);
+    const found = (result.value ?? []) as {
+      id: string;
+      parentFolderId: string;
+      isDraft: boolean;
+    }[];
+    return {
+      ids: new Set(
+        found.filter((m) => !m.isDraft && !excluded.has(m.parentFolderId)).map((m) => m.id),
+      ),
+      complete: !result["@odata.nextLink"],
+    };
+  });
+  return {
+    cursor: { ...cursor, since: newest, seen: [...seen].slice(-500) },
+    messages,
+    cleared: gone,
+  };
 }
 
 async function tcp(host: string, port: number, options: { tls: boolean }) {

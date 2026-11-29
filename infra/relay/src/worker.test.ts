@@ -173,6 +173,12 @@ beforeAll(async () => {
             .filter((m) => BigInt(m.historyId) > baseline)
             .map((m) => ({ messagesAdded: [{ message: { id: m.id } }] })),
         };
+      } else if (url.pathname.endsWith("/messages")) {
+        const unread = state.added.filter(
+          (m) =>
+            m.labels.includes("UNREAD") && !m.labels.some((l) => l === "TRASH" || l === "SPAM"),
+        );
+        result = { messages: unread.map((m) => ({ id: m.id })) };
       } else {
         const message = state.added.find((m) => m.id === url.pathname.split("/").at(-1));
         if (!message) {
@@ -200,10 +206,14 @@ beforeAll(async () => {
           return;
         }
         if (url.pathname.endsWith("/messages")) {
-          const since = url.searchParams.get("$filter")?.replace("receivedDateTime ge ", "") ?? "";
-          res
-            .writeHead(200)
-            .end(JSON.stringify({ value: messages.filter((m) => m.receivedDateTime >= since) }));
+          const filter = url.searchParams.get("$filter") ?? "";
+          const since = /receivedDateTime ge (\S+)/.exec(filter)?.[1] ?? "";
+          const unread = filter.includes("isRead eq false");
+          res.writeHead(200).end(
+            JSON.stringify({
+              value: messages.filter((m) => m.receivedDateTime >= since && (!unread || !m.isRead)),
+            }),
+          );
           return;
         }
         const message = messages.find(
@@ -3078,6 +3088,101 @@ describe.concurrent("iPhone push registration and lifecycle", () => {
       ).toHaveLength(0);
     },
   );
+  it(
+    "clears a Gmail alert on the iPhone it went to once the mail is read elsewhere",
+    { timeout: 30_000 },
+    async ({ expect }) => {
+      const owner = await signIn("push-clear@example.com"),
+        address = "push-clear-mail@example.com",
+        token = "9a".repeat(32);
+      await link(owner.token, address);
+      await connectNotificationMailbox(owner.token, address);
+      await call("PUT", "/v1/push/device", owner.token, pushRegistration(token, [address]));
+      const message = { id: "c1ea01", historyId: "200", labels: ["UNREAD", "INBOX"] };
+      notificationMail.set(address, { historyId: "200", added: [message] });
+      await push({ emailAddress: address, historyId: "200" });
+      await expect
+        .poll(() => notifications.filter((n) => n.token === token).length, { timeout: 12_000 })
+        .toBe(1);
+      message.labels = ["INBOX"];
+      notificationMail.set(address, { historyId: "201", added: [message] });
+      await push({ emailAddress: address, historyId: "201" });
+      await expect
+        .poll(() => notifications.filter((n) => n.token === token).length, { timeout: 12_000 })
+        .toBe(2);
+      const clear = notifications.filter((n) => n.token === token)[1]!;
+      expect(clear.body).toEqual({
+        aps: { "content-available": 1 },
+        otter: {
+          version: 2,
+          kind: "mail-clear",
+          userId: owner.user.id,
+          email: address,
+          messageIds: ["c1ea01"],
+        },
+      });
+      expect(clear.headers["apns-push-type"]).toBe("background");
+      expect(Number(clear.headers["apns-expiration"])).toBeGreaterThan(Date.now() / 1000);
+      notificationMail.set(address, { historyId: "202", added: [message] });
+      await push({ emailAddress: address, historyId: "202" });
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      expect(notifications.filter((n) => n.token === token)).toHaveLength(2);
+    },
+  );
+
+  it(
+    "clears an Outlook alert once Graph says the message was read",
+    { timeout: 30_000 },
+    async ({ expect }) => {
+      const owner = await signIn("outlook-clear-owner@example.com"),
+        address = "outlook-clear-mail@contoso.test",
+        token = "9c".repeat(32);
+      await call("PUT", "/v1/accounts/" + encodeURIComponent(address), owner.token, {
+        provider: "outlook",
+        idToken: await msIdToken(address),
+      });
+      await connectNotificationMailbox(owner.token, address, "outlook");
+      await call("PUT", "/v1/push/device", owner.token, pushRegistration(token, [address]));
+      const message = {
+        id: "immutable-read-later",
+        receivedDateTime: new Date(Date.now() + 100).toISOString(),
+        isRead: false,
+        isDraft: false,
+        parentFolderId: "folder-inbox",
+      };
+      notificationOutlookMail.set(address, [message]);
+      const target = (await (
+        await call("POST", "/v1/outlook/watch", owner.token, { email: address })
+      ).json()) as OutlookWatchResponse;
+      const notify = (changeType: string) =>
+        fetch(base + new URL(target.notificationUrl).pathname, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            value: [
+              { clientState: target.clientState, changeType, resourceData: { id: message.id } },
+            ],
+          }),
+        });
+      await notify("created");
+      await expect
+        .poll(() => notifications.filter((n) => n.token === token).length, { timeout: 12_000 })
+        .toBe(1);
+      message.isRead = true;
+      await notify("updated");
+      await expect
+        .poll(() => notifications.filter((n) => n.token === token).length, { timeout: 12_000 })
+        .toBe(2);
+      expect(notifications.filter((n) => n.token === token)[1]!.body.otter).toEqual({
+        version: 2,
+        kind: "mail-clear",
+        userId: owner.user.id,
+        email: address,
+        messageIds: ["immutable-read-later"],
+      });
+    },
+  );
+
   it("requires a session, linked Gmail ownership, allowed topic/environment and metadata-only input", async ({
     expect,
   }) => {
