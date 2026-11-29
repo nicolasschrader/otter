@@ -12,6 +12,7 @@ import type { SentAttachment } from "./chat-attachments.ts";
 import { withCitations, type Citation } from "./chat-cite.ts";
 import { buildHandoffText, type MailChatContext } from "./chat-context.ts";
 import type { FollowUpBehavior } from "./chat-queue.ts";
+import { RUNTIME_MODES, TOOL_RUNTIME_MODES } from "./model-picker.ts";
 import {
   clampTitle,
   isCompacting,
@@ -176,7 +177,8 @@ export function composerControls(
   const model = provider?.models.find((m) => m.slug === provider.model);
   const settings = traits?.ownModelSettings ? undefined : provider?.settings;
   return {
-    runtimeMode: traits?.serverApprovals ? null : (provider?.settings.runtimeMode ?? null),
+    runtimeMode: provider?.settings.runtimeMode ?? null,
+    runtimeModes: traits?.serverApprovals ? TOOL_RUNTIME_MODES : RUNTIME_MODES,
     pickModels: Boolean(provider && !traits?.subAgents && provider.models.length > 1),
     traitOptions: model?.options ?? [],
     traitValues: {

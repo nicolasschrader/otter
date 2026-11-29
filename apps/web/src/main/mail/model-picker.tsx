@@ -659,16 +659,18 @@ export const RUNTIME_MODE_OPTIONS = RUNTIME_MODES.map((mode) => ({
 
 export function RuntimeModePicker({
   value,
+  modes,
   onChange,
   returnFocus,
 }: {
   value: RuntimeMode;
+  modes: typeof RUNTIME_MODES;
   onChange: (mode: RuntimeMode) => void;
   returnFocus?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   useCommandHandlers({ "composer.mode": () => setOpen((o) => !o) });
-  const current = runtimeModeOf(value);
+  const current = runtimeModeOf(value, modes);
   const Icon = RUNTIME_MODE_ICONS[current.value];
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -688,8 +690,8 @@ export function RuntimeModePicker({
         </DropdownMenuTrigger>
       </HintTooltip>
       <DropdownMenuContent align="start" side="bottom" finalFocus={closeFocus(returnFocus)}>
-        {RUNTIME_MODE_OPTIONS.map((option) => {
-          const OptionIcon = option.icon;
+        {modes.map((option) => {
+          const OptionIcon = RUNTIME_MODE_ICONS[option.value];
           return (
             <DropdownMenuItem
               key={option.value}

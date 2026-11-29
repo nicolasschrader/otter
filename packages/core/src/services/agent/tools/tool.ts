@@ -13,7 +13,7 @@ export type ToolFiles = {
 
 export type ToolCaller = {
   /** The chat's runtime mode now: full access makes changes without asking. */
-  mode(): RuntimeMode;
+  mode(): RuntimeMode | Promise<RuntimeMode>;
   turn(): { requestId: string; emit: Emit } | null;
   access?(): AgentAccess;
   files?: ToolFiles;
@@ -39,6 +39,8 @@ export type AgentTool = {
   input: { type: "object"; properties: Record<string, unknown>; required?: string[] };
   /** Only reads. Anything else confirms before changing a mailbox. */
   readOnly?: boolean;
+  /** Tools allowed together for a chat: allowing one allows them all (the browser's). */
+  approval?: string;
   /** Can't be undone: it sends something to someone, or deletes for good. Not "safe". */
   permanent?: boolean;
   /** Needs files on this device (attachments). */

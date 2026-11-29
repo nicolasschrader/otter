@@ -3,6 +3,7 @@ export type AgentTraits = {
   /** Its status while it isn't there to use. */
   missing: { headline: string; detail?: string };
   connectedAs?: boolean;
+  /** Its gateway asks before its own tools: its mode covers only Otter's. */
   serverApprovals?: boolean;
   ownModelSettings?: boolean;
   /** Its models are the agents it runs (an OpenClaw gateway's): the agent picker lists each. */
