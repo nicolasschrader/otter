@@ -77,8 +77,8 @@ async function chatAllowed(chatId: string): Promise<string[]> {
   return (await readJson<Record<string, string[]>>(ALLOWED_FILE))?.[chatId] ?? [];
 }
 
-function allowForChat(chatId: string, key: string): void {
-  saving = saving
+function allowForChat(chatId: string, key: string): Promise<void> {
+  return (saving = saving
     .then(async () => {
       const all = (await readJson<Record<string, string[]>>(ALLOWED_FILE)) ?? {};
       const keys = all[chatId] ?? [];
@@ -88,7 +88,7 @@ function allowForChat(chatId: string, key: string): void {
     })
     .catch((error: unknown) =>
       logger.info("agent", "tool approval not kept", { error: String(error) }),
-    );
+    ));
 }
 
 export function answerToolApproval(approvalId: string, decision: ApprovalDecision): boolean {
@@ -134,7 +134,8 @@ async function confirm(
   if (decision === "session" || decision === "always") {
     const tools = allowed.get(caller) ?? new Set<string>();
     allowed.set(caller, tools.add(key));
-    if (chatId) allowForChat(chatId, key);
+    if (chatId) await allowForChat(chatId, key);
+    signal?.throwIfAborted();
   } else if (decision !== "once") {
     throw new Error(decision === "cancel" ? "Stopped by the user." : "The user declined.");
   }
