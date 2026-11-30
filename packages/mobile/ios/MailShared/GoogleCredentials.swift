@@ -36,7 +36,9 @@ nonisolated enum GoogleCredentials {
 
     @concurrent
     static func refresh(_ email: String, force: Bool = false, requireID: Bool = false) async throws -> Tokens {
-        try await MailCredentialStore.locked("oauth:" + email) {
+        if !force, try MailCredentialStore.read(refreshKey(email)) != nil, let tokens = cached(email),
+           tokens.expiresAt > .now, !requireID || tokens.idToken != nil { return tokens }
+        return try await MailCredentialStore.locked("oauth:" + email) {
             let refreshKey = refreshKey(email)
             guard let saved = try MailCredentialStore.read(refreshKey) else { throw Failure.revoked }
             // A sign-in it can't read (from a deleted Google client) is no sign-in: sign in again.
