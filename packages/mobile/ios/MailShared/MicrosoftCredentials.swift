@@ -20,7 +20,9 @@ nonisolated enum MicrosoftCredentials {
     }
     @concurrent
     static func refresh(_ email: String, force: Bool = false, requireID: Bool = false) async throws -> Tokens {
-        try await MailCredentialStore.locked("microsoft-oauth:" + email) {
+        if !force, try MailCredentialStore.read(refreshKey(email)) != nil, let tokens = cached(email),
+           tokens.expiresAt > .now, !requireID || tokens.idToken != nil { return tokens }
+        return try await MailCredentialStore.locked("microsoft-oauth:" + email) {
             guard let saved = try MailCredentialStore.read(refreshKey(email)) else { throw Failure.revoked }
             if !force, let tokens = cached(email), tokens.expiresAt > .now, !requireID || tokens.idToken != nil { return tokens }
             let response: Response

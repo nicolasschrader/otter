@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import Security
+import UIKit
 
 nonisolated enum MailCredentialStore {
     static let service = "dev.otterware.mail"
@@ -83,11 +84,13 @@ nonisolated enum MailCredentialStore {
         let path = directory.appending(path: "lock-" + name).path
         let fd = open(path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
-        defer { flock(fd, LOCK_UN); close(fd) }
+        let hold = LockHold(fd)
+        defer { hold.release() }
+        guard await hold.keepAwake() else { throw CocoaError(.fileLocking) }
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: path)
         let deadline = ContinuousClock.now + .seconds(20)
-        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
-            guard errno == EWOULDBLOCK, ContinuousClock.now < deadline else { throw CocoaError(.fileLocking) }
+        while let failure = hold.tryLock() {
+            guard failure == EWOULDBLOCK, ContinuousClock.now < deadline else { throw CocoaError(.fileLocking) }
             try await Task.sleep(for: .milliseconds(25))
         }
         try Task.checkCancellation()
@@ -112,5 +115,49 @@ nonisolated enum MailCredentialStore {
             result = try await URLSession.shared.data(for: request)
         }
         return (result.0, (result.1 as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+}
+
+/**
+ * The lock file lives in the App Group container, and iOS kills an app suspended while it holds
+ * a lock there (0xdead10cc). So the app asks for time to finish while it holds one, and lets go
+ * of the lock when that time runs out.
+ */
+private final class LockHold: @unchecked Sendable {
+    private let mutex = NSLock()
+    private var fd: Int32
+    private var task = UIBackgroundTaskIdentifier.invalid
+
+    init(_ fd: Int32) { self.fd = fd }
+
+    /** false when iOS gives no more time, and the lock mustn't be taken. */
+    func keepAwake() async -> Bool {
+        await MainActor.run {
+            let task = UIApplication.shared.beginBackgroundTask(withName: "Mail credentials") { self.release() }
+            mutex.withLock { self.task = task }
+            return task != .invalid
+        }
+    }
+
+    /** nil once the lock is held, else why it isn't. */
+    func tryLock() -> Int32? {
+        mutex.withLock {
+            guard fd >= 0 else { return EBADF }
+            return flock(fd, LOCK_EX | LOCK_NB) == 0 ? nil : errno
+        }
+    }
+
+    func release() {
+        let task = mutex.withLock {
+            if fd >= 0 { flock(fd, LOCK_UN); close(fd); fd = -1 }
+            defer { self.task = .invalid }
+            return self.task
+        }
+        guard task != .invalid else { return }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(task) }
+        } else {
+            Task { @MainActor in UIApplication.shared.endBackgroundTask(task) }
+        }
     }
 }
