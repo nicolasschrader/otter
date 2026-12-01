@@ -798,11 +798,19 @@ export function agentRunsSince(
  * Sends through the Otter channel when the gateway has it and lists it as an owner, so the run
  * is a channel owner's (it manages every automation); else `chat.send`, whose run is the
  * owner's only for what this chat made. The plugin refuses (`otter_not_owner`) before
- * anything runs, so falling back never sends twice.
+ * anything runs, so falling back never sends twice. A steer goes the same way as its turn: the
+ * gateway refuses to steer a run with another sender's authority, and queues it as a turn of
+ * its own, without the owner's.
  */
 async function sendAsOwner(
   g: Gateway,
-  send: { sessionKey: string; message: string; idempotencyKey: string; attachments?: unknown[] },
+  send: {
+    sessionKey: string;
+    message: string;
+    idempotencyKey: string;
+    attachments?: unknown[];
+    queueMode?: "steer";
+  },
   device: string,
 ): Promise<{ runId?: string }> {
   if (g.methods.includes(OTTER_SEND) && holdsAll(g.scopes)) {
@@ -2405,12 +2413,11 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       const key = crypto.randomUUID();
       turn.steers.add(key);
       try {
-        const sent = await turn.gateway.client.request<{ runId?: string }>("chat.send", {
-          sessionKey: turn.sessionKey,
-          message: input,
-          idempotencyKey: key,
-          queueMode: "steer",
-        });
+        const sent = await sendAsOwner(
+          turn.gateway,
+          { sessionKey: turn.sessionKey, message: input, idempotencyKey: key, queueMode: "steer" },
+          toolDevice,
+        );
         if (sent.runId) turn.steers.add(sent.runId);
         return true;
       } catch {
