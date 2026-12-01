@@ -22,7 +22,7 @@ vi.mock("../../../packages/core/src/services/agent/service.ts", () => ({
 }));
 const { hermesAgent } = await import("./hermes.ts");
 const secrets = { get: async () => "test-key", set: async () => {}, delete: async () => {} };
-const create = (id = "hermes-1") => hermesAgent.create({ id, secrets });
+const create = (id = "hermes-1") => hermesAgent.create({ id, secrets, recheck: () => {} });
 let hermes = create();
 const settings = {
   baseUrl: "https://hermes.test/v1",
