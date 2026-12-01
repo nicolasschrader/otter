@@ -851,7 +851,7 @@ export type OpenClawProvider = ChatProvider<OpenClawSettings> & {
  * One OpenClaw gateway you added: this device pairs with it as a device of its own (its own key
  * and token, in the agent's secrets), and its connection, runs, watchers and calls are its own.
  */
-export function createOpenClaw({ id, secrets }: AgentContext): OpenClawProvider {
+export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClawProvider {
   let identity: Promise<GatewayBrowserDeviceIdentity> | null = null;
 
   /** A saved JSON value; one that doesn't parse is absent, and the device pairs again. */
@@ -911,6 +911,11 @@ export function createOpenClaw({ id, secrets }: AgentContext): OpenClawProvider 
 
   let current: { url: string; ready: Promise<Gateway> } | null = null;
   let stopWakeWatch: (() => void) | null = null;
+  /**
+   * The last status check couldn't reach the gateway (the phone was just back from the
+   * background, the network changing): the next connection checks it again, as nothing else would.
+   */
+  let checkFailed = false;
   /** Connections reset for new credentials: what was retrying for the old ones stops. */
   let resets = 0;
   const calls = createTalks();
@@ -1044,6 +1049,10 @@ export function createOpenClaw({ id, secrets }: AgentContext): OpenClawProvider 
             watchTicks(hello.policy?.tickIntervalMs ?? 30_000);
             if (bootstrapToken) void secrets.delete("bootstrap-token");
             settle(null);
+            if (checkFailed) {
+              checkFailed = false;
+              recheck();
+            }
             if (fullAccess) fullAccessRequest = null;
             else waitForFullAccess(url, client);
             // A watch waiting out its backoff needn't: the gateway is back.
@@ -2147,6 +2156,8 @@ export function createOpenClaw({ id, secrets }: AgentContext): OpenClawProvider 
         };
       }
       let connected = false;
+      // A connection this check opens needn't check again.
+      checkFailed = false;
       try {
         const g = await gateway(settings);
         connected = true;
@@ -2171,6 +2182,7 @@ export function createOpenClaw({ id, secrets }: AgentContext): OpenClawProvider 
           message: new URL(settings.url).host,
         };
       } catch (error) {
+        checkFailed = true;
         const code = connectError(error);
         logger.info("agent", "openclaw check failed", { code, error: String(error) });
         // Connected, but the gateway refused what was asked (restarting, a missing scope).

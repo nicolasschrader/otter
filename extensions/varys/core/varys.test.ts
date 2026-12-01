@@ -29,6 +29,7 @@ const { varysAgent } = await import("./varys.ts");
 const paired = (id: string): AgentContext => ({
   id,
   secrets: { get: async () => "varys-token", set: async () => {}, delete: async () => {} },
+  recheck: () => {},
 });
 
 const settings = {

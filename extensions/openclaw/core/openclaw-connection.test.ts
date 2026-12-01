@@ -194,6 +194,28 @@ describe("an OpenClaw connection", () => {
     expect(events.at(-1)).toEqual({ requestId: "req-1", type: "error", message: "detached" });
   });
 
+  it("checks the agent again once the gateway is back after a check that couldn't reach it", async () => {
+    gateway();
+    openclaw.watch!(settings, [{ id: "s", since: 0 }], () => {});
+    await flush();
+    expect(await openclaw.checkStatus(settings)).toMatchObject({ status: "ready" });
+
+    // Back from the background before the network is.
+    fixture.fail = { error: new Error("Can't reach the gateway.") };
+    fixture.clients[0].options.onClose();
+    expect(await openclaw.checkStatus(settings)).toMatchObject({ status: "error" });
+    expect(agent.recheck).not.toHaveBeenCalled();
+
+    fixture.fail = null;
+    await flush(5_000);
+    expect(fixture.clients.at(-1)!.connected).toBe(true);
+    expect(agent.recheck).toHaveBeenCalledTimes(1);
+    expect(await openclaw.checkStatus(settings)).toMatchObject({ status: "ready" });
+    fixture.clients.at(-1)!.options.onClose();
+    await flush(5_000);
+    expect(agent.recheck).toHaveBeenCalledTimes(1);
+  });
+
   it("forgets a pairing request once connecting fails for another reason", async () => {
     const failure = (code: string) =>
       Object.assign(new Error(code), { details: { code, requestId: "pair-1" } });

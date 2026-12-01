@@ -351,6 +351,8 @@ export type AgentSecrets = {
 export type AgentContext = {
   readonly id: AgentId;
   readonly secrets: AgentSecrets;
+  /** Checks its status again, as when its connection is back after a check that failed. */
+  recheck(): void;
 };
 
 /**

@@ -9,7 +9,7 @@ vi.mock("../../../packages/core/src/services/agent/service.ts", () => ({
 const { hermesAgent, hermesSchedule, hermesTask } = await import("./hermes.ts");
 const settings = { baseUrl: "https://hermes.test/v1", enabled: true } as HermesSettings;
 const secrets = { get: async () => "test-key", set: async () => {}, delete: async () => {} };
-const schedules = hermesAgent.create({ id: "hermes-1", secrets }).schedules!;
+const schedules = hermesAgent.create({ id: "hermes-1", secrets, recheck: () => {} }).schedules!;
 
 afterEach(() => vi.unstubAllGlobals());
 

@@ -79,7 +79,11 @@ const settingsOf = (type: AgentType, entry: AgentEntry): AgentSettings => ({
 function instance(entry: AgentEntry, type: AgentType): ChatProvider {
   let found = running.get(entry.id);
   if (!found) {
-    found = type.create({ id: entry.id, secrets: agentSecrets(entry.id, type.deviceSecrets) });
+    found = type.create({
+      id: entry.id,
+      secrets: agentSecrets(entry.id, type.deviceSecrets),
+      recheck: () => void refreshProvider(entry.id),
+    });
     running.set(entry.id, found);
   }
   return found;
