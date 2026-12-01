@@ -132,6 +132,20 @@ describe("what you send from Otter", () => {
     expect(methods()).not.toContain("chat.send");
   });
 
+  it("steers the same way, so the gateway doesn't turn a steer into a turn of its own without the owner", async () => {
+    connect(["chat.send", "otter.chat.send"]);
+    answer();
+    send();
+    await sendsWith("otter.chat.send");
+    expect(await openclaw.steer!("req-1", "Make sure to fix everything")).toBe(true);
+    expect(fixture.request).toHaveBeenCalledWith(
+      "otter.chat.send",
+      expect.objectContaining({ sessionKey: "s", message: "Make sure to fix everything" }),
+      expect.anything(),
+    );
+    expect(methods()).not.toContain("chat.send");
+  });
+
   it("is still this device's send when it comes back under the channel's own key", () => {
     const viaChannel = {
       role: "user",
