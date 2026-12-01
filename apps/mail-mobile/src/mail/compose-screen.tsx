@@ -26,7 +26,7 @@ import { draftStatus, useDraftAutosave } from "@otter/client/mail/use-draft-auto
 import { toBase64 } from "@otter/core";
 import { fileBytes } from "@otter/mobile/file-bytes";
 import { showNotice } from "@otter/mobile/notices";
-import { beforeUpdateRestart } from "@otter/mobile/updates";
+import { beforeUpdateRestart, holdUpdateRestart } from "@otter/mobile/updates";
 import { Button } from "@otter/ui-native/components/button";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
 import { Icon } from "@otter/ui-native/components/icon";
@@ -364,26 +364,29 @@ function Composer({
 
   const recordEdits = useEffectEvent(async () => {
     if (!owner || finishing || picking) return;
-    await (dirty ? saveRecovery() : clearRecovery()).catch(mailFailure);
+    await (dirty ? saveRecovery() : clearRecovery());
   });
 
   useEffect(() => {
     if (!owner || finishing || picking || (!dirty && !storedCopy.current)) return;
-    const timer = setTimeout(() => void recordEdits(), 200);
+    const timer = setTimeout(() => void recordEdits().catch(mailFailure), 200);
     return () => clearTimeout(timer);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The payload and its server checkpoint drive writes. The event reads both from the latest render.
   }, [dirty, owner, signal, draft.saveState, finishing, picking]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "background") void recordEdits();
+      if (state === "background") void recordEdits().catch(mailFailure);
     });
+    // A failed save keeps the update from restarting the app over these edits.
     const forget = beforeUpdateRestart(() => recordEdits());
     return () => {
       subscription.remove();
       forget();
     };
   }, []);
+  // The picker and reading what it picked aren't saved: an update waits for them.
+  useEffect(() => (picking ? holdUpdateRestart(() => true) : undefined), [picking]);
   const status = localSaved && !draft.isSaved() ? "Saved on this iPhone" : draftStatus(draft);
   const busy = finishing || picking;
   const validRecipients = (value: string) =>

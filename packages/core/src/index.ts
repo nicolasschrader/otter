@@ -143,7 +143,7 @@ export type * from "./platform.ts";
 export type { CoreModule } from "./modules.ts";
 export * as accountStore from "./services/account-store.ts";
 export * as mailStore from "./services/mail-store.ts";
-export { runAsTask } from "./handlers/ipc-budget.ts";
+export { runAsTask, writesUnderway } from "./handlers/ipc-budget.ts";
 export { ATTACHMENTS_DIR, dataUrl, readAttachment } from "./services/agent/attachments.ts";
 export {
   shutdownProviders,

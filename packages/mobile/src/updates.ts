@@ -200,18 +200,10 @@ async function perform(client: AppUpdateClient, options: AppUpdateCheckOptions):
     return;
   }
 
-  if (options.applyMode === "immediate" || fetched.value.isRollBackToEmbedded) {
-    const outcome = await install(
-      client,
-      environment,
-      deferral,
-      options,
-      options.applyMode === "immediate",
-    );
-    if (outcome === "flush-failed") {
-      setState("ready");
-      armDeferredInstall(client, environment, deferral);
-    }
+  // A rollback too waits for the app to leave: it may be in the middle of something.
+  if (options.applyMode === "immediate") {
+    const outcome = await install(client, environment, deferral, options);
+    if (outcome === "flush-failed") armDeferredInstall(client, environment, deferral);
     return;
   }
 
@@ -219,13 +211,12 @@ async function perform(client: AppUpdateClient, options: AppUpdateCheckOptions):
   armDeferredInstall(client, environment, deferral);
 }
 
-/** Saves what's in memory, then restarts into the update. */
+/** Saves what's in memory, then restarts into the update; not when the save fails, which would lose it. */
 async function install(
   client: AppUpdateClient,
   environment: AppUpdateEnvironment,
   deferral: AppUpdateDeferral,
   options: AppUpdateCheckOptions,
-  userRequested: boolean,
 ): Promise<"installed" | "flush-failed" | "restart-failed"> {
   if (deferral.installInProgress) return "installed";
   deferral.installInProgress = true;
@@ -233,11 +224,10 @@ async function install(
   setState("restarting");
   const flushed = await attempt(() => environment.flushPendingWrites());
   if (!flushed.ok) {
-    reportFailure(flushed.error, "Couldn't save before restarting.");
-    if (!userRequested) {
-      deferral.installInProgress = false;
-      return "flush-failed";
-    }
+    reportFailure(flushed.error, "Couldn't save before restarting.", options.onFailure);
+    setState("ready");
+    deferral.installInProgress = false;
+    return "flush-failed";
   }
   const reloaded = await attempt(() => client.reloadAsync());
   if (!reloaded.ok) {
@@ -255,7 +245,7 @@ async function installPending(
   deferral: AppUpdateDeferral,
   options: AppUpdateCheckOptions,
 ): Promise<void> {
-  const outcome = await install(client, environment, deferral, options, true);
+  const outcome = await install(client, environment, deferral, options);
   if (outcome === "restart-failed") deferral.pendingInstall = false;
 }
 
@@ -319,7 +309,11 @@ async function applyDeferredInstall(
   }
 }
 
-function confirmInstallNow(): Promise<boolean> {
+const held = () => [...holds].some((busy) => busy());
+
+async function confirmInstallNow(): Promise<boolean> {
+  // Not in the middle of a call or a send: it installs when the app leaves.
+  if (held()) return false;
   return new Promise((resolve) => {
     Alert.alert(
       "Update ready",
@@ -340,8 +334,7 @@ async function flushPendingWrites(): Promise<void> {
 }
 
 async function isSafeToRestartInBackground(): Promise<boolean> {
-  if ([...holds].some((busy) => busy())) return false;
-  return AppState.currentState === "background";
+  return !held() && AppState.currentState === "background";
 }
 
 function onNextBackground(apply: () => void, includeCurrent: boolean): void {

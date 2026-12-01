@@ -478,6 +478,19 @@ describe("the chat store", () => {
     expect(core.calls("chats:save").map((save) => save.chat.id)).toEqual([id]);
     expect(JSON.parse(app.storage.get("gmail:chat-drafts")!)).toEqual({ [id]: "And then" });
   });
+
+  it("fails to flush a chat it couldn't save, and saves it again on the next flush", async () => {
+    const { id, request } = await running();
+    event({ requestId: request, type: "done", responseId: null });
+    core.answers["chats:save"] = () => {
+      throw new Error("disk full");
+    };
+    await expect(store.flushChats()).rejects.toThrow();
+
+    delete core.answers["chats:save"];
+    await store.flushChats();
+    expect(core.calls("chats:save").map((save) => save.chat.id)).toEqual([id, id]);
+  });
 });
 
 describe("the chat store, as the phone uses it", () => {

@@ -403,6 +403,8 @@ const asLoaded = (c: Conversation) => {
 
 const saving = new Set<string>();
 const saves = new Set<Promise<void>>();
+/** Chats whose last save failed: saved again before the app restarts. */
+const unsaved = new Set<string>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function scheduleSave(id: string): void {
@@ -416,14 +418,23 @@ function scheduleSave(id: string): void {
 function saveChat(id: string): void {
   saveTimers.delete(id);
   const convo = get().conversations.find((c) => c.id === id);
-  if (!convo || !convo.loaded || convo.turns.length === 0) return;
+  if (!convo || !convo.loaded || convo.turns.length === 0) {
+    unsaved.delete(id);
+    return;
+  }
   const { openRequest: _open, loaded: _loaded, lastMessageAt: _last, turns, ...chat } = convo;
   const changed = turns.filter((turn) => stored.get(turn) !== id);
   saving.add(id);
   const save: Promise<void> = chatsApi
     .save({ chat, turnIds: turns.map((t) => t.id), turns: changed, settled: !get().runs[id] })
-    .then(() => changed.forEach((turn) => stored.set(turn, id)))
-    .catch((error: unknown) => console.log("[AgentChat:save] failed", { error: String(error) }))
+    .then(() => {
+      changed.forEach((turn) => stored.set(turn, id));
+      unsaved.delete(id);
+    })
+    .catch((error: unknown) => {
+      unsaved.add(id);
+      console.log("[AgentChat:save] failed", { error: String(error) });
+    })
     .finally(() => {
       saving.delete(id);
       saves.delete(save);
@@ -431,14 +442,18 @@ function saveChat(id: string): void {
   saves.add(save);
 }
 
-/** Saves now what waits to be saved, and waits for it: before the phone app restarts into an update. */
+/**
+ * Saves now what waits to be saved, and waits for it: before the phone app restarts into an
+ * update, which it keeps from doing by failing when a chat couldn't be saved.
+ */
 export async function flushChats(): Promise<void> {
   flushDrafts();
-  for (const [id, timer] of saveTimers) {
-    clearTimeout(timer);
+  for (const id of new Set([...saveTimers.keys(), ...unsaved])) {
+    clearTimeout(saveTimers.get(id));
     saveChat(id);
   }
   await Promise.all(saves);
+  if (unsaved.size > 0) throw new Error("Couldn't save the chats.");
 }
 
 function keepOnDevice(state: ChatsState, prev: ChatsState): void {

@@ -162,27 +162,36 @@ describe("runAppUpdateCheck", () => {
     reportError.mockRestore();
   });
 
-  it("still restarts a user-requested install when the flush fails", async () => {
+  it("keeps a user-requested install for later when the flush fails", async () => {
     const reportError = vi.spyOn(console, "error").mockImplementation(() => {});
     const client = makeAvailableUpdateClient();
-    const { environment } = makeUpdateEnvironment({
+    const { backgroundCallbacks, environment } = makeUpdateEnvironment({
       flushPendingWrites: vi.fn(async () => {
         throw new Error("storage unavailable");
       }),
     });
+    const deferral = createAppUpdateDeferral();
+    const failures: string[] = [];
+    const states: AppUpdateState[] = [];
 
     await runAppUpdateCheck({
       applyMode: "immediate",
       client,
-      deferral: createAppUpdateDeferral(),
+      deferral,
       environment,
+      onFailure: (message) => failures.push(message),
+      onStateChange: (state) => states.push(state),
     });
 
-    expect(client.reloadAsync).toHaveBeenCalledOnce();
+    expect(client.reloadAsync).not.toHaveBeenCalled();
+    expect(failures).toEqual(["storage unavailable"]);
+    expect(states.at(-1)).toBe("ready");
+    expect(deferral.pendingInstall).toBe(true);
+    expect(backgroundCallbacks).toHaveLength(1);
     reportError.mockRestore();
   });
 
-  it("restarts into the embedded bundle for a rollback directive", async () => {
+  it("restarts into the embedded bundle for a rollback directive once the app leaves", async () => {
     const client = makeUpdateClient({
       checkForUpdateAsync: vi.fn(async () => ({
         isAvailable: false,
@@ -193,13 +202,15 @@ describe("runAppUpdateCheck", () => {
         isRollBackToEmbedded: true,
       })),
     });
-    const { environment } = makeUpdateEnvironment();
+    const { backgroundCallbacks, environment } = makeUpdateEnvironment();
 
     await runAppUpdateCheck({ client, deferral: createAppUpdateDeferral(), environment });
 
     expect(client.fetchUpdateAsync).toHaveBeenCalledOnce();
+    expect(client.reloadAsync).not.toHaveBeenCalled();
+    backgroundCallbacks[0]!();
+    await vi.waitFor(() => expect(client.reloadAsync).toHaveBeenCalledOnce());
     expect(environment.confirmInstallNow).not.toHaveBeenCalled();
-    expect(client.reloadAsync).toHaveBeenCalledOnce();
   });
 
   it.each(["ERR_NOT_AVAILABLE_IN_DEV_CLIENT", "ERR_UPDATES_DISABLED"])(

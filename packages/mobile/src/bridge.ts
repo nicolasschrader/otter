@@ -5,7 +5,7 @@
  * later, and moving core to a runtime of its own changes this file's transport alone.
  */
 import type { BridgeFeatures, DesktopBridge, ThemeSource, UpdateState } from "@otter/contracts";
-import { callHandler } from "@otter/core";
+import { callHandler, writesUnderway } from "@otter/core";
 import { getLocales } from "expo-localization";
 import { AccessibilityInfo, Appearance, Linking } from "react-native";
 
@@ -121,5 +121,5 @@ export function installBridge(options: {
   };
   (globalThis as { desktopBridge?: DesktopBridge }).desktopBridge = bridge;
   // Restarting into an update would drop what core is still doing for them.
-  holdUpdateRestart(() => calls > 0 || tasks.size > 0);
+  holdUpdateRestart(() => calls > 0 || tasks.size > 0 || writesUnderway());
 }
