@@ -47,6 +47,8 @@ export function startErrorReports(): void {
     // Its hang tracker reads frames that stop while the app is idle as a blocked main thread
     // (getsentry/sentry-cocoa#8317, OTTER-MAIL-IOS-5); iOS's own hang reports don't.
     enableAppHangTracking: false,
+    // The watchdog observer writes scope changes to disk. MetricKit still reports iOS diagnostics.
+    enableWatchdogTerminationTracking: false,
     enableMetricKit: true,
   } as Sentry.ReactNativeOptions);
 }
