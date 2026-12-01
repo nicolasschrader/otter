@@ -274,6 +274,42 @@ describe("OpenClaw runs picked up again", () => {
     });
     expect(events.at(-1)).not.toHaveProperty("approval.reason");
 
+    fixture.onEvent({
+      event: "session.approval",
+      payload: {
+        sessionKey: "s",
+        sourceSessionKey: "s",
+        phase: "pending",
+        approval: {
+          id: "system-agent:ap-4",
+          status: "pending",
+          presentation: {
+            kind: "system-agent",
+            title: "OpenClaw change",
+            description: "set config mcp.servers.executor-recovery",
+            allowedDecisions: ["allow-once", "deny"],
+          },
+        },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(events.at(-1)).toMatchObject({
+        approval: {
+          id: "system-agent:ap-4",
+          kind: "tool",
+          title: "Make a change to OpenClaw",
+          detail: "set config mcp.servers.executor-recovery",
+          choices: ["once", "deny"],
+        },
+      }),
+    );
+    await openclaw.respondApproval!("req-1", "system-agent:ap-4", "once");
+    expect(resolved).toHaveBeenCalledWith({
+      id: "system-agent:ap-4",
+      kind: "system-agent",
+      decision: "allow-once",
+    });
+
     await openclaw.respondApproval!("req-1", "ap-1", "once");
     expect(resolved).toHaveBeenCalledWith({ id: "ap-1", kind: "exec", decision: "allow-once" });
     fixture.onEvent({
@@ -281,6 +317,7 @@ describe("OpenClaw runs picked up again", () => {
       payload: { sessionKey: "s", phase: "terminal", approval: { id: "plugin:ap-2" } },
     });
     expect(events.filter((e) => e.type === "approvalResolved")).toEqual([
+      { requestId: "req-1", type: "approvalResolved", approvalId: "system-agent:ap-4" },
       { requestId: "req-1", type: "approvalResolved", approvalId: "ap-1" },
       { requestId: "req-1", type: "approvalResolved", approvalId: "plugin:ap-2" },
     ]);
