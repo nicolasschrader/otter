@@ -466,6 +466,18 @@ describe("the chat store", () => {
     expect(save.turnIds).toEqual([`u-${request}`, `a-${request}`]);
     expect(save.settled).toBe(true);
   });
+
+  it("saves drafts and chats at once when asked to, as before restarting into an update", async () => {
+    const { id, request } = await running();
+    store.setDraft(id, "And then");
+    event({ requestId: request, type: "done", responseId: null });
+    await settle();
+    expect(core.calls("chats:save")).toEqual([]);
+
+    await store.flushChats();
+    expect(core.calls("chats:save").map((save) => save.chat.id)).toEqual([id]);
+    expect(JSON.parse(app.storage.get("gmail:chat-drafts")!)).toEqual({ [id]: "And then" });
+  });
 });
 
 describe("the chat store, as the phone uses it", () => {

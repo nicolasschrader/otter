@@ -4,6 +4,7 @@ import { demo } from "@otter/mobile/demo";
 import { native } from "@otter/mobile/native";
 import { watchLongTasks } from "@otter/mobile/long-tasks";
 import { startMobileCore } from "@otter/mobile/start";
+import { installAppUpdateChecks } from "@otter/mobile/updates";
 
 import { importSwiftMailState } from "./account/migration.ts";
 import { errorReportsAvailable, followErrorReports, startErrorReports } from "./error-reports.ts";
@@ -16,6 +17,7 @@ export const autoBenchmark = benchmarkMode === "auto";
 export let benchmarkAccountId: string | undefined;
 
 startErrorReports();
+installAppUpdateChecks();
 
 if (benchmark) watchLongTasks(native.currentThreadCpuMs);
 const legacy = fake ? undefined : native.existingMailSettings();

@@ -402,26 +402,43 @@ const asLoaded = (c: Conversation) => {
 };
 
 const saving = new Set<string>();
+const saves = new Set<Promise<void>>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function scheduleSave(id: string): void {
   if (saveTimers.has(id)) return;
   saveTimers.set(
     id,
-    setTimeout(() => {
-      saveTimers.delete(id);
-      const convo = get().conversations.find((c) => c.id === id);
-      if (!convo || !convo.loaded || convo.turns.length === 0) return;
-      const { openRequest: _open, loaded: _loaded, lastMessageAt: _last, turns, ...chat } = convo;
-      const changed = turns.filter((turn) => stored.get(turn) !== id);
-      saving.add(id);
-      chatsApi
-        .save({ chat, turnIds: turns.map((t) => t.id), turns: changed, settled: !get().runs[id] })
-        .then(() => changed.forEach((turn) => stored.set(turn, id)))
-        .catch((error: unknown) => console.log("[AgentChat:save] failed", { error: String(error) }))
-        .finally(() => saving.delete(id));
-    }, 1500),
+    setTimeout(() => saveChat(id), 1500),
   );
+}
+
+function saveChat(id: string): void {
+  saveTimers.delete(id);
+  const convo = get().conversations.find((c) => c.id === id);
+  if (!convo || !convo.loaded || convo.turns.length === 0) return;
+  const { openRequest: _open, loaded: _loaded, lastMessageAt: _last, turns, ...chat } = convo;
+  const changed = turns.filter((turn) => stored.get(turn) !== id);
+  saving.add(id);
+  const save: Promise<void> = chatsApi
+    .save({ chat, turnIds: turns.map((t) => t.id), turns: changed, settled: !get().runs[id] })
+    .then(() => changed.forEach((turn) => stored.set(turn, id)))
+    .catch((error: unknown) => console.log("[AgentChat:save] failed", { error: String(error) }))
+    .finally(() => {
+      saving.delete(id);
+      saves.delete(save);
+    });
+  saves.add(save);
+}
+
+/** Saves now what waits to be saved, and waits for it: before the phone app restarts into an update. */
+export async function flushChats(): Promise<void> {
+  flushDrafts();
+  for (const [id, timer] of saveTimers) {
+    clearTimeout(timer);
+    saveChat(id);
+  }
+  await Promise.all(saves);
 }
 
 function keepOnDevice(state: ChatsState, prev: ChatsState): void {

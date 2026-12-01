@@ -1,9 +1,16 @@
+import { flushChats } from "@otter/client/agents/chat-store";
+import { useTalk } from "@otter/client/agents/talk";
 import hermes from "@otter/extension-hermes/core";
 import openclaw from "@otter/extension-openclaw/core";
 import varys from "@otter/extension-varys/core";
 import { watchLongTasks } from "@otter/mobile/long-tasks";
 import { native } from "@otter/mobile/native";
 import { startMobileCore } from "@otter/mobile/start";
+import {
+  beforeUpdateRestart,
+  holdUpdateRestart,
+  installAppUpdateChecks,
+} from "@otter/mobile/updates";
 
 import { errorReportsAvailable, followErrorReports, startErrorReports } from "./error-reports.ts";
 
@@ -37,3 +44,8 @@ export const coreStarted = startMobileCore({
 });
 
 void coreStarted.then(followErrorReports);
+
+beforeUpdateRestart(flushChats);
+// A call goes on in the background: an update waits for it to end.
+holdUpdateRestart(() => useTalk.getState().call !== null);
+installAppUpdateChecks();

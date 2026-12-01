@@ -27,7 +27,8 @@ const config: ExpoConfig = {
   extra: { eas: { projectId } },
   version: process.env.OTTER_AGENTS_RELEASE_VERSION ?? version,
   runtimeVersion: runtimeVersion ?? { policy: "appVersion" },
-  // Checked at launch and applied at the next one, as t3code's app does.
+  // Checked at launch and on coming back after a while, and applied when the app next leaves
+  // (@otter/mobile/updates), as T3 Code's app does.
   updates: {
     enabled: Boolean(runtimeVersion),
     url: `https://u.expo.dev/${projectId}`,
