@@ -23,6 +23,7 @@ after theirs. These files are ported or adapted from T3 Code's source:
 - Trackpad swipes back and forward: `apps/web/src/main/history-swipe.tsx` and its test
 - Panel animations: `apps/web/src/main/panel-animations.ts`,
   `apps/web/src/main/settings/panel-animations-preview.tsx`
+- The iPhone apps' over-the-air updates: `packages/mobile/src/updates.ts` and its test
 - Dragging chats in the sidebar: `apps/web/src/main/agent/sidebar-drag.ts`, `sidebar-list.tsx`,
   `sidebar-motion.ts` and `sidebar-pointer.ts`
 - The list of open-source licenses: `scripts/lib/third-party-licenses.ts` and its test,

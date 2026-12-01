@@ -7,6 +7,20 @@ import { broadcast } from "../ipc.ts";
  *  eventually fails, the mirror is reverted and the renderer is told. */
 export const IPC_WRITE_BUDGET_MS = 4_000;
 
+const underway = new Set<Promise<unknown>>();
+
+/** Writes that answered within the budget and still run: restarting the app would drop them. */
+export const writesUnderway = (): boolean => underway.size > 0;
+
+export function finishInBackground(work: Promise<unknown>): void {
+  const tracked = work
+    .catch(() => {})
+    .finally(() => {
+      underway.delete(tracked);
+    });
+  underway.add(tracked);
+}
+
 export async function settleWrite(
   channel: string,
   write: Promise<unknown>,
@@ -29,13 +43,15 @@ export async function settleWrite(
     clearTimeout(timer);
   }
   console.log(`[${channel}] still running past the IPC budget, finishing in the background`);
-  settled.catch((err: unknown) => {
-    console.log(`[${channel}] background write failed`, { error: String(err) });
-    broadcast("gmail:write-failed", {
-      channel,
-      message: err instanceof Error ? err.message : String(err),
-    });
-  });
+  finishInBackground(
+    settled.catch((err: unknown) => {
+      console.log(`[${channel}] background write failed`, { error: String(err) });
+      broadcast("gmail:write-failed", {
+        channel,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }),
+  );
   return { ok: true, pending: true };
 }
 

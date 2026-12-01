@@ -5,16 +5,22 @@
  * later, and moving core to a runtime of its own changes this file's transport alone.
  */
 import type { BridgeFeatures, DesktopBridge, ThemeSource, UpdateState } from "@otter/contracts";
-import { callHandler } from "@otter/core";
+import { callHandler, writesUnderway } from "@otter/core";
 import { getLocales } from "expo-localization";
 import { AccessibilityInfo, Appearance, Linking } from "react-native";
+
+import { holdUpdateRestart } from "./updates.ts";
 
 type Listener = (params: unknown) => void;
 
 const listeners = new Map<string, Set<Listener>>();
+/** The screens' calls core hasn't answered, and the tasks it hasn't finished (a send, a save). */
+let calls = 0;
+const tasks = new Set<unknown>();
 
 /** What core broadcasts (the Platform's `broadcast`), to the screens listening. */
 export function emit(channel: string, params?: unknown): void {
+  if (channel === "task:done") tasks.delete((params as { taskId?: unknown } | undefined)?.taskId);
   const heard = listeners.get(channel);
   if (!heard?.size) return;
   const copy = structuredClone(params);
@@ -66,9 +72,19 @@ export function installBridge(options: {
     platform: "ios",
     features: FEATURES,
     async invoke<T>(channel: string, params?: unknown): Promise<T> {
-      const reply = await callHandler(channel, structuredClone(params));
-      if ("error" in reply) throw new Error(reply.error);
-      return structuredClone(reply.result) as T;
+      const taskId = (params as { taskId?: unknown } | undefined)?.taskId;
+      if (taskId !== undefined) tasks.add(taskId);
+      calls++;
+      try {
+        const reply = await callHandler(channel, structuredClone(params));
+        if ("error" in reply) throw new Error(reply.error);
+        return structuredClone(reply.result) as T;
+      } catch (error) {
+        tasks.delete(taskId);
+        throw error;
+      } finally {
+        calls--;
+      }
     },
     on(channel, listener) {
       let set = listeners.get(channel);
@@ -104,4 +120,6 @@ export function installBridge(options: {
     },
   };
   (globalThis as { desktopBridge?: DesktopBridge }).desktopBridge = bridge;
+  // Restarting into an update would drop what core is still doing for them.
+  holdUpdateRestart(() => calls > 0 || tasks.size > 0 || writesUnderway());
 }

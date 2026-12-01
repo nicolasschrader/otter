@@ -226,7 +226,12 @@ what counts is Expo's fingerprint plus the app's `fingerprint.config.cjs`: the n
 extension and `patches/`). The newest `ios-agents-v*` (`ios-v*`) tag records the fingerprint
 its build runs ("Otter Agents runtime: …", "Otter Mail runtime: …"). When they match, the
 "Otter Agents update" ("Otter Mail update") job publishes the JavaScript as an update for that
-build, in about a minute; the app downloads it at launch and runs it from the next launch. When they differ (a
+build, in about a minute. The app (`packages/mobile/src/updates.ts`, after T3 Code's) checks
+at launch and again on coming back after 15 minutes away, downloads the update, and restarts into
+it the next time it's left in the background, once what's in memory is saved (drafts, chats) and
+nothing is under way (a call, a send); after 30 minutes in front it offers to install now. Five
+taps on Settings → Version check and install right away, and the row shows when the update it
+runs was published (the version alone stays the build's). When they differ (a
 native module, a config plugin, the extension, a dependency with native code), it builds as
 above, with the fingerprint as the build's runtime version. A run by hand always builds. The
 update job signs in to Expo with the `EXPO_TOKEN` secret, a robot token

@@ -9,6 +9,7 @@ import { useOtterAccount } from "@otter/client/otter-account";
 import { setSyncedPreference } from "@otter/client/preferences";
 import type { ErrorReportsConfig } from "@otter/core";
 import { demo, setDemo } from "@otter/mobile/demo";
+import { useVersionRow } from "@otter/mobile/updates";
 import { Avatar } from "@otter/ui-native/components/avatar";
 import {
   SettingsFooterText,
@@ -20,7 +21,6 @@ import {
 import { Text } from "@otter/ui-native/components/text";
 import { useTheme } from "@otter/ui-native/theme";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { requestPermissionsAsync } from "expo-notifications";
 import { Stack, useRouter } from "expo-router";
@@ -60,6 +60,7 @@ export function SettingsScreen() {
   const otter = useOtterAccount();
   const router = useRouter();
   const theme = useTheme();
+  const version = useVersionRow();
   const queries = useQueryClient();
   const themeSource = usePreference("otter:theme-source");
   const grouped = usePreference("otter:group-messages-by-day") !== "false";
@@ -216,7 +217,7 @@ export function SettingsScreen() {
             onPress={() => router.push("/settings/account")}
           />
         )}
-        <SettingsRow icon="info.circle" title="Version" value={Constants.expoConfig?.version} />
+        <SettingsRow icon="info.circle" title="Version" chevron={false} {...version} />
         <SettingsRow
           icon="doc.text"
           title="Open-source licenses"

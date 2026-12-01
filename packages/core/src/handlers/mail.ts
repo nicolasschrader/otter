@@ -41,7 +41,14 @@ import { proxyRemoteImage } from "../services/image-proxy.ts";
 import { deleteImapPassword } from "../services/imap-passwords.ts";
 import { MAX_ATTACHMENT_TOTAL_BYTES, pickComposeAttachments } from "../services/outgoing.ts";
 import * as mailStore from "../services/mail-store.ts";
-import { IPC_WRITE_BUDGET_MS, atMost, runAsTask, settleWrite, sleep } from "./ipc-budget.ts";
+import {
+  IPC_WRITE_BUDGET_MS,
+  atMost,
+  finishInBackground,
+  runAsTask,
+  settleWrite,
+  sleep,
+} from "./ipc-budget.ts";
 import { forgetLiveCursors, pageWithLiveFill, reconcileUnread } from "./live-paging.ts";
 import { trackLabelWrite } from "../services/pending-label-writes.ts";
 import {
@@ -1356,15 +1363,17 @@ export function registerMailHandlers(): void {
       const outcome = await Promise.race([settled, sleep(IPC_WRITE_BUDGET_MS).then(() => null)]);
       if (outcome?.error) throw outcome.error;
       if (outcome === null) {
-        void settled.then((late) => {
-          if (late.error || late.uncertain) {
-            broadcast("gmail:send-failed", {
-              subject,
-              uncertain: late.uncertain,
-              savedToDrafts: "savedToDrafts" in late ? late.savedToDrafts : undefined,
-            });
-          }
-        });
+        finishInBackground(
+          settled.then((late) => {
+            if (late.error || late.uncertain) {
+              broadcast("gmail:send-failed", {
+                subject,
+                uncertain: late.uncertain,
+                savedToDrafts: "savedToDrafts" in late ? late.savedToDrafts : undefined,
+              });
+            }
+          }),
+        );
       }
       return { ok: true as const, pending: outcome === null, uncertain: outcome?.uncertain };
     } catch (err) {

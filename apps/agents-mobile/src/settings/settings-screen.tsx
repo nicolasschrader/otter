@@ -1,5 +1,6 @@
 import { useOtterAccount } from "@otter/client/otter-account";
 import { onSyncedPreferenceChange } from "@otter/client/preferences";
+import { useVersionRow } from "@otter/mobile/updates";
 import { Avatar } from "@otter/ui-native/components/avatar";
 import { Icon } from "@otter/ui-native/components/icon";
 import {
@@ -9,7 +10,6 @@ import {
   SettingsSection,
 } from "@otter/ui-native/components/settings";
 import { Text } from "@otter/ui-native/components/text";
-import Constants from "expo-constants";
 import { Stack, router } from "expo-router";
 import { useSyncExternalStore } from "react";
 import { Linking, Pressable, View } from "react-native";
@@ -34,6 +34,7 @@ const subscribeScheme = (listener: () => void) =>
 export function SettingsScreen() {
   const inset = useBottomBarInset();
   const scheme = useSyncExternalStore(subscribeScheme, schemeChoice);
+  const version = useVersionRow();
   return (
     <>
       <Stack.Screen options={{ title: "Settings" }} />
@@ -58,12 +59,7 @@ export function SettingsScreen() {
         </SettingsSection>
         <NotificationsSection />
         <SettingsSection title="About">
-          <SettingsRow
-            title="Version"
-            icon="info.circle"
-            value={Constants.expoConfig?.version ?? "0"}
-            chevron={false}
-          />
+          <SettingsRow title="Version" icon="info.circle" chevron={false} {...version} />
           <SettingsRow
             title="Privacy policy"
             icon="hand.raised"
