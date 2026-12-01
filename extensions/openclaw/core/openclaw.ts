@@ -1248,7 +1248,7 @@ export function createOpenClaw({ id, secrets }: AgentContext): OpenClawProvider 
     const id = snapshot.id;
     const p = (snapshot.presentation ?? {}) as Record<string, unknown>;
     if (typeof id !== "string" || snapshot.status !== "pending" || approvals.has(id)) return;
-    if (p.kind !== "exec" && p.kind !== "plugin") return;
+    if (p.kind !== "exec" && p.kind !== "plugin" && p.kind !== "system-agent") return;
     if (typeof source === "string" && source !== turn.sessionKey) {
       turn.descendants.set(source, Promise.resolve(true));
     }
@@ -1265,7 +1265,11 @@ export function createOpenClaw({ id, secrets }: AgentContext): OpenClawProvider 
         : {
             id,
             kind: "tool",
-            title: String(p.title ?? "") || "Tool approval",
+            // A change the agent asked OpenClaw to make to itself: its config, plugins, the gateway.
+            title:
+              p.kind === "system-agent"
+                ? "Make a change to OpenClaw"
+                : String(p.title ?? "") || "Tool approval",
             detail: String(p.description ?? "") || undefined,
             choices,
           };
