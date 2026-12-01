@@ -440,8 +440,11 @@ export async function getUnsubscribeHeaders(
   const msg = (await gmailFetch(
     accountId,
     `/messages/${messageId}?format=metadata&metadataHeaders=List-Unsubscribe&metadataHeaders=List-Unsubscribe-Post`,
-  )) as { payload?: { headers?: { name: string; value: string }[] } };
-  const headers = msg.payload?.headers ?? [];
+  ).catch((error: unknown) => {
+    if (error instanceof GmailApiError && error.status === 404) return null;
+    throw error;
+  })) as { payload?: { headers?: { name: string; value: string }[] } } | null;
+  const headers = msg?.payload?.headers ?? [];
   return {
     listUnsubscribe: getHeaderValue(headers, "List-Unsubscribe"),
     oneClick: /List-Unsubscribe=One-Click/i.test(getHeaderValue(headers, "List-Unsubscribe-Post")),

@@ -644,15 +644,22 @@ export function createCodex(): ChatProvider<CodexSettings> {
       try {
         return await withTimeout(
           (async () => {
-            server = await CodexAppServer.start(settings, await agentWorkspace());
-            const account = await server.request<{
-              account: {
-                type: string;
-                email?: string | null;
-                planType?: string;
-              } | null;
-              requiresOpenaiAuth: boolean;
-            }>("account/read", {}, PROBE_TIMEOUT_MS);
+            const appServer = await CodexAppServer.start(settings, await agentWorkspace());
+            server = appServer;
+            const readAccount = () =>
+              appServer.request<{
+                account: {
+                  type: string;
+                  email?: string | null;
+                  planType?: string;
+                } | null;
+                requiresOpenaiAuth: boolean;
+              }>("account/read", {}, PROBE_TIMEOUT_MS);
+            const account = await readAccount().catch((error: unknown) => {
+              if (error instanceof Error && error.message === "workspace routing discovery failed")
+                return readAccount();
+              throw error;
+            });
             const version = server.version;
             if (!account.account && account.requiresOpenaiAuth) {
               return {

@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { GMAIL_ACCESS_MISSING_MESSAGE, GOOGLE_UNAVAILABLE_MESSAGE } from "../../google.ts";
 import { logger } from "../../logger.ts";
 import { setPlatform, type Platform } from "../../platform.ts";
-import { describeError, errorKind, getSendAs, GmailApiError, listLabelNames } from "./api.ts";
+import {
+  describeError,
+  errorKind,
+  getSendAs,
+  getUnsubscribeHeaders,
+  GmailApiError,
+  listLabelNames,
+} from "./api.ts";
 import { gmailProvider } from "./index.ts";
 
 const insufficientScopes = {
@@ -81,5 +88,21 @@ describe("Google's token endpoint failing on its side", () => {
   it("is logged as a warning, not an error to report", () => {
     logger.failure("handlers", "gmail:labels failed", err);
     expect(logged).toEqual([{ level: "warn", message: "gmail:labels failed" }]);
+  });
+});
+
+describe("Gmail unsubscribe headers", () => {
+  it("returns no headers when Gmail has deleted the message", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    await expect(getUnsubscribeHeaders("me@example.com", "deleted")).resolves.toEqual({
+      listUnsubscribe: "",
+      oneClick: false,
+    });
+  });
+
+  it("surfaces authentication failures", async () => {
+    await expect(getUnsubscribeHeaders("me@example.com", "message")).rejects.toThrow(
+      GMAIL_ACCESS_MISSING_MESSAGE,
+    );
   });
 });

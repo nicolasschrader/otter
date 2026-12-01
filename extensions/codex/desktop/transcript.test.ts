@@ -3,6 +3,7 @@ import type { ChatEvent } from "@otter/core/extension-kit";
 
 const fixture = vi.hoisted(() => ({
   codex: [] as { method: string; params: Record<string, unknown> }[],
+  readAccount: vi.fn(),
 }));
 vi.mock("@otter/core/extension-kit", async () => ({
   ...(await import("../../../packages/core/src/services/agent/steps.ts")),
@@ -30,6 +31,8 @@ vi.mock("./codex-app-server.ts", () => ({
       return new this();
     }
     async request(method: string) {
+      if (method === "account/read") return fixture.readAccount(this);
+      if (method === "model/list") return { data: [], nextCursor: null };
       if (method === "thread/start") return { thread: { id: "thread" } };
       if (method === "turn/start") {
         for (const event of fixture.codex) this.onNotification?.(event);
@@ -48,6 +51,21 @@ const { CODEX_DEFAULTS } = await import("./settings.ts");
 const settings = CODEX_DEFAULTS;
 const codexProvider = createCodex();
 afterEach(() => codexProvider.shutdown());
+
+describe("Codex status", () => {
+  it("retries a failed workspace routing lookup on the same server", async () => {
+    fixture.readAccount
+      .mockRejectedValueOnce(new Error("workspace routing discovery failed"))
+      .mockResolvedValueOnce({ account: { type: "chatgpt" }, requiresOpenaiAuth: true });
+
+    await expect(codexProvider.checkStatus(settings)).resolves.toMatchObject({
+      status: "ready",
+      auth: { status: "authenticated" },
+    });
+    expect(fixture.readAccount).toHaveBeenCalledTimes(2);
+    expect(fixture.readAccount.mock.calls[0][0]).toBe(fixture.readAccount.mock.calls[1][0]);
+  });
+});
 
 function text(events: ChatEvent[]): string[] {
   const messages = new Map<string, string>();
