@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Switch } from "@otter/ui/components/switch";
 import { useCalendarLists } from "../calendar/api";
 import { calendarAccounts } from "../calendar/calendars";
-import { MEETING_NAMES, MeetingMark } from "../calendar/meeting";
+import { MEETING_NAMES } from "@otter/contracts";
+import { MeetingMark } from "../calendar/meeting";
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { mailApi, type SyncSettings } from "@otter/client/mail/api";
 import { useAccounts } from "@otter/client/mail/hooks";
@@ -15,6 +16,7 @@ import {
   type TimeFormat,
   type WeekStart,
 } from "../calendar/preferences";
+import { features } from "../features";
 import { searchableSetting } from "./settings-search";
 import {
   SettingsSelect,
@@ -94,7 +96,18 @@ function ConferencingSection({ meetingsByDefault }: { meetingsByDefault: string[
   );
 }
 
-function RemindersRow() {
+/** A setting of core's that's on or off. */
+function SettingSwitch({
+  setting,
+  search,
+  label,
+  description,
+}: {
+  setting: "calendarReminders" | "calendarMenuBar";
+  search: string;
+  label: string;
+  description: string;
+}) {
   const [on, setOn] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -102,22 +115,22 @@ function RemindersRow() {
     void mailApi
       .getSyncSettings()
       .then((settings) => {
-        if (active) setOn(settings.calendarReminders);
+        if (active) setOn(settings[setting]);
       })
       .catch(() => {});
     const off = window.desktopBridge.on("settings:changed", (raw: unknown) => {
-      const settings = raw as Partial<SyncSettings> | null;
-      if (typeof settings?.calendarReminders === "boolean") setOn(settings.calendarReminders);
+      const value = (raw as Partial<SyncSettings> | null)?.[setting];
+      if (typeof value === "boolean") setOn(value);
     });
     return () => {
       active = false;
       off();
     };
-  }, []);
+  }, [setting]);
 
   const update = (next: boolean) => {
     setOn(next);
-    void mailApi.setSyncSettings({ calendarReminders: next }).catch((error: unknown) => {
+    void mailApi.setSyncSettings({ [setting]: next }).catch((error: unknown) => {
       setOn(!next);
       toast.error(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
     });
@@ -125,14 +138,65 @@ function RemindersRow() {
 
   return (
     <SettingsRow
-      {...searchableSetting("calendar-reminders")}
-      description="Notifications for events on your own calendars that are shown, when each event says (as set in Google Calendar or Outlook, or in the event here). Join a call from one."
+      {...searchableSetting(search)}
+      description={description}
       control={
         <Switch
           checked={on ?? false}
           disabled={on === null}
           onCheckedChange={update}
-          aria-label="Event reminders"
+          aria-label={label}
+        />
+      }
+    />
+  );
+}
+
+const MENU_BAR_HOURS = [1, 3, 6, 12, 24].map((hours) => ({
+  value: String(hours),
+  label: hours === 1 ? "1 hour" : `${hours} hours`,
+}));
+
+function MenuBarHoursRow() {
+  const [hours, setHours] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void mailApi
+      .getSyncSettings()
+      .then((settings) => {
+        if (active) setHours(settings.calendarMenuBarHours);
+      })
+      .catch(() => {});
+    const off = window.desktopBridge.on("settings:changed", (raw: unknown) => {
+      const value = (raw as Partial<SyncSettings> | null)?.calendarMenuBarHours;
+      if (typeof value === "number") setHours(value);
+    });
+    return () => {
+      active = false;
+      off();
+    };
+  }, []);
+
+  const update = (next: number) => {
+    const before = hours;
+    setHours(next);
+    void mailApi.setSyncSettings({ calendarMenuBarHours: next }).catch((error: unknown) => {
+      setHours(before);
+      toast.error(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  };
+
+  return (
+    <SettingsRow
+      {...searchableSetting("calendar-menu-bar-hours")}
+      description="Otherwise the menu bar keeps its room: the meeting shows once it's this near, and while it's on."
+      control={
+        <SettingsSelect
+          value={hours === null ? "" : String(hours)}
+          onValueChange={(v) => update(Number(v))}
+          options={MENU_BAR_HOURS}
+          ariaLabel="Show when the next meeting is within"
         />
       }
     />
@@ -144,7 +208,21 @@ export function CalendarPane() {
   return (
     <SettingsPageContainer title="Calendar">
       <SettingsSection title="Notifications">
-        <RemindersRow />
+        <SettingSwitch
+          setting="calendarReminders"
+          search="calendar-reminders"
+          label="Event reminders"
+          description="Notifications for events on your own calendars that are shown, when each event says (as set in Google Calendar or Outlook, or in the event here). Join a call from one."
+        />
+        {features.menuBar ? (
+          <SettingSwitch
+            setting="calendarMenuBar"
+            search="calendar-menu-bar"
+            label="Next meeting in the menu bar"
+            description="Your next meeting and how long until it starts, in the menu bar. Its menu lists today's and tomorrow's events: open one, or join its call."
+          />
+        ) : null}
+        {features.menuBar ? <MenuBarHoursRow /> : null}
       </SettingsSection>
       <SettingsSection title="Week">
         <SettingsRow

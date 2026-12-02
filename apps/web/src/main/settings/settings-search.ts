@@ -126,6 +126,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["notifications alerts remind upcoming meeting before calendar join call"],
   },
   {
+    id: "calendar-menu-bar",
+    title: "Next meeting in the menu bar",
+    pane: "calendar",
+    searchTerms: ["menu bar status tray next meeting countdown join today upcoming"],
+    available: features.menuBar,
+  },
+  {
+    id: "calendar-menu-bar-hours",
+    title: "Show when the next meeting is within",
+    pane: "calendar",
+    searchTerms: ["menu bar hide hours away next meeting soon 12 hours notion"],
+    available: features.menuBar,
+  },
+  {
     id: "calendar-meetings",
     title: "Conferencing",
     pane: "calendar",

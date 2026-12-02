@@ -10,6 +10,7 @@ import { registerHandlers } from "./handlers/index.ts";
 import { requestSupportReport } from "./handlers/support.ts";
 import { followErrorReportsConfig, startErrorReports } from "./error-reports.ts";
 import { logger, logToFile } from "./logger.ts";
+import { setMenuBarEnabled, setMenuBarHours } from "./menu-bar.ts";
 import { hostOS } from "./os/index.ts";
 import type { AppMenuItems } from "./os/types.ts";
 import { configureAppPaths, nameApp } from "./paths.ts";
@@ -342,6 +343,8 @@ void app.whenReady().then(async () => {
     hostOS.setLaunchAtLogin(startupSettings.launchAtLogin);
   }
   setDockBadgeEnabled(startupSettings.dockBadgeEnabled);
+  setMenuBarHours(startupSettings.calendarMenuBarHours);
+  setMenuBarEnabled(startupSettings.calendarMenuBar);
   void invokeBackend("errorReports:config").then((config) =>
     followErrorReportsConfig(config as ErrorReportsConfig),
   );
