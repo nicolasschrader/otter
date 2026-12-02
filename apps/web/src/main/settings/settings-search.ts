@@ -133,6 +133,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     available: features.menuBar,
   },
   {
+    id: "calendar-menu-bar-hours",
+    title: "Show when the next meeting is within",
+    pane: "calendar",
+    searchTerms: ["menu bar hide hours away next meeting soon 12 hours notion"],
+    available: features.menuBar,
+  },
+  {
     id: "calendar-meetings",
     title: "Conferencing",
     pane: "calendar",

@@ -152,6 +152,57 @@ function SettingSwitch({
   );
 }
 
+const MENU_BAR_HOURS = [1, 3, 6, 12, 24].map((hours) => ({
+  value: String(hours),
+  label: hours === 1 ? "1 hour" : `${hours} hours`,
+}));
+
+function MenuBarHoursRow() {
+  const [hours, setHours] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void mailApi
+      .getSyncSettings()
+      .then((settings) => {
+        if (active) setHours(settings.calendarMenuBarHours);
+      })
+      .catch(() => {});
+    const off = window.desktopBridge.on("settings:changed", (raw: unknown) => {
+      const value = (raw as Partial<SyncSettings> | null)?.calendarMenuBarHours;
+      if (typeof value === "number") setHours(value);
+    });
+    return () => {
+      active = false;
+      off();
+    };
+  }, []);
+
+  const update = (next: number) => {
+    const before = hours;
+    setHours(next);
+    void mailApi.setSyncSettings({ calendarMenuBarHours: next }).catch((error: unknown) => {
+      setHours(before);
+      toast.error(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  };
+
+  return (
+    <SettingsRow
+      {...searchableSetting("calendar-menu-bar-hours")}
+      description="Otherwise the menu bar keeps its room: the meeting shows once it's this near, and while it's on."
+      control={
+        <SettingsSelect
+          value={hours === null ? "" : String(hours)}
+          onValueChange={(v) => update(Number(v))}
+          options={MENU_BAR_HOURS}
+          ariaLabel="Show when the next meeting is within"
+        />
+      }
+    />
+  );
+}
+
 export function CalendarPane() {
   const prefs = useCalendarPreferences();
   return (
@@ -171,6 +222,7 @@ export function CalendarPane() {
             description="Your next meeting and how long until it starts, in the menu bar. Its menu lists today's and tomorrow's events: open one, or join its call."
           />
         ) : null}
+        {features.menuBar ? <MenuBarHoursRow /> : null}
       </SettingsSection>
       <SettingsSection title="Week">
         <SettingsRow

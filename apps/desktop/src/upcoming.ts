@@ -12,15 +12,22 @@ const span = (ms: number) => {
 
 const short = (title: string) => (title.length > 24 ? `${title.slice(0, 23).trimEnd()}…` : title);
 
-/** What's on now, else the next of today's. */
-export function nextEvent(events: UpcomingEvent[], now: number): UpcomingEvent | null {
-  const left = events.filter((e) => e.endMs > now && e.startMs < endOfDay(now));
-  return left.find((e) => e.startMs <= now) ?? left.find((e) => e.startMs > now) ?? null;
+/** What's on now, else the next starting within `withinMs`. */
+export function nextEvent(
+  events: UpcomingEvent[],
+  now: number,
+  withinMs: number,
+): UpcomingEvent | null {
+  return (
+    events.find((e) => e.startMs <= now && e.endMs > now) ??
+    events.find((e) => e.startMs > now && e.startMs - now <= withinMs) ??
+    null
+  );
 }
 
-/** "Standup in 12m", "Design review · 25m left"; nothing once the day's are over. */
-export function menuBarTitle(events: UpcomingEvent[], now: number): string {
-  const next = nextEvent(events, now);
+/** "Standup in 12m", "Design review · 25m left"; nothing when no meeting is that near. */
+export function menuBarTitle(events: UpcomingEvent[], now: number, withinMs: number): string {
+  const next = nextEvent(events, now, withinMs);
   if (!next) return "";
   return next.startMs <= now
     ? `${short(next.title)} · ${span(next.endMs - now)} left`

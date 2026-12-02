@@ -7,6 +7,7 @@ import { focusMainWindow } from "./windows/main-window.ts";
 
 let events: UpcomingEvent[] = [];
 let enabled = false;
+let withinHours = 12;
 let shownMenu = "";
 let tick: ReturnType<typeof setTimeout> | undefined;
 
@@ -28,13 +29,21 @@ export function setMenuBarEnabled(on: boolean): void {
   render();
 }
 
+export function setMenuBarHours(hours: number): void {
+  withinHours = hours;
+  render();
+}
+
 const actions = {
   open: (event: UpcomingEvent) =>
     void focusMainWindow().then((win) => win.webContents.send("calendar:openEvent", event.ref)),
   join: (link: string) => void openMeeting(link),
 };
 
-/** The title counts down by the minute; the menu is rebuilt only when what it lists changes. */
+/**
+ * The title counts down by the minute; the menu is rebuilt only when what it lists changes.
+ * With no meeting in the hours set there's nothing to say: the item goes until there's one.
+ */
 function render(): void {
   const menuBar = hostOS.menuBar;
   if (!menuBar) return;
@@ -45,10 +54,16 @@ function render(): void {
     return;
   }
   const now = Date.now();
+  tick = setTimeout(render, 60_000 - (now % 60_000) + 50);
+  const title = menuBarTitle(events, now, withinHours * 3_600_000);
+  if (!title) {
+    shownMenu = "";
+    menuBar.hide();
+    return;
+  }
   const items = menuBarItems(events, now, actions);
   // What it says and what each item opens.
   const key = JSON.stringify([items.map((item: MenuItemConstructorOptions) => item.label), events]);
-  menuBar.show(menuBarTitle(events, now), key === shownMenu ? null : items);
+  menuBar.show(title, key === shownMenu ? null : items);
   shownMenu = key;
-  tick = setTimeout(render, 60_000 - (now % 60_000) + 50);
 }

@@ -61,6 +61,13 @@ export function registerSettingsHandlers(): void {
         }
         patch.calendarMenuBar = p.calendarMenuBar;
       }
+      if (p?.calendarMenuBarHours !== undefined) {
+        const hours = p.calendarMenuBarHours;
+        if (typeof hours !== "number" || !Number.isInteger(hours) || hours < 1 || hours > 24) {
+          throw new Error('Invalid parameter: "calendarMenuBarHours" must be 1 to 24 hours.');
+        }
+        patch.calendarMenuBarHours = hours;
+      }
       if (p?.launchAtLogin !== undefined) {
         if (typeof p.launchAtLogin !== "boolean") {
           throw new Error('Invalid parameter: "launchAtLogin" must be a boolean.');

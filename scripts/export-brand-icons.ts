@@ -160,10 +160,6 @@ try {
   write("apps/desktop/resources/icon-dev.icns", await icns((size) => png(mac(dev), size)));
   write("apps/desktop/resources/icon.png", await png(tile(light), 512));
   write("apps/desktop/resources/icon-dev.png", await png(tile(dev), 512));
-  // The Mac's menu bar item: a template image, black on clear, that macOS tints.
-  const menuMark = square({ background: "", color: "#000" });
-  write("apps/desktop/resources/menuTemplate.png", await png(menuMark, 18));
-  write("apps/desktop/resources/menuTemplate@2x.png", await png(menuMark, 36));
   const nightly = nightSky();
   write("assets/nightly/nightly-macos-1024.png", await png(mac(nightly), 1024));
   write("assets/nightly/nightly-linux-1024.png", await png(tile(nightly), 1024));

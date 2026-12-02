@@ -19,16 +19,20 @@ const review = event("Design review", at(14), at(15));
 const planning = event("Quarter planning with the whole product team", at(10, 0, 1), at(11, 0, 1));
 
 describe("the menu bar", () => {
+  const HOURS_12 = 12 * 3_600_000;
+
   it("counts down to the next meeting, then how long is left of it", () => {
-    expect(menuBarTitle([standup, review], NOW)).toBe("Standup in 30m");
-    expect(menuBarTitle([standup, review], at(9, 40))).toBe("Standup · 5m left");
-    expect(menuBarTitle([standup, review], at(11, 15))).toBe("Design review in 2h 45m");
-    expect(menuBarTitle([review], at(13))).toBe("Design review in 1h");
+    expect(menuBarTitle([standup, review], NOW, HOURS_12)).toBe("Standup in 30m");
+    expect(menuBarTitle([standup, review], at(9, 40), HOURS_12)).toBe("Standup · 5m left");
+    expect(menuBarTitle([standup, review], at(11, 15), HOURS_12)).toBe("Design review in 2h 45m");
+    expect(menuBarTitle([review], at(13), HOURS_12)).toBe("Design review in 1h");
   });
 
-  it("says nothing once the day's are over, and shortens a long title", () => {
-    expect(menuBarTitle([standup, review, planning], at(16))).toBe("");
-    expect(menuBarTitle([planning], at(9, 0, 1))).toBe("Quarter planning with t… in 1h");
+  it("says nothing until a meeting is within the hours set, and shortens a long title", () => {
+    expect(menuBarTitle([planning], at(16), HOURS_12)).toBe("");
+    expect(menuBarTitle([planning], at(23), HOURS_12)).toBe("Quarter planning with t… in 11h");
+    expect(menuBarTitle([review], at(10), 3_600_000)).toBe("");
+    expect(menuBarTitle([review], at(13), 3_600_000)).toBe("Design review in 1h");
   });
 
   it("lists today's left and tomorrow's, opening one or joining its call", () => {

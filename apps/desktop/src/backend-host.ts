@@ -27,7 +27,7 @@ import {
 import { followErrorReportsConfig, reportedByBackend, sendsErrorReports } from "./error-reports.ts";
 import { broadcast } from "./ipc.ts";
 import { logger, writeLog } from "./logger.ts";
-import { openMeeting, setMenuBarEnabled, setUpcomingEvents } from "./menu-bar.ts";
+import { openMeeting, setMenuBarEnabled, setMenuBarHours, setUpcomingEvents } from "./menu-bar.ts";
 import { hostOS } from "./os/index.ts";
 import { setPendingOpenMessage } from "./services/open-message-target.ts";
 import { focusMainWindow, getMainWindow } from "./windows/main-window.ts";
@@ -427,6 +427,7 @@ function applySettings(settings: AppSettings, patch: Partial<AppSettings>): void
     hostOS.setLaunchAtLogin(settings.launchAtLogin);
   }
   if (patch.calendarMenuBar !== undefined) setMenuBarEnabled(settings.calendarMenuBar);
+  if (patch.calendarMenuBarHours !== undefined) setMenuBarHours(settings.calendarMenuBarHours);
 }
 
 const MIME_BY_EXT: Record<string, string> = {

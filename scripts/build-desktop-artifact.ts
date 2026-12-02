@@ -255,8 +255,6 @@ export function createBuildConfig(options: {
         { from: "bin/translator", to: "bin/translator" },
         { from: "bin/notifier.node", to: "bin/notifier.node" },
         { from: "resources/InfoPlist.strings", to: "en.lproj/InfoPlist.strings" },
-        { from: "resources/menuTemplate.png", to: "menuTemplate.png" },
-        { from: "resources/menuTemplate@2x.png", to: "menuTemplate@2x.png" },
       ],
       target: options.target === "dmg" ? ["dmg", "zip"] : ["zip"],
       category: "public.app-category.productivity",

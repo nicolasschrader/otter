@@ -10,6 +10,8 @@ export type AppSettings = {
   calendarReminders: boolean;
   /** The next meeting and the day's events in the Mac's menu bar. */
   calendarMenuBar: boolean;
+  /** It shows only when a meeting starts within this many hours (or is on). */
+  calendarMenuBarHours: number;
   launchAtLogin: boolean;
   dockBadgeEnabled: boolean;
   /** Languages the user reads (BCP-47 codes, first = where translations go).
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentNotificationsMode: "all",
   calendarReminders: true,
   calendarMenuBar: true,
+  calendarMenuBarHours: 12,
   launchAtLogin: true,
   dockBadgeEnabled: false,
   readLanguages: [],
