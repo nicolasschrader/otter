@@ -70,6 +70,7 @@ export const linuxOS: HostOS = {
 
   // dpkg needs the admin password (pkexec): ask when the user restarts to update.
   installsUpdatesOnQuit: false,
+  notificationSubtitles: false,
 
   // Desktops without a supported keyring use the app's local key; files remain readable only by the user.
   prepareSecrets() {

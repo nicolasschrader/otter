@@ -105,6 +105,8 @@ export type CalendarEvent = {
   htmlLink: string | null;
   recurring: boolean;
   seriesId: string | null;
+  /** Minutes before its start that it notifies; null: its calendar's defaults (`CalendarInfo.reminders`). */
+  reminders: number[] | null;
 };
 
 export type Repeat = "daily" | "weekdays" | "weekly" | "monthly" | "yearly";
@@ -122,6 +124,10 @@ export type CalendarInfo = {
   /** The mailbox's own, not someone else's shared with it or a subscription: only these remind. */
   owned: boolean;
   meetings: MeetingService | null;
+  /** Minutes before its events' starts that they notify, unless an event says otherwise. */
+  reminders: number[];
+  /** How many notifications an event can have (Outlook: one). */
+  reminderLimit: number;
 };
 
 export type BusyBlock = { start: string; end: string; title: string | null };
@@ -139,6 +145,8 @@ export type EventInput = {
   videoCall?: boolean;
   /** New events only: repeats from its start, without end. */
   repeat?: Repeat;
+  /** Minutes before its start to notify, in place of the calendar's defaults. */
+  reminders?: number[];
 };
 
 export type ErrorKind = "rateLimit" | "network" | "notFound" | "auth";

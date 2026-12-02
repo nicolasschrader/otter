@@ -37,11 +37,23 @@ function calendarOf(accountId: string): Calendar {
   return calendar;
 }
 
+/** Google's furthest: four weeks. */
+const MAX_REMINDER_MINUTES = 40_320;
+
 const REPEATS = new Set(["daily", "weekdays", "weekly", "monthly", "yearly"]);
 
 function eventInput(value: unknown): EventInput {
   const input = { ...((value ?? {}) as EventInput) };
   if (input.repeat !== undefined && !REPEATS.has(input.repeat)) delete input.repeat;
+  if (input.reminders !== undefined) {
+    const minutes: unknown = input.reminders;
+    if (
+      !Array.isArray(minutes) ||
+      !minutes.every((m) => Number.isInteger(m) && m >= 0 && m <= MAX_REMINDER_MINUTES)
+    )
+      throw new Error("reminders must be minutes before the start, up to four weeks.");
+    input.reminders = [...new Set(minutes as number[])].sort((a, b) => a - b);
+  }
   return Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as EventInput;
 }
 

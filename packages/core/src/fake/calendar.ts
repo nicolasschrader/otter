@@ -13,6 +13,7 @@ type ApiEvent = {
   conferenceData?: { entryPoints: { entryPointType: string; uri: string }[] };
   recurringEventId?: string;
   recurrence?: string[];
+  reminders?: { useDefault: boolean; overrides?: { method: string; minutes: number }[] };
 };
 
 const overrides = new Map<string, Partial<ApiEvent>>();
@@ -30,7 +31,10 @@ type ListedCalendar = {
   primary?: boolean;
   selected?: boolean;
   conferenceProperties?: { allowedConferenceSolutionTypes: string[] };
+  defaultReminders?: { method: string; minutes: number }[];
 };
+
+const TEN_MINUTES = [{ method: "popup", minutes: 10 }];
 
 function calendarList(email: string): ListedCalendar[] {
   const primary = {
@@ -40,6 +44,7 @@ function calendarList(email: string): ListedCalendar[] {
     accessRole: "owner" as const,
     primary: true,
     conferenceProperties: { allowedConferenceSolutionTypes: ["hangoutsMeet"] },
+    defaultReminders: TEN_MINUTES,
   };
   if (email.startsWith("demo@"))
     return [
@@ -66,6 +71,7 @@ function calendarList(email: string): ListedCalendar[] {
       backgroundColor: "#a47ae2",
       accessRole: "owner",
       conferenceProperties: { allowedConferenceSolutionTypes: ["hangoutsMeet"] },
+      defaultReminders: TEN_MINUTES,
     },
     {
       id: "us.holidays@demo",
@@ -248,6 +254,8 @@ function fromBody(body: Record<string, unknown>, email: string): Partial<ApiEven
   if (body.start) patch.start = body.start as ApiTime;
   if (body.end) patch.end = body.end as ApiTime;
   if (Array.isArray(body.recurrence)) patch.recurrence = body.recurrence as string[];
+  if (body.reminders && typeof body.reminders === "object")
+    patch.reminders = body.reminders as ApiEvent["reminders"];
   if (body.conferenceData === null) {
     patch.conferenceData = undefined;
     patch.hangoutLink = undefined;

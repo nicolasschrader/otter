@@ -41,6 +41,9 @@ export interface HostOS {
    */
   installsUpdatesOnQuit: boolean;
 
+  /** Whether a notification shows its subtitle; elsewhere it leads the body (Linux's have none). */
+  notificationSubtitles: boolean;
+
   prepareSecrets(): void;
 
   setLaunchAtLogin(enabled: boolean): void;

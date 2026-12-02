@@ -240,6 +240,14 @@ function sendToWindow(done: { id?: string; chat?: string; action?: string; reply
   getMainWindow()?.webContents.send("notification:action", done);
 }
 
+/** In the browser, which hands Zoom and Teams links to their apps. */
+function openMeeting(link: string): Promise<void> {
+  if (!/^https:\/\//i.test(link)) return Promise.resolve();
+  return shell
+    .openExternal(link)
+    .catch((error: unknown) => logger.error("notify", "opening the meeting failed", error));
+}
+
 /** Agents get a sound of their own, so you can tell them from mail and the calendar without looking. */
 const AGENT_SOUND = "Glass";
 
@@ -316,6 +324,8 @@ function carryOut(effect: MainEffect): void {
         silent,
         open,
         chat,
+        event,
+        join,
         code,
         actions,
         reply,
@@ -323,7 +333,11 @@ function carryOut(effect: MainEffect): void {
       } = effect;
       if (effect.agent && chat && postAsAgent({ ...effect, agent: effect.agent }, chat)) return;
       if (!Notification.isSupported()) return;
-      const buttons = code ? ["Copy & trash"] : (actions ?? []);
+      const buttons = code ? ["Copy & trash"] : join ? ["Join"] : (actions ?? []);
+      if (!hostOS.notificationSubtitles && options.subtitle) {
+        options.body = options.body ? `${options.subtitle}\n${options.body}` : options.subtitle;
+        delete options.subtitle;
+      }
       const notification = new Notification({
         ...options,
         groupId: category,
@@ -348,10 +362,12 @@ function carryOut(effect: MainEffect): void {
         void focusMainWindow().then((win) => {
           if (open) win.webContents.send("mail:open");
           if (chat) win.webContents.send("agent:openChat", chat);
+          if (event) win.webContents.send("calendar:openEvent", event);
         });
       });
       notification.on("action", ({ actionIndex }) => {
         notificationsAwaitingClick.delete(shown);
+        if (join) return void openMeeting(join);
         if (!code) return sendToWindow({ id, chat, action: buttons[actionIndex] });
         clipboard.writeText(code);
         if (open) {

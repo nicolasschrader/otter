@@ -126,7 +126,7 @@ function RemindersRow() {
   return (
     <SettingsRow
       {...searchableSetting("calendar-reminders")}
-      description="A notification 10 minutes before each event, from the calendars each mailbox shows by default."
+      description="Notifications for events on your own calendars that are shown, when each event says (as set in Google Calendar or Outlook, or in the event here). Join a call from one."
       control={
         <Switch
           checked={on ?? false}

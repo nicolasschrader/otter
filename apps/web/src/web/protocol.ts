@@ -37,6 +37,7 @@ export type PageEffect =
       silent?: boolean;
       open?: { accountId: string; messageId: string; mailbox?: string };
       chat?: string;
+      event?: { accountId: string; calendarId: string; id: string; startMs: number };
     }
   | { kind: "dismissNotification"; id?: string; chat?: string }
   | { kind: "badge"; count: number }

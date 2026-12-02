@@ -122,7 +122,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "calendar-reminders",
     title: "Event reminders",
     pane: "calendar",
-    searchTerms: ["notifications alerts remind upcoming meeting before calendar"],
+    searchTerms: ["notifications alerts remind upcoming meeting before calendar join call"],
   },
   {
     id: "calendar-meetings",

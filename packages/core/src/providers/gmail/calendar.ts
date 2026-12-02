@@ -84,7 +84,20 @@ type ApiEvent = {
   conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
   recurringEventId?: string;
   recurrence?: string[];
+  reminders?: { useDefault?: boolean; overrides?: ApiReminder[] };
 };
+
+/** Google also emails reminders; only its pop-ups are the app's to show. */
+type ApiReminder = { method?: string; minutes?: number };
+
+const popups = (reminders: ApiReminder[] | undefined) =>
+  [
+    ...new Set(
+      (reminders ?? [])
+        .filter((r) => r.method === "popup" && typeof r.minutes === "number")
+        .map((r) => r.minutes!),
+    ),
+  ].sort((a, b) => a - b);
 
 async function lookup(accountId: string, uid: string): Promise<ApiEvent | null> {
   const data = (await calendarFetch(
@@ -172,6 +185,7 @@ function toEvent(accountId: string, e: ApiEvent): CalendarEvent {
     htmlLink: e.htmlLink ?? null,
     recurring: Boolean(e.recurringEventId || e.recurrence),
     seriesId: e.recurringEventId ?? (e.recurrence ? e.id : null),
+    reminders: e.reminders?.useDefault === false ? popups(e.reminders.overrides) : null,
   };
 }
 
@@ -209,7 +223,11 @@ function duration(event: ApiEvent | undefined): number {
   return ms > 0 ? ms : event?.start?.date ? DAY_MS : 3_600_000;
 }
 
-function apiBody(input: EventInput, current?: ApiEvent): Record<string, unknown> {
+function apiBody(
+  input: EventInput,
+  current?: ApiEvent,
+  otherReminders: ApiReminder[] = [],
+): Record<string, unknown> {
   const allDay = input.allDay ?? Boolean(current?.start?.date);
   const timeZone = input.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const body: Record<string, unknown> = {};
@@ -244,6 +262,14 @@ function apiBody(input: EventInput, current?: ApiEvent): Record<string, unknown>
   } else if (input.videoCall === false) {
     body.conferenceData = null;
   }
+  if (input.reminders !== undefined)
+    body.reminders = {
+      useDefault: false,
+      overrides: [
+        ...input.reminders.map((minutes) => ({ method: "popup", minutes })),
+        ...otherReminders,
+      ],
+    };
   return body;
 }
 
@@ -270,6 +296,7 @@ type ApiCalendar = {
   selected?: boolean;
   hidden?: boolean;
   conferenceProperties?: { allowedConferenceSolutionTypes?: string[] };
+  defaultReminders?: ApiReminder[];
 };
 
 export async function listCalendars(accountId: string): Promise<CalendarInfo[]> {
@@ -298,6 +325,8 @@ export async function listCalendars(accountId: string): Promise<CalendarInfo[]> 
       meetings: c.conferenceProperties?.allowedConferenceSolutionTypes?.includes("hangoutsMeet")
         ? ("googleMeet" as const)
         : null,
+      reminders: popups(c.defaultReminders),
+      reminderLimit: 5,
     }))
     .sort((a, b) => Number(b.primary) - Number(a.primary));
 }
@@ -471,13 +500,36 @@ export async function updateEvent(
   calendarId?: string,
 ): Promise<CalendarEvent> {
   const current =
-    patch.start || patch.end ? await fetchEvent(accountId, eventId, calendarId) : undefined;
+    patch.start || patch.end || patch.reminders
+      ? await fetchEvent(accountId, eventId, calendarId)
+      : undefined;
+  const others = patch.reminders ? await emailReminders(accountId, current!, calendarId) : [];
   const updated = (await calendarFetch(
     accountId,
     `${on(calendarId)}/events/${encodeURIComponent(eventId)}?${updates(notify)}&conferenceDataVersion=1`,
-    { method: "PATCH", body: JSON.stringify(apiBody(patch, current)) },
+    { method: "PATCH", body: JSON.stringify(apiBody(patch, current, others)) },
   )) as ApiEvent;
   return toEvent(accountId, updated);
+}
+
+/** The event's email reminders, its own or its calendar's: setting its pop-ups keeps them. */
+async function emailReminders(
+  accountId: string,
+  event: ApiEvent,
+  calendarId?: string,
+): Promise<ApiReminder[]> {
+  const emails = (reminders: ApiReminder[] | undefined) =>
+    (reminders ?? []).filter((r) => r.method !== "popup");
+  if (event.reminders?.useDefault === false) return emails(event.reminders.overrides);
+  const listed = (await calendarFetch(
+    accountId,
+    `${API}/users/me/calendarList/${encodeURIComponent(calendarId ?? "primary")}`,
+  ).catch((error: unknown) => {
+    // A sign-in that can't read the calendar list: no defaults to keep.
+    if (error instanceof NoCalendarAccess) return {};
+    throw error;
+  })) as ApiCalendar;
+  return emails(listed.defaultReminders);
 }
 
 export async function deleteEvent(

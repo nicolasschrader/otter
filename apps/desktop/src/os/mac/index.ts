@@ -66,6 +66,7 @@ export const macOS: HostOS = {
   showInTray: () => {},
 
   installsUpdatesOnQuit: true,
+  notificationSubtitles: true,
 
   prepareSecrets: () => {},
 

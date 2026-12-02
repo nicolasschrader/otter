@@ -21,13 +21,14 @@ import {
   UsersIcon,
   XIcon,
 } from "lucide-react";
-import { meetingProvider, type MeetingService } from "@otter/contracts";
+import { meetingProvider } from "@otter/contracts";
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import {
   calendarKey,
   eventTimes,
   hasGuests,
   type CalEvent,
+  type CalendarInfo,
   type EventInput,
   type Repeat,
   type RsvpResponse,
@@ -38,6 +39,7 @@ import type { ListedCalendar } from "./calendars";
 import { DAY, HOUR, dayKey, durationLabel, startOfDay, timeLabel } from "./dates";
 import { AddMeetingRow, MeetingRow } from "./meeting";
 import { useCalendarPreferences } from "./preferences";
+import { RemindersRow } from "./reminders";
 import { eventKey } from "./time-grid";
 import {
   DropdownMenu,
@@ -170,7 +172,7 @@ export function EventPanel({
           event={event}
           color={colorOf(calendarKey(event))}
           calendarName={calendarLabel(calendarOf(event)) ?? event.accountId}
-          meetings={calendarOf(event)?.info.meetings ?? null}
+          calendar={calendarOf(event)?.info ?? null}
           actions={actions}
           onClose={close}
         />
@@ -736,17 +738,18 @@ function EventDetails({
   event,
   color,
   calendarName,
-  meetings,
+  calendar,
   actions,
   onClose,
 }: {
   event: CalEvent;
   color: string;
   calendarName: string;
-  meetings: MeetingService | null;
+  calendar: CalendarInfo | null;
   actions: Actions;
   onClose: () => void;
 }) {
+  const meetings = calendar?.meetings ?? null;
   const notify = hasGuests(event);
   const mine = !event.organizer || event.organizer.toLowerCase() === event.accountId.toLowerCase();
   const update = (patch: EventInput) => actions.update(event, patch, notify);
@@ -829,6 +832,14 @@ function EventDetails({
           onCommit={(location) => update({ location })}
         />
       </Row>
+      {calendar?.owned ? (
+        <RemindersRow
+          event={event}
+          calendar={calendar}
+          // Your own notifications: the guests aren't told.
+          onChange={(reminders) => actions.update(event, { reminders }, false)}
+        />
+      ) : null}
       <People event={event} />
       {event.response && !mine ? (
         <Rsvp

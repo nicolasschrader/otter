@@ -1352,6 +1352,20 @@ function MailHome() {
   }, [misplaced, goForAccountEffect]);
 
   const sidebarPeek = useSidebarPeek();
+  const showEvent = useLatest(
+    (event: { accountId: string; calendarId: string; id: string; startMs: number }) => {
+      if (!isCalendar || composeOpen || settingsRoute) switchMode("calendar");
+      useCalendar.getState().show(event);
+    },
+  );
+  useEffect(
+    () =>
+      window.desktopBridge.on("calendar:openEvent", (raw: unknown) => {
+        const event = raw as Parameters<typeof showEvent.current>[0] | null;
+        if (event?.id && event.accountId && event.calendarId) showEvent.current(event);
+      }),
+    [showEvent],
+  );
   const peeking = sidebarPeek.open && !sidebarOpen && !settingsRoute;
   const goToSpace = (spaceId: string, label?: string) => {
     sidebarPeek.close();

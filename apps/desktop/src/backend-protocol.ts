@@ -27,6 +27,8 @@ export type MainEffect =
       silent?: boolean;
       open?: { accountId: string; messageId: string; mailbox?: string };
       chat?: string;
+      event?: { accountId: string; calendarId: string; id: string; startMs: number };
+      join?: string;
       code?: string;
       actions?: string[];
       reply?: string;
