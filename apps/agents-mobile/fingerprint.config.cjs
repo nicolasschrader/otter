@@ -9,6 +9,17 @@ const { "enriched-markdown": markdown } = require("./package.json");
 
 /** @type {import('expo/fingerprint').Config} */
 module.exports = {
+  // Expo's balanced preset, and `extra` too: what's there (the PostHog key) is read by JavaScript,
+  // which an update carries, never by native code.
+  sourceSkips: [
+    "PackageJsonAndroidAndIosScriptsIfNotContainRun",
+    "ExpoConfigVersions",
+    "ExpoConfigRuntimeVersionIfString",
+    "EasJson",
+    "Easignore",
+    "AutolinkingConfigPaths",
+    "ExpoConfigExtraSection",
+  ],
   extraSources: [
     { type: "dir", filePath: "targets", reasons: ["appleTargets"] },
     ...["AgentOpenClaw", "AgentHermes", "AgentVarys"].map((mark) => ({

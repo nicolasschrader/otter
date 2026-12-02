@@ -1,4 +1,5 @@
 import { ipc, task } from "../bridge.ts";
+import { track } from "../usage.ts";
 import type { ChatChange } from "@otter/contracts";
 import type { AgentAccess, AgentTokens, ConnectedAgent } from "@otter/contracts/agent-tokens";
 import type {
@@ -202,8 +203,11 @@ export const agentApi = {
     ipc("agent:updateSettings", patch),
 
   /** Adds an agent of this kind, to set up on its page. */
-  add: (kind: ProviderKind): Promise<{ id: AgentId; state: ProvidersState }> =>
-    ipc("agent:add", { kind }),
+  add: async (kind: ProviderKind): Promise<{ id: AgentId; state: ProvidersState }> => {
+    const added = await ipc<{ id: AgentId; state: ProvidersState }>("agent:add", { kind });
+    track("agent_added", { agent_kind: kind });
+    return added;
+  },
 
   remove: (id: AgentId): Promise<ProvidersState> => ipc("agent:remove", { provider: id }),
 
@@ -400,7 +404,10 @@ export const agentApi = {
     provider: ProviderKind,
     id: string | null,
     task: ScheduledTaskInput,
-  ): Promise<{ id: string }> => ipc("agent:saveScheduled", { provider, id, task }),
+  ): Promise<{ id: string }> => {
+    if (id === null) track("scheduled_task_created");
+    return ipc("agent:saveScheduled", { provider, id, task });
+  },
   setScheduledTaskEnabled: (
     provider: ProviderKind,
     id: string,

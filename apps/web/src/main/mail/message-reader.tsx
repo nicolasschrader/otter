@@ -1,5 +1,6 @@
 import { withOccurrenceKeys } from "@otter/client/mail/list-keys";
 import { useLatest } from "@otter/client/use-latest";
+import { track } from "@otter/client/usage";
 import {
   ExtensionMenuActions,
   ExtensionMessageCards,
@@ -2393,16 +2394,19 @@ export function MessageReader({
   const handleReply = () => {
     console.log("[MessageReader:reply]", { messageId });
     setInline("reply");
+    track("reply_opened", { kind: "reply" });
   };
 
   const handleReplyAll = () => {
     console.log("[MessageReader:replyAll]", { messageId });
     setInline("replyAll");
+    track("reply_opened", { kind: "reply_all" });
   };
 
   const handleForward = () => {
     console.log("[MessageReader:forward]", { messageId });
     setInline("forward");
+    track("reply_opened", { kind: "forward" });
   };
 
   const handleDownloadAttachment: DownloadAttachment = (

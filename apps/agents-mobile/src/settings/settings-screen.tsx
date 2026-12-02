@@ -1,5 +1,6 @@
 import { useOtterAccount } from "@otter/client/otter-account";
 import { onSyncedPreferenceChange } from "@otter/client/preferences";
+import { chooseUsage, useUsageChoice } from "@otter/client/usage";
 import { useVersionRow } from "@otter/mobile/updates";
 import { Avatar } from "@otter/ui-native/components/avatar";
 import { Icon } from "@otter/ui-native/components/icon";
@@ -8,13 +9,14 @@ import {
   SettingsPage,
   SettingsRow,
   SettingsSection,
+  SettingsSwitchRow,
 } from "@otter/ui-native/components/settings";
 import { Text } from "@otter/ui-native/components/text";
 import { Stack, router } from "expo-router";
 import { useSyncExternalStore } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Alert, Linking, Pressable, View } from "react-native";
 
-import { DEV_TOOLS } from "../core.ts";
+import { DEV_TOOLS, usageAvailable } from "../core.ts";
 import { useBottomBarInset } from "../frame/tab-root.tsx";
 import { chooseScheme, schemeChoice, type SchemeChoice } from "../frame/theme-preference.ts";
 import { AgentsSection } from "./agents-section.tsx";
@@ -58,6 +60,7 @@ export function SettingsScreen() {
           />
         </SettingsSection>
         <NotificationsSection />
+        {usageAvailable ? <UsageSection /> : null}
         <SettingsSection title="About">
           <SettingsRow title="Version" icon="info.circle" chevron={false} {...version} />
           <SettingsRow
@@ -121,5 +124,24 @@ function AccountRow() {
         <Icon name="chevron.right" size={13} weight="semibold" color="faintForeground" />
       </SettingsCell>
     </Pressable>
+  );
+}
+
+function UsageSection() {
+  const usage = useUsageChoice();
+  return (
+    <SettingsSection title="Privacy">
+      <SettingsSwitchRow
+        icon="chart.bar"
+        title="Share anonymous usage"
+        description="Anonymous counts of what you use, under a random id made on this iPhone. Never your chats, nothing tied to your Otter account. Applies on all your devices signed in to Otter."
+        value={usage === true}
+        onValueChange={(value) =>
+          void chooseUsage(value).catch((error: unknown) =>
+            Alert.alert("Couldn't save", error instanceof Error ? error.message : String(error)),
+          )
+        }
+      />
+    </SettingsSection>
   );
 }

@@ -80,6 +80,7 @@ const SYNCED_SETTINGS = [
   "calendarReminders",
   "readLanguages",
   "autoTranslate",
+  "usageAnalytics",
 ] as const satisfies readonly (keyof AppSettings)[];
 
 type Section = {
@@ -89,14 +90,18 @@ type Section = {
 
 const SECTIONS = {
   settings: {
+    // A device never asked about usage (null) neither sends that nor clears the account's answer.
     async read() {
       const settings = await getSettings();
-      return Object.fromEntries(SYNCED_SETTINGS.map((key) => [key, settings[key]]));
+      return Object.fromEntries(
+        SYNCED_SETTINGS.map((key) => [key, settings[key]]).filter(([, value]) => value !== null),
+      );
     },
     async apply(value) {
       const patch = Object.fromEntries(
-        Object.entries(value as Partial<AppSettings>).filter(([key]) =>
-          (SYNCED_SETTINGS as readonly string[]).includes(key),
+        Object.entries(value as Partial<AppSettings>).filter(
+          ([key, setting]) =>
+            (SYNCED_SETTINGS as readonly string[]).includes(key) && setting !== null,
         ),
       );
       const settings = await updateSettings(patch);

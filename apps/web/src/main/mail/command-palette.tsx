@@ -1,4 +1,5 @@
 import { useQueries } from "@tanstack/react-query";
+import { track } from "@otter/client/usage";
 import { useExtensionCommands, useExtensionPaletteSearches } from "../extensions/slots";
 import {
   useEffect,
@@ -188,6 +189,7 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
+    track("command_palette_opened");
     void window.desktopBridge.nativeTheme
       .getInfo()
       .then((info) => setScheme(info.themeSource))
@@ -595,6 +597,8 @@ export function CommandPalette({
       return;
     }
     console.log("[CommandPalette:run]", { id: item.id });
+    // The kind of a mailbox, chat or message, never which one.
+    track("command_run", { command: item.id.split(":")[0] });
     close();
     item.run?.();
   };

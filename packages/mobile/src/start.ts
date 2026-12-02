@@ -1,5 +1,6 @@
 import { startChats } from "@otter/client/agents/chat-store";
 import { setHost } from "@otter/client/host";
+import type { UsageTransport } from "@otter/client/usage";
 import { runsOn } from "@otter/contracts/extensions";
 import {
   addDemoAgents,
@@ -43,6 +44,8 @@ export async function startMobileCore(options: {
   initialStorage?: Record<string, string>;
   /** Sentry is running: core's errors and log lines go to it. */
   errorReports?: boolean;
+  /** Where anonymous usage goes, once the user agrees (`usage.ts`). */
+  usage?: UsageTransport;
 }): Promise<void> {
   const largeMailbox = options.fake && options.fakeGmailMessages;
   const home = largeMailbox ? "fake-mail-benchmark" : options.fake ? "fake" : "otter";
@@ -77,7 +80,7 @@ export async function startMobileCore(options: {
     if (!options.agents) extensions = withFakeAgents(extensions);
   }
   installBridge({ appVersion: platform.appVersion, storage });
-  setHost(phoneHost(storage));
+  setHost(phoneHost(storage, options.usage));
   await options.prepare?.(platform);
   await startCore(platform, extensions, {
     modules: options.modules,

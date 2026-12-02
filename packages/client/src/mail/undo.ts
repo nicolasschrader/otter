@@ -1,3 +1,4 @@
+import { track } from "../usage.ts";
 import type { ModifyMessageParams, ModifyThreadParams } from "./api.ts";
 
 // A newer action on the same message retires older undo entries, which would restore obsolete state.
@@ -169,14 +170,18 @@ export function clearUndo(): void {
   redos.length = 0;
 }
 
-export function forgetUndo(action: UndoAction): void {
+/** Whether it was still there to forget. */
+export function forgetUndo(action: UndoAction): boolean {
   const i = history.indexOf(action);
   if (i !== -1) history.splice(i, 1);
+  return i !== -1;
 }
 
 export function takeUndo(action?: UndoAction): UndoAction | null {
   const i = action ? history.indexOf(action) : history.length - 1;
-  return i === -1 ? null : history.splice(i, 1)[0];
+  if (i === -1) return null;
+  track("undo");
+  return history.splice(i, 1)[0];
 }
 
 export function registerRedo(undone: UndoAction): void {

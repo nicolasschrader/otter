@@ -73,6 +73,12 @@ export function registerSettingsHandlers(): void {
         }
         patch.errorReports = p.errorReports;
       }
+      if (p?.usageAnalytics !== undefined) {
+        if (typeof p.usageAnalytics !== "boolean") {
+          throw new Error('Invalid parameter: "usageAnalytics" must be a boolean.');
+        }
+        patch.usageAnalytics = p.usageAnalytics;
+      }
       const settings = await updateSettings(patch);
       if (patch.syncIntervalSeconds !== undefined && runs("mail")) {
         configureAutoSync(settings.syncIntervalSeconds);

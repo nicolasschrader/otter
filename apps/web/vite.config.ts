@@ -75,6 +75,13 @@ export default defineConfig(({ command }) => ({
     __ERROR_REPORTS__: JSON.stringify(
       command === "build" || process.env.OTTER_ERROR_REPORTS === "1",
     ),
+    // PostHog's public project key, from the release workflow: a dev run logs events instead.
+    __USAGE_KEY__: JSON.stringify(
+      command === "build" ? (process.env.OTTER_POSTHOG_KEY?.trim() ?? "") : "",
+    ),
+    __USAGE_HOST__: JSON.stringify(
+      process.env.OTTER_POSTHOG_HOST?.trim() || "https://eu.i.posthog.com",
+    ),
   },
   resolve: {
     alias: {

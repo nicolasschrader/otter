@@ -50,6 +50,7 @@ import {
   RecentsCard,
 } from "../frame/mail-bar.tsx";
 import { MenuButton, type MenuAction } from "../frame/menu-button.tsx";
+import { UsageCard } from "../frame/usage-card.tsx";
 import { usePreference } from "../settings/preferences.ts";
 import { BenchmarkStatus } from "./benchmark-status.tsx";
 import { dayLabel } from "./format-date.ts";
@@ -575,6 +576,7 @@ function MailboxList({
             />
           ) : (
             <View style={styles.listTop}>
+              <UsageCard />
               {keptDrafts.map((draft) => (
                 <Pressable
                   key={draft.id}

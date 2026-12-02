@@ -6,6 +6,7 @@ import {
   ArrowRightIcon,
   ArrowUpIcon,
   BellIcon,
+  ChartColumnIcon,
   BellOffIcon,
   CheckIcon,
   CloudIcon,
@@ -88,8 +89,10 @@ import {
   useSetProvidersState,
 } from "@otter/client/agents/agent-providers";
 import { appApi } from "../app-api";
+import { chooseUsage, track, useUsageChoice } from "@otter/client/usage";
+import { usageAvailable } from "../usage";
 
-const STEPS = ["welcome", "mailbox", "look", "habits", "agent", "keys", "done"] as const;
+const STEPS = ["welcome", "usage", "mailbox", "look", "habits", "agent", "keys", "done"] as const;
 type Step = (typeof STEPS)[number];
 
 const PROGRESS: { step: Step; label: string }[] = [
@@ -106,6 +109,7 @@ export function SetupFlow() {
   const accountsQuery = useAccounts();
   const accounts = accountsQuery.data ?? [];
   const [firstRun] = useState(() => accounts.length === 0);
+  const [firstLaunch] = useState(() => getSetupStage() === null);
   // Asked now, so the agent step opens with its list rather than growing into it.
   useAgentProviders();
   const [step, setStep] = useState<Step>(() => {
@@ -123,11 +127,12 @@ export function SetupFlow() {
     saveStep(next);
     setStep(next);
   };
-  const index = STEPS.indexOf(step);
-  const next = () => go(STEPS[Math.min(STEPS.length - 1, index + 1)]);
-  const back = () => go(STEPS[Math.max(0, index - 1)]);
+  const steps = STEPS.filter((s) => s !== "usage" || usageAvailable);
+  const index = steps.indexOf(step);
+  const next = () => go(steps[Math.min(steps.length - 1, index + 1)]);
+  const back = () => go(steps[Math.max(0, index - 1)]);
 
-  const framed = step !== "welcome" && step !== "done";
+  const framed = step !== "welcome" && step !== "usage" && step !== "done";
   const canContinue = step !== "mailbox" || accounts.length > 0;
 
   return (
@@ -158,6 +163,7 @@ export function SetupFlow() {
               className="mx-auto flex w-full max-w-[48rem] flex-col justify-center px-8 py-10 motion-safe:animate-[onboarding-in_360ms_var(--ease-drawer)]"
             >
               {step === "welcome" ? <WelcomeStep onStart={next} /> : null}
+              {step === "usage" ? <UsageStep firstLaunch={firstLaunch} onChosen={next} /> : null}
               {step === "mailbox" ? <MailboxStep accounts={accounts} /> : null}
               {step === "look" ? <LookStep /> : null}
               {step === "habits" ? <HabitsStep /> : null}
@@ -352,6 +358,69 @@ function WelcomeStep({ onStart }: { onStart: () => void }) {
       <div className="mt-5 h-5">
         <OtterSignInOnboardingLink />
       </div>
+    </div>
+  );
+}
+
+function UsageStep({ firstLaunch, onChosen }: { firstLaunch: boolean; onChosen: () => void }) {
+  const choice = useUsageChoice();
+  const choose = (yes: boolean) => {
+    console.log("[Setup:usage]", { yes });
+    void chooseUsage(yes).then(
+      () => {
+        if (yes && firstLaunch) track("first_launch");
+      },
+      (error: unknown) => toast.error(`Could not save: ${String(error)}`),
+    );
+    onChosen();
+  };
+  return (
+    <div className="flex flex-col items-center">
+      <span className="mb-6 flex size-14 items-center justify-center rounded-full bg-accent-surface text-foreground">
+        <ChartColumnIcon className="size-6" />
+      </span>
+      <StepHeader
+        title="Help improve Otter"
+        description="Share anonymous usage, never your mail. Otterware sees which features get used and how far setup goes, so it knows what to make better."
+      />
+      <div className="grid w-full max-w-[36rem] grid-cols-2 gap-3">
+        <div className="flex flex-col gap-1.5 rounded-xl border border-border/60 bg-card p-4">
+          <span className="text-sm font-medium text-foreground">What's shared</span>
+          <span className="text-body leading-[18px] text-muted-foreground">
+            Counts of what you use, your Otter version and platform, under a random id made on this
+            device.
+          </span>
+        </div>
+        <div className="flex flex-col gap-1.5 rounded-xl border border-border/60 bg-card p-4">
+          <span className="text-sm font-medium text-foreground">Never</span>
+          <span className="text-body leading-[18px] text-muted-foreground">
+            Your mail, addresses, contacts, chats or files, and nothing tied to your Otter account.
+          </span>
+        </div>
+      </div>
+      <div className="mt-9 flex items-center gap-3">
+        <Button
+          size="xl"
+          className="min-w-36"
+          aria-pressed={choice === true}
+          onClick={() => choose(true)}
+        >
+          {choice === true ? <CheckIcon /> : null}
+          Share usage
+        </Button>
+        <Button
+          size="xl"
+          className="min-w-36"
+          aria-pressed={choice === false}
+          onClick={() => choose(false)}
+        >
+          {choice === false ? <CheckIcon /> : null}
+          Don't share
+        </Button>
+      </div>
+      <p className="mt-5 text-body text-muted-foreground">
+        It applies wherever you're signed in to Otter. Change it any time in Settings → General.
+      </p>
     </div>
   );
 }
@@ -916,6 +985,7 @@ function KeysStep() {
 
 function DoneStep() {
   const finish = (tour: boolean) => {
+    track("setup_finished");
     finishSetup();
     if (tour) requestTour();
   };

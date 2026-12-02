@@ -1,4 +1,5 @@
 import { ipc, listen } from "./bridge.ts";
+import { trackSetting } from "./usage.ts";
 import { host } from "./host.ts";
 
 const SYNCED_KEYS = [
@@ -59,6 +60,7 @@ export function getSyncedPreference(key: SyncedKey): string | null {
 
 export function setSyncedPreference(key: SyncedKey, value: string): void {
   save(key, value);
+  trackSetting(key, value);
   for (const listener of changes) listener(key);
 }
 

@@ -14,7 +14,8 @@ import { Text } from "@otter/ui-native/components/text";
 import { alpha, typeStyle, useTheme } from "@otter/ui-native/theme";
 import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { track } from "@otter/client/usage";
+import { useEffect, useMemo, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
 import { MailboxPicker, MailButton } from "../frame/mail-bar.tsx";
@@ -34,6 +35,10 @@ export function SearchScreen() {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const search = useDebouncedValue(query.trim(), 280);
+  const searched = Boolean(search);
+  useEffect(() => {
+    if (searched) track("search");
+  }, [searched]);
   const results = useMailSearch(search, mailbox ? [mailbox.look.id] : []);
   const inbox = useMessages(mailbox?.account.id ?? null, "INBOX", mailbox?.alias);
   const messages = useMemo(() => {

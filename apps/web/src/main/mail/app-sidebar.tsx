@@ -9,6 +9,7 @@ import { MODE_JUMP_COMMANDS } from "../keybindings/commands";
 import { shortcutText } from "../keybindings/keys";
 import { ShortcutText } from "../keybindings/store";
 import { UpdateButton } from "../updates";
+import { UsageCard } from "../usage-card";
 import { AccountPicture } from "./account-picture";
 import {
   CustomMailboxFolders,
@@ -163,6 +164,7 @@ function AppSidebarView({
         </>
       )}
       <SignInCards accountIds={healthIds} />
+      <UsageCard />
       <div className="flex shrink-0 items-center gap-0.5 px-(--sidebar-content-inset) pb-(--sidebar-content-inset)">
         <HintTooltip label="Settings" hint={shortcutText("mod+,")}>
           <IconButton

@@ -26,9 +26,11 @@ vi.mock("./mail-sync.ts", () => ({
   followMailboxArrangement: vi.fn(),
 }));
 vi.mock("./account-store.ts", () => ({ listAccounts: async () => [], updateAccount: vi.fn() }));
+const settings: Record<string, unknown> = {};
+const updateSettings = vi.fn(async (patch: Record<string, unknown>) => ({ ...settings, ...patch }));
 vi.mock("./settings-store.ts", () => ({
-  getSettings: async () => ({}),
-  updateSettings: async () => ({}),
+  getSettings: async () => ({ ...settings }),
+  updateSettings: (patch: Record<string, unknown>) => updateSettings(patch),
 }));
 
 beforeEach(() => {
@@ -108,4 +110,35 @@ it("keeps a change made here until the relay has it", async () => {
   relay.mockResolvedValueOnce({ preferences: { keybindings: [{ key: "theirs" }] } });
   await pullPreferences();
   expect(writeKeybindings).toHaveBeenCalledWith([{ key: "theirs" }]);
+});
+
+it("follows the account's usage choice, and never sends or takes an unasked one", async () => {
+  forgetSyncedPreferences();
+  settings.usageAnalytics = null;
+  settings.notificationsMode = "inbox";
+  relay.mockResolvedValueOnce({
+    preferences: { settings: { notificationsMode: "inbox", usageAnalytics: true } },
+  });
+  await pullPreferences();
+  expect(updateSettings).toHaveBeenLastCalledWith({
+    notificationsMode: "inbox",
+    usageAnalytics: true,
+  });
+
+  updateSettings.mockClear();
+  relay.mockResolvedValueOnce({
+    preferences: { settings: { notificationsMode: "all", usageAnalytics: null } },
+  });
+  await pullPreferences();
+  expect(updateSettings).toHaveBeenLastCalledWith({ notificationsMode: "all" });
+
+  relay.mockReset();
+  relay.mockResolvedValue(undefined);
+  preferenceChanged("settings");
+  await vi.advanceTimersByTimeAsync(600);
+  expect(relay).toHaveBeenLastCalledWith("PUT", "/v1/preferences", {
+    preferences: expect.objectContaining({ settings: { notificationsMode: "inbox" } }),
+  });
+  delete settings.usageAnalytics;
+  delete settings.notificationsMode;
 });

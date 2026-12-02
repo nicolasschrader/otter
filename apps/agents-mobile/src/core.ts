@@ -1,5 +1,8 @@
 import { flushChats } from "@otter/client/agents/chat-store";
+import { agentApi } from "@otter/client/agents/api";
 import { useTalk } from "@otter/client/agents/talk";
+import { otterApi } from "@otter/client/otter-account";
+import { startHeartbeat, startUsage, type UsageEvents } from "@otter/client/usage";
 import hermes from "@otter/extension-hermes/core";
 import openclaw from "@otter/extension-openclaw/core";
 import varys from "@otter/extension-varys/core";
@@ -11,6 +14,7 @@ import {
   holdUpdateRestart,
   installAppUpdateChecks,
 } from "@otter/mobile/updates";
+import { phoneUsage } from "@otter/mobile/usage";
 
 import { errorReportsAvailable, followErrorReports, startErrorReports } from "./error-reports.ts";
 
@@ -24,6 +28,10 @@ const AGENTS = __DEV__ ? process.env.EXPO_PUBLIC_OTTER_AGENTS : undefined;
 export const DEV_TOOLS = __DEV__ || FAKE;
 
 startErrorReports();
+
+const usage = phoneUsage("agents", { fake: FAKE });
+/** Whether this build sends anonymous usage: the choice is offered only then. */
+export const usageAvailable = usage !== undefined;
 
 if (DEV_TOOLS) watchLongTasks();
 
@@ -41,11 +49,28 @@ export const coreStarted = startMobileCore({
   agents: AGENTS,
   relayUrl: process.env.EXPO_PUBLIC_OTTER_RELAY_URL,
   errorReports: errorReportsAvailable,
+  usage,
 });
 
-void coreStarted.then(followErrorReports);
+void coreStarted.then(() => {
+  followErrorReports();
+  startUsage();
+  startHeartbeat(usageSnapshot);
+});
 
 beforeUpdateRestart(flushChats);
 // A call goes on in the background: an update waits for it to end.
 holdUpdateRestart(() => useTalk.getState().call !== null);
 installAppUpdateChecks();
+
+/** What the day's heartbeat says of this phone: the kinds of agents, never which. */
+async function usageSnapshot(): Promise<UsageEvents["app_opened"]> {
+  const [agents, otter] = await Promise.all([
+    agentApi.providers().catch(() => null),
+    otterApi.getState().catch(() => null),
+  ]);
+  return {
+    agent_kinds: agents?.providers.map((p) => p.kind) ?? [],
+    otter_account: Boolean(otter?.user),
+  };
+}

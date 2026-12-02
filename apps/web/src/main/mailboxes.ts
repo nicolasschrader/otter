@@ -96,6 +96,8 @@ export function useMailboxArrangement(): MailboxArrangement {
   return useStored(KEY, readArrangement);
 }
 
+export const getCustomMailboxes = readCustom;
+
 export function useCustomMailboxes(): CustomMailbox[] {
   return useStored(CUSTOM_KEY, readCustom);
 }

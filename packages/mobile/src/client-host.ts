@@ -4,9 +4,10 @@ import { AppState } from "react-native";
 import { showNotice } from "./notices.ts";
 
 /** @otter/client's host on the phone: in front while active, leaving when it goes to the background. */
-export function phoneHost(storage: Host["storage"]): Host {
+export function phoneHost(storage: Host["storage"], usage?: Host["usage"]): Host {
   return {
     storage,
+    usage,
     focused: () => AppState.currentState === "active",
     onFocusChange(listener) {
       const subscription = AppState.addEventListener("change", listener);

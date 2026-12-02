@@ -4,10 +4,11 @@ import { Icon } from "@otter/ui-native/components/icon";
 import { Text } from "@otter/ui-native/components/text";
 import { useTheme, type ColorToken } from "@otter/ui-native/theme";
 import { Image } from "expo-image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { sawWelcome } from "../frame/usage-card.tsx";
 import mark from "./otter-mark.png";
 
 /** Signed out (WelcomeView.swift): what the app is, and Sign in with Google. */
@@ -15,6 +16,7 @@ export function WelcomeScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
+  useEffect(sawWelcome, []);
 
   const signIn = () => {
     setBusy(true);
