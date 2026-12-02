@@ -18,6 +18,7 @@ const mac: BridgeFeatures = {
   swipeNavigation: true,
   translation: true,
   phoneCalls: true,
+  menuBar: true,
 };
 
 const linux: BridgeFeatures = {
@@ -27,6 +28,7 @@ const linux: BridgeFeatures = {
   swipeNavigation: false,
   translation: false,
   phoneCalls: false,
+  menuBar: false,
 };
 
 export function featuresFor(platform: NodeJS.Platform): BridgeFeatures {

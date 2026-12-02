@@ -6,8 +6,10 @@ export type AppSettings = {
   syncIntervalSeconds: number;
   notificationsMode: NotificationsMode;
   agentNotificationsMode: AgentNotificationsMode;
-  /** A notification 10 minutes before each event. */
+  /** A notification when each event says. */
   calendarReminders: boolean;
+  /** The next meeting and the day's events in the Mac's menu bar. */
+  calendarMenuBar: boolean;
   launchAtLogin: boolean;
   dockBadgeEnabled: boolean;
   /** Languages the user reads (BCP-47 codes, first = where translations go).
@@ -24,6 +26,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   notificationsMode: "inbox",
   agentNotificationsMode: "all",
   calendarReminders: true,
+  calendarMenuBar: true,
   launchAtLogin: true,
   dockBadgeEnabled: false,
   readLanguages: [],

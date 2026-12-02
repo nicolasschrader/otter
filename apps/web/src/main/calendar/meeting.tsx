@@ -1,16 +1,13 @@
 import { CopyIcon, VideoIcon, XIcon } from "lucide-react";
-import { meetingProvider, type MeetingProvider, type MeetingService } from "@otter/contracts";
+import {
+  MEETING_NAMES,
+  meetingProvider,
+  type MeetingProvider,
+  type MeetingService,
+} from "@otter/contracts";
 import { toast } from "@otter/ui/components/toast";
 import { HintTooltip } from "@otter/ui/components/tooltip";
 import { IconButton, buttonVariants } from "@otter/ui/components/button";
-
-export const MEETING_NAMES: Record<MeetingProvider, string> = {
-  googleMeet: "Google Meet",
-  teams: "Microsoft Teams",
-  zoom: "Zoom",
-  webex: "Webex",
-  other: "Video call",
-};
 
 export function MeetingMark({
   provider,

@@ -165,6 +165,7 @@ export type SyncSettings = {
   notificationsMode: NotificationsMode;
   agentNotificationsMode: AgentNotificationsMode;
   calendarReminders: boolean;
+  calendarMenuBar: boolean;
   launchAtLogin: boolean;
   dockBadgeEnabled: boolean;
   errorReports: boolean;

@@ -2,6 +2,7 @@ export * from "./connections.ts";
 export * from "./google.ts";
 export * from "./mail.ts";
 export * from "./meetings.ts";
+export * from "./upcoming.ts";
 export * from "./microsoft.ts";
 export * from "./settings.ts";
 
@@ -64,6 +65,8 @@ export interface BridgeFeatures {
   browser: boolean;
   /** Calls and texts to a phone number in a message (tel:, sms:): FaceTime and Messages. */
   phoneCalls: boolean;
+  /** The next meeting in the menu bar, as Notion Calendar shows it. */
+  menuBar: boolean;
 }
 
 export interface DesktopBridge {

@@ -41,6 +41,7 @@ const FEATURES: BridgeFeatures = {
   localAgents: false,
   browser: false,
   phoneCalls: true,
+  menuBar: false,
 };
 
 const THEME_SOURCE_KEY = "otter:theme-source";

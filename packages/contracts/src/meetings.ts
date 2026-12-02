@@ -12,6 +12,14 @@ const PROVIDERS: { provider: Exclude<MeetingProvider, "other">; test: RegExp }[]
   { provider: "webex", test: /^https:\/\/[\w-]+\.webex\.com\/(?:meet|join|[\w-]+\/j\.php)/i },
 ];
 
+export const MEETING_NAMES: Record<MeetingProvider, string> = {
+  googleMeet: "Google Meet",
+  teams: "Microsoft Teams",
+  zoom: "Zoom",
+  webex: "Webex",
+  other: "Video call",
+};
+
 export function meetingProvider(url: string): MeetingProvider {
   return PROVIDERS.find((p) => p.test.test(url))?.provider ?? "other";
 }

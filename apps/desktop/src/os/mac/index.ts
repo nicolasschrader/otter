@@ -3,6 +3,7 @@ import { app, nativeTheme } from "electron";
 import type { HostOS } from "../types.ts";
 import { agentNotifications } from "./agent-notifications.ts";
 import { listMailApps, setDefaultMailApp } from "./mail-apps.ts";
+import { menuBar } from "./menu-bar.ts";
 import { macTerminals } from "./terminals.ts";
 
 const TOPBAR_HEIGHT = 42;
@@ -12,6 +13,7 @@ const background = () => (nativeTheme.shouldUseDarkColors ? "#09090a" : "#ededf0
 
 export const macOS: HostOS = {
   agentNotifications,
+  menuBar,
   modifierKey: "metaKey",
 
   mainWindowOptions: () => ({

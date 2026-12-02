@@ -55,6 +55,12 @@ export function registerSettingsHandlers(): void {
         }
         patch.calendarReminders = p.calendarReminders;
       }
+      if (p?.calendarMenuBar !== undefined) {
+        if (typeof p.calendarMenuBar !== "boolean") {
+          throw new Error('Invalid parameter: "calendarMenuBar" must be a boolean.');
+        }
+        patch.calendarMenuBar = p.calendarMenuBar;
+      }
       if (p?.launchAtLogin !== undefined) {
         if (typeof p.launchAtLogin !== "boolean") {
           throw new Error('Invalid parameter: "launchAtLogin" must be a boolean.');

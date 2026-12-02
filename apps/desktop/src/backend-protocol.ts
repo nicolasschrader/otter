@@ -1,3 +1,4 @@
+import type { UpcomingEvent } from "@otter/contracts";
 import type { AppSettings, PickedFile } from "@otter/core";
 
 import type { Level } from "./logger.ts";
@@ -35,6 +36,7 @@ export type MainEffect =
     }
   | { kind: "dismissNotification"; id?: string; chat?: string }
   | { kind: "unread"; count: number }
+  | { kind: "upcoming"; events: UpcomingEvent[] }
   | { kind: "settings"; settings: AppSettings; patch: Partial<AppSettings> }
   | { kind: "log"; level: Level; scope: string; message: string; data?: string };
 

@@ -62,6 +62,13 @@ export interface HostOS {
 
   /** Agents' notifications with the agent's picture in place of the app's, where the build can. */
   agentNotifications?(): AgentNotifications | null;
+
+  /** The next meeting in the menu bar, and the day's events in its menu (macOS). */
+  menuBar?: {
+    /** `menu`: null keeps the one shown. */
+    show(title: string, menu: MenuItemConstructorOptions[] | null): void;
+    hide(): void;
+  };
 }
 
 export interface AgentNotifications {

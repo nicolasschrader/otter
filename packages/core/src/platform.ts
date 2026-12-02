@@ -1,5 +1,6 @@
 import type { MailAccount } from "./types.ts";
 import type { DemoGmailMailbox, DemoOutlookMailbox } from "@otter/contracts/demo";
+import type { UpcomingEvent } from "@otter/contracts";
 import type { SupportError } from "@otter/shared/support";
 
 export type SqlValue = string | number | bigint | null | Uint8Array;
@@ -169,6 +170,8 @@ export interface Platform {
     reply?: string;
   }): void;
   dismissNotification?(match: { id?: string; chat?: string }): void;
+  /** Today's and tomorrow's events, whenever they may have changed (the Mac's menu bar). */
+  showUpcoming?(events: UpcomingEvent[]): void;
   setUnreadCount(count: number): void;
   onResume(listener: () => void): () => void;
   /** Reports whether the user is actively using this computer (unlocked and not idle). */
