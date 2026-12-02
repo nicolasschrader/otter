@@ -7,12 +7,7 @@ import {
   memberName,
   type CustomMember,
 } from "@otter/client/mail/custom-mailboxes";
-import {
-  useCombinedCounts,
-  useCombinedMessages,
-  useLabels,
-  useSyncAccountLabels,
-} from "@otter/client/mail/hooks";
+import { useCombinedMessages, useLabels } from "@otter/client/mail/hooks";
 import { ALL_MAIL_LABEL_ID, ARCHIVE_LABEL_ID } from "@otter/client/mail/label-names";
 import { groupMessagesByDay } from "@otter/client/mail/rows";
 import type { MessageSummary } from "@otter/client/mail/types";
@@ -21,7 +16,6 @@ import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
 import { FlashList } from "@shopify/flash-list";
-import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -30,24 +24,22 @@ import {
   CustomPlacesCard,
   customFolderName,
   customStars,
-  MailBar,
-  MailboxesCard,
   MailPopover,
-  RecentsCard,
 } from "../frame/mail-bar.tsx";
+import { setPlace } from "../frame/navigation.ts";
 import { UsageCard } from "../frame/usage-card.tsx";
 import { usePreference } from "../settings/preferences.ts";
 import { confirmDelete, useMailActions, type MailAction } from "./mail-actions.tsx";
 import { MailRow } from "./mail-row.tsx";
-import { DayHeader } from "./mailbox-screen.tsx";
-import type { CustomBox, Mailbox } from "./mailboxes.ts";
+import { DayHeader, type HomeFrame } from "./mailbox-screen.tsx";
+import type { CustomBox } from "./mailboxes.ts";
 
 type Row = { day: number; count: number; unread: number } | { message: MessageSummary };
 const unread = (message: MessageSummary) => message.threadUnread ?? message.unread;
-const lookId = ({ account, alias }: CustomMember) => alias?.id ?? account.id;
+export const lookId = ({ account, alias }: CustomMember) => alias?.id ?? account.id;
 
 /** Its own folder in the mailbox a member is: Gmail keeps what left the Inbox in All Mail. */
-const ownFolder = ({ account }: CustomMember, folder: string) =>
+export const ownFolder = ({ account }: CustomMember, folder: string) =>
   folder === ARCHIVE_LABEL_ID && !capabilitiesOf(account).archiveFolder
     ? ALL_MAIL_LABEL_ID
     : folder;
@@ -57,46 +49,43 @@ const ownFolder = ({ account }: CustomMember, folder: string) =>
  * through an alias mailbox (two of one account's can both have it); replies then go from the
  * address it was sent to.
  */
-const memberOf = (members: CustomMember[], message: MessageSummary): CustomMember | undefined => {
+export const memberOf = (
+  members: CustomMember[],
+  message: MessageSummary,
+): CustomMember | undefined => {
   const member = members.find(({ account }) => account.id === message.accountId);
   return member && { account: member.account };
 };
 
+/** The folder a custom mailbox shows: one it has, else its Inbox. */
+export const customFolder = (label: string) =>
+  (CUSTOM_MAILBOX_FOLDERS as readonly string[]).includes(label) ? label : "INBOX";
+
 /**
  * A custom mailbox, made on the Mac or the web: one of its folders from every mailbox that feeds
- * it. Each conversation opens, and acts, in the mailbox it's in.
+ * it. Each conversation opens, and acts, in the mailbox it's in. The home keys it by place, as
+ * a mailbox's list.
  */
-export function CustomMailboxScreen({
+export function CustomMailboxList({
   box,
-  label,
-  switcher,
+  folder,
+  frame,
 }: {
   box: CustomBox;
-  label: string;
-  switcher: (Mailbox | CustomBox)[];
+  folder: string;
+  frame: Pick<HomeFrame, "folders" | "showFolders">;
 }) {
-  const folder = (CUSTOM_MAILBOX_FOLDERS as readonly string[]).includes(label) ? label : "INBOX";
   const { members, look } = box;
   const insets = useSafeAreaInsets();
-  const router = useRouter();
   const theme = useTheme();
   const groupByDay = usePreference("otter:group-messages-by-day") !== "false";
   const fullWidth = usePreference("otter:full-width-rows") === "true";
   const stars = customStars(box);
   const messages = useCombinedMessages(customFolderRules(members, folder));
-  const [inbox] = useCombinedCounts([customFolderRules(members, "INBOX")]);
-  const [sheet, setSheet] = useState<"mailboxes" | "folders" | null>(null);
-  const [recent, setRecent] = useState<string | null>(null);
-  const recentMessages = useCombinedMessages(
-    customFolderRules(members, recent ?? "INBOX"),
-    recent !== null,
-  );
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const title = customFolderName(folder, stars);
-  const first = members[0];
-  useSyncAccountLabels([...new Set(members.map(({ account }) => account.id))], true);
 
   const loaded = messages.data?.pages.flatMap((page) => page.messages) ?? [];
   const all = unreadOnly ? loaded.filter(unread) : loaded;
@@ -107,11 +96,6 @@ export function CustomMailboxScreen({
       ])
     : all.map((message) => ({ message }));
   const stickyDays = rows.flatMap((row, index) => ("day" in row ? [index] : []));
-
-  function open(next: string, place: string) {
-    setSheet(null);
-    router.setParams({ account: next, label: place });
-  }
 
   async function syncNow() {
     setRefreshing(true);
@@ -124,17 +108,13 @@ export function CustomMailboxScreen({
     }
   }
 
-  function compose() {
-    if (first) router.push({ pathname: "/compose", params: { account: lookId(first) } });
-  }
-
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${title}, ${getAccountDisplayName(look)}, show folders`}
-          onPress={() => setSheet(sheet === "folders" ? null : "folders")}
+          onPress={() => frame.showFolders(!frame.folders)}
           style={styles.heading}
         >
           <Text size="xl" numberOfLines={1}>
@@ -148,7 +128,6 @@ export function CustomMailboxScreen({
         </Pressable>
       </View>
       <FlashList
-        key={`${look.id}\n${folder}`}
         data={rows}
         extraData={{ collapsed, fullWidth, folder }}
         getItemType={(item) => ("day" in item ? "day" : "thread")}
@@ -246,85 +225,20 @@ export function CustomMailboxScreen({
         ListFooterComponent={messages.isFetchingNextPage ? <Spinner /> : null}
       />
       <MailPopover
-        visible={recent !== null}
-        reading={false}
-        align={recent === "DRAFT" ? "right" : "left"}
-        onClose={() => setRecent(null)}
-      >
-        <RecentsCard
-          folder={recent ?? "INBOX"}
-          messages={recentMessages.data?.pages[0]?.messages ?? []}
-          onOpen={(message) => {
-            const member = memberOf(members, message);
-            const place = recent ?? "INBOX";
-            setRecent(null);
-            if (!member) return;
-            router.push({
-              pathname: "/mail/[account]/[label]/[thread]",
-              params: {
-                account: lookId(member),
-                label: ownFolder(member, place),
-                thread: message.threadId,
-              },
-            });
-          }}
-          onCompose={() => {
-            setRecent(null);
-            compose();
-          }}
-        />
-      </MailPopover>
-      <MailPopover
-        visible={sheet === "mailboxes"}
-        reading={false}
-        align="left"
-        onClose={() => setSheet(null)}
-      >
-        <MailboxesCard
-          mailboxes={switcher}
-          current={look.id}
-          onPick={(id) => open(id, "INBOX")}
-          onManage={() => {
-            setSheet(null);
-            router.push("/settings/mailboxes", { withAnchor: true });
-          }}
-        />
-      </MailPopover>
-      <MailPopover
-        visible={sheet === "folders"}
+        visible={frame.folders}
         reading={false}
         align="right"
-        onClose={() => setSheet(null)}
+        onClose={() => frame.showFolders(false)}
       >
-        <CustomPlacesCard box={box} selected={folder} onPick={(id) => open(look.id, id)} />
-      </MailPopover>
-      <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-        <MailBar
-          look={look}
-          stars={stars}
-          label={folder}
-          reading={false}
-          unread={Boolean(inbox?.unread)}
-          onMailbox={() => {
-            setRecent(null);
-            setSheet(sheet === "mailboxes" ? null : "mailboxes");
-          }}
-          onLabel={(id) => open(look.id, id)}
-          onFolders={() => {
-            setRecent(null);
-            setSheet(sheet === "folders" ? null : "folders");
-          }}
-          onSearch={() => {
-            if (first) router.push({ pathname: "/search", params: { account: lookId(first) } });
-          }}
-          onCompose={compose}
-          onSettings={() => router.push("/settings")}
-          onRecents={(place) => {
-            setSheet(null);
-            setRecent(place);
+        <CustomPlacesCard
+          box={box}
+          selected={folder}
+          onPick={(id) => {
+            frame.showFolders(false);
+            setPlace(look.id, id);
           }}
         />
-      </View>
+      </MailPopover>
     </View>
   );
 }

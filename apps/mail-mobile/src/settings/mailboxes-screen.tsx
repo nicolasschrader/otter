@@ -18,22 +18,9 @@ export function MailboxesScreen() {
   const { mailboxes, customs } = useMailboxes();
   const arrangement = useMailboxArrangement();
   const router = useRouter();
-  const first = mailboxes.find(({ enabled }) => enabled);
   return (
     <SettingsPage>
       <SettingsSection>
-        {!router.canGoBack() && first ? (
-          <SettingsRow
-            title="Open Inbox"
-            icon="tray"
-            onPress={() =>
-              router.replace({
-                pathname: "/mail/[account]/[label]",
-                params: { account: first.look.id, label: "INBOX" },
-              })
-            }
-          />
-        ) : null}
         {mailboxes.map(({ look, enabled, account, alias }) => (
           <SettingsRow
             key={look.id}

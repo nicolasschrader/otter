@@ -187,6 +187,7 @@ export function SearchScreen() {
             message={item}
             account={mailbox?.look.id ?? item.accountId ?? account}
             label={ALL_MAIL_LABEL_ID}
+            route="/search/thread"
           />
         )}
         keyboardShouldPersistTaps="handled"

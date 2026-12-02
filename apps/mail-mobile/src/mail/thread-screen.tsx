@@ -11,7 +11,7 @@ import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter, useSegments } from "expo-router";
 import { track } from "@otter/client/usage";
 import { useEffect, useRef, useState } from "react";
 import { ActionSheetIOS, LayoutAnimation, ScrollView, StyleSheet, View } from "react-native";
@@ -53,6 +53,7 @@ export function ThreadScreen() {
 
 function Conversation({ scope, label, thread }: { scope: string; label: string; thread: string }) {
   const router = useRouter();
+  const route = useSegments()[0] === "search" ? "/search/thread" : "/thread";
   const queries = useQueryClient();
   const theme = useTheme();
   const buttonTint = alpha(theme.colors.canvas, 0.75);
@@ -109,7 +110,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
 
   function goBack() {
     if (router.canGoBack()) router.back();
-    else router.replace({ pathname: "/mail/[account]/[label]", params: { account: scope, label } });
+    else router.replace("/");
   }
 
   function act(action: MailAction, leaves = false) {
@@ -127,7 +128,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
         if (!ok || !leaves) return;
         if (next)
           router.replace({
-            pathname: "/mail/[account]/[label]/[thread]",
+            pathname: route,
             params: { account: scope, label, thread: next.threadId },
           });
         else goBack();

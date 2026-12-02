@@ -4,9 +4,12 @@ import { Icon } from "@otter/ui-native/components/icon";
 import { SwipeRow, type SwipeAction } from "@otter/ui-native/components/swipe-row";
 import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
-import { useRouter } from "expo-router";
+import { Link, useRouter } from "expo-router";
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { HeldRow } from "../frame/held-row.tsx";
+import { mailHref, opensInCompose, type ThreadRoute } from "../frame/navigation.ts";
 import { CodeCard } from "./code-card.tsx";
 import { decodeEntities } from "./compose-text.ts";
 import { shortMailDate } from "./format-date.ts";
@@ -31,8 +34,10 @@ type RowProps = {
   onSelect?: () => void;
   leading?: SwipeAction;
   trailing?: SwipeAction;
-  /** A `Link`'s, when the row is one: it opens the conversation from the row (its zoom). */
-  onPress?: () => void;
+  /** What touching and holding it offers: `Link.Menu`s. */
+  menu?: ReactNode;
+  /** Where it opens: over the mail, or in Search's own stack. */
+  route?: ThreadRoute;
   /** In a custom mailbox: the mailbox the conversation is in, by its color. */
   mailbox?: { name: string; color: string };
 };
@@ -64,7 +69,8 @@ function Row({
   onSelect,
   leading,
   trailing,
-  onPress,
+  menu,
+  route,
   mailbox,
 }: RowProps & { code: string | null }) {
   const theme = useTheme();
@@ -87,22 +93,83 @@ function Row({
   const subject = message.subject || "(No subject)";
   const snippet = decodeEntities(message.snippet);
   const selecting = selected !== undefined;
-
-  function open() {
-    if (selecting) return onSelect?.();
-    if (label === "DRAFT" && message.labelIds.includes("DRAFT")) {
-      router.push({
-        pathname: "/compose",
-        params: { account, draft: message.id, thread: message.threadId },
-      });
-      return;
-    }
-    if (onPress) return onPress();
-    router.push({
-      pathname: "/mail/[account]/[label]/[thread]",
-      params: { account, label, thread: message.threadId },
-    });
-  }
+  const spoken = [unread ? "Unread" : "", from, subject, snippet].filter(Boolean).join(", ");
+  const href = mailHref(account, label, message, route);
+  const swipes = [leading, trailing].flatMap((action) =>
+    action ? [{ name: action.title, run: action.onPerform }] : [],
+  );
+  const content = (
+    <>
+      {selecting && (
+        <View style={styles.select}>
+          <Icon
+            name={selected ? "checkmark.circle.fill" : "circle"}
+            size={20}
+            color={selected ? "primary" : "mutedForeground"}
+          />
+        </View>
+      )}
+      <View style={styles.avatar}>
+        {unread && !draft && (
+          <View style={[styles.dot, { backgroundColor: theme.colors.primary }]} />
+        )}
+        {draft ? (
+          <View style={[styles.draft, { backgroundColor: alpha(theme.colors.foreground, 0.06) }]}>
+            <Icon name="square.and.pencil" size={14} color="mutedForeground" />
+          </View>
+        ) : (
+          <SenderAvatar
+            account={message.accountId ?? account}
+            email={lastSender.email}
+            name={lastSender.name}
+          />
+        )}
+      </View>
+      <View style={styles.lines}>
+        <View style={styles.top}>
+          <Text
+            style={[styles.sender, !unread && { color: alpha(theme.colors.foreground, 0.7) }]}
+            size="md"
+            weight={unread ? "medium" : "regular"}
+            numberOfLines={1}
+          >
+            {from}
+          </Text>
+          {(message.threadStarred ?? message.starred) && (
+            <Icon name={flagged ? "flag.fill" : "star.fill"} size={11} />
+          )}
+          {message.hasAttachments && <Icon name="paperclip" size={11} color="mutedForeground" />}
+          {(message.threadCount ?? 0) > 1 && (
+            <Text size="body" color="mutedForeground" tabular>
+              {message.threadCount}
+            </Text>
+          )}
+          {mailbox ? (
+            <View
+              accessibilityLabel={`In ${mailbox.name}`}
+              style={[styles.mailbox, { backgroundColor: mailbox.color }]}
+            />
+          ) : null}
+          <Text size="body" color="mutedForeground" tabular>
+            {shortMailDate(message.date)}
+          </Text>
+        </View>
+        <Text
+          size="md"
+          style={!unread && { color: alpha(theme.colors.foreground, 0.6) }}
+          numberOfLines={1}
+        >
+          {subject}
+        </Text>
+        {snippet && !code ? (
+          <Text size="md" color="mutedForeground" numberOfLines={1}>
+            {draft ? "Draft · " : ""}
+            {snippet}
+          </Text>
+        ) : null}
+      </View>
+    </>
+  );
 
   return (
     <SwipeRow
@@ -130,99 +197,21 @@ function Row({
             },
           ]}
         />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={selecting ? { selected } : undefined}
-          accessibilityLabel={[unread ? "Unread" : "", from, subject, snippet]
-            .filter(Boolean)
-            .join(", ")}
-          accessibilityActions={[
-            ...(onSelect && !selecting ? [{ name: "select", label: "Select conversation" }] : []),
-            ...(leading && !selecting ? [{ name: "leading", label: leading.title }] : []),
-            ...(trailing && !selecting ? [{ name: "trailing", label: trailing.title }] : []),
-          ]}
-          onAccessibilityAction={({ nativeEvent }) => {
-            if (nativeEvent.actionName === "select") onSelect?.();
-            if (nativeEvent.actionName === "leading") leading?.onPerform();
-            if (nativeEvent.actionName === "trailing") trailing?.onPerform();
-          }}
-          onPress={open}
-          onLongPress={selecting ? undefined : onSelect}
-          style={({ pressed }) => [styles.row, pressed && { opacity: 0.65 }]}
-        >
-          {selecting && (
-            <View style={styles.select}>
-              <Icon
-                name={selected ? "checkmark.circle.fill" : "circle"}
-                size={20}
-                color={selected ? "primary" : "mutedForeground"}
-              />
-            </View>
-          )}
-          <View style={styles.avatar}>
-            {unread && !draft && (
-              <View style={[styles.dot, { backgroundColor: theme.colors.primary }]} />
-            )}
-            {draft ? (
-              <View
-                style={[styles.draft, { backgroundColor: alpha(theme.colors.foreground, 0.06) }]}
-              >
-                <Icon name="square.and.pencil" size={14} color="mutedForeground" />
-              </View>
-            ) : (
-              <SenderAvatar
-                account={message.accountId ?? account}
-                email={lastSender.email}
-                name={lastSender.name}
-              />
-            )}
-          </View>
-          <View style={styles.lines}>
-            <View style={styles.top}>
-              <Text
-                style={[styles.sender, !unread && { color: alpha(theme.colors.foreground, 0.7) }]}
-                size="md"
-                weight={unread ? "medium" : "regular"}
-                numberOfLines={1}
-              >
-                {from}
-              </Text>
-              {(message.threadStarred ?? message.starred) && (
-                <Icon name={flagged ? "flag.fill" : "star.fill"} size={11} />
-              )}
-              {message.hasAttachments && (
-                <Icon name="paperclip" size={11} color="mutedForeground" />
-              )}
-              {(message.threadCount ?? 0) > 1 && (
-                <Text size="body" color="mutedForeground" tabular>
-                  {message.threadCount}
-                </Text>
-              )}
-              {mailbox ? (
-                <View
-                  accessibilityLabel={`In ${mailbox.name}`}
-                  style={[styles.mailbox, { backgroundColor: mailbox.color }]}
-                />
-              ) : null}
-              <Text size="body" color="mutedForeground" tabular>
-                {shortMailDate(message.date)}
-              </Text>
-            </View>
-            <Text
-              size="md"
-              style={!unread && { color: alpha(theme.colors.foreground, 0.6) }}
-              numberOfLines={1}
-            >
-              {subject}
-            </Text>
-            {snippet && !code ? (
-              <Text size="md" color="mutedForeground" numberOfLines={1}>
-                {draft ? "Draft · " : ""}
-                {snippet}
-              </Text>
-            ) : null}
-          </View>
-        </Pressable>
+        {selecting ? (
+          <RowButton label={spoken} selected={selected} onPress={onSelect}>
+            {content}
+          </RowButton>
+        ) : (
+          <HeldRow label={spoken} open={() => router.push(href)} actions={swipes}>
+            <Link href={href} asChild>
+              {/* Zooming into a stack inside a sheet (Search's) leaves the sheet blank on iOS. */}
+              <Link.Trigger withAppleZoom={!route && !opensInCompose(label, message)}>
+                <RowButton>{content}</RowButton>
+              </Link.Trigger>
+              {menu}
+            </Link>
+          </HeldRow>
+        )}
         {code ? (
           <View style={styles.code}>
             <CodeCard key={code} code={code} onTrash={trashCode} />
@@ -230,6 +219,31 @@ function Row({
         ) : null}
       </View>
     </SwipeRow>
+  );
+}
+
+/** The row's press, from a `Link.Trigger` (which hands it `onPress`) or while selecting. */
+function RowButton({
+  label,
+  selected,
+  onPress,
+  children,
+}: {
+  label?: string;
+  selected?: boolean;
+  onPress?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={selected === undefined ? undefined : { selected }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && { opacity: 0.65 }]}
+    >
+      {children}
+    </Pressable>
   );
 }
 

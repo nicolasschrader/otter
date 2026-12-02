@@ -17,6 +17,7 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 
 import { benchmark, fake } from "../core.ts";
+import { closeModals, setPlace } from "../frame/navigation.ts";
 import { useMailboxes } from "../mail/mailboxes.ts";
 import { configureMailRefresh } from "./background-refresh.ts";
 import { followReadAlerts } from "./clear-read-alerts.ts";
@@ -186,10 +187,10 @@ export function useMailNotifications() {
         ({ id }) => id === (incoming?.alias ?? local?.alias),
       );
       clearLastNotificationResponse();
-      router.push({
-        pathname: "/mail/[account]/[label]/[thread]",
-        params: { account: alias?.id ?? next.id, label: "INBOX", thread },
-      });
+      const account = alias?.id ?? next.id;
+      closeModals();
+      setPlace(account, "INBOX");
+      router.navigate({ pathname: "/thread", params: { account, label: "INBOX", thread } });
     }
     const open = (response: NotificationResponse) =>
       void tapped(response).catch((error: unknown) =>
