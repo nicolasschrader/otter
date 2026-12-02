@@ -7,8 +7,10 @@ import {
   useSidebarLayout,
   visibilityOf,
   type BadgeStyle,
+  type FolderLayout,
   type FolderVisibility,
 } from "./sidebar-layout";
+import { Button } from "@otter/ui/components/button";
 import {
   Select,
   SelectContent,
@@ -46,17 +48,36 @@ const BADGE_STYLES: Record<BadgeStyle, ReactNode> = {
 export function CustomizeSidebarDialog({
   open,
   onOpenChange,
+  mailbox,
   folders,
   defaultOrder,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The mailbox it was opened from: its tab id and name. */
+  mailbox: { id: string; name: string };
   /** This mailbox's folders, in the sidebar's order. */
   folders: SidebarFolder[];
   /** Every folder id, mailboxes' others too, in the default order. */
   defaultOrder: readonly string[];
 }) {
   const layout = useSidebarLayout();
+  const own = layout.own[mailbox.id];
+  // Opened, it edits what the mailbox shows: its own folders, or every mailbox's.
+  const [scope, setScope] = useState<"all" | "own">("all");
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setScope(own ? "own" : "all");
+  }
+  const edited: FolderLayout =
+    scope === "own" ? (own ?? { order: layout.order, visibility: layout.visibility }) : layout;
+  const save = (next: FolderLayout) =>
+    setSidebarLayout(
+      scope === "own"
+        ? { ...layout, own: { ...layout.own, [mailbox.id]: next } }
+        : { ...layout, ...next },
+    );
   const [dragged, setDragged] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
   const endDrag = () => {
@@ -65,9 +86,9 @@ export function CustomizeSidebarDialog({
   };
 
   const move = (id: string, target: string, after: boolean) => {
-    const order = arrangeFolders(defaultOrder, layout.order).filter((f) => f !== id);
+    const order = arrangeFolders(defaultOrder, edited.order).filter((f) => f !== id);
     order.splice(order.indexOf(target) + (after ? 1 : 0), 0, id);
-    setSidebarLayout({ ...layout, order });
+    save({ ...edited, order });
   };
 
   return (
@@ -78,7 +99,7 @@ export function CustomizeSidebarDialog({
         </DialogHeader>
         <div className="flex flex-col gap-5 overflow-y-auto px-6 pb-6">
           <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-3">
-            <span className="text-sm font-medium">Default badge style</span>
+            <span className="text-sm font-medium">Badge style</span>
             <Select
               value={layout.badge}
               items={BADGE_STYLES}
@@ -86,7 +107,7 @@ export function CustomizeSidebarDialog({
                 if (badge) setSidebarLayout({ ...layout, badge });
               }}
             >
-              <SelectTrigger variant="pill" aria-label="Default badge style">
+              <SelectTrigger variant="pill" aria-label="Badge style">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent align="end">
@@ -100,10 +121,44 @@ export function CustomizeSidebarDialog({
           </div>
 
           <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">Folders</h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-medium">Folders</h3>
+              <div className="flex items-center gap-1">
+                {scope === "own" && own ? (
+                  <Button
+                    size="sm"
+                    variant="ghost-muted"
+                    onClick={() => {
+                      const { [mailbox.id]: _, ...rest } = layout.own;
+                      setSidebarLayout({ ...layout, own: rest });
+                      setScope("all");
+                    }}
+                  >
+                    Use All mailboxes'
+                  </Button>
+                ) : null}
+                <Select
+                  value={scope}
+                  items={{ all: "All mailboxes", own: `Only ${mailbox.name}` }}
+                  onValueChange={(value) => {
+                    if (value) setScope(value);
+                  }}
+                >
+                  <SelectTrigger variant="pill" aria-label="Folders of">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="all">All mailboxes</SelectItem>
+                    <SelectItem value="own">Only {mailbox.name}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
             <div className="flex flex-col rounded-xl border border-border p-1.5">
-              {folders.map((folder) => {
-                const visibility = visibilityOf(layout, folder.id);
+              {arrangeFolders(defaultOrder, edited.order).flatMap((id) => {
+                const folder = folders.find((f) => f.id === id);
+                if (!folder) return [];
+                const visibility = visibilityOf(edited, folder.id);
                 const dropHere = drop?.id === folder.id ? drop : null;
                 return (
                   <div
@@ -163,9 +218,9 @@ export function CustomizeSidebarDialog({
                       items={VISIBILITY_LABELS}
                       onValueChange={(value) => {
                         if (!value) return;
-                        setSidebarLayout({
-                          ...layout,
-                          visibility: { ...layout.visibility, [folder.id]: value },
+                        save({
+                          ...edited,
+                          visibility: { ...edited.visibility, [folder.id]: value },
                         });
                       }}
                     >

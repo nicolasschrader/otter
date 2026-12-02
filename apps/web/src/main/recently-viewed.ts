@@ -11,7 +11,6 @@ import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { senderLabel } from "@otter/client/mail/address";
 import { workspaceOf } from "./extensions/workspaces";
 import { CALENDAR_SPACE, CHATS_SPACE } from "@otter/client/places";
-import { isViewSpaceId } from "./mail/spaces";
 import { SCHEDULED_TASKS } from "./agent/agent-scheduled";
 import { SEARCH_MAILBOX } from "@otter/client/mail/gmail-query";
 import { useLabels, useMessage } from "@otter/client/mail/hooks";
@@ -19,7 +18,8 @@ import { isBlank, useChats } from "@otter/client/agents/chat-store";
 import { folderName, labelDisplayName } from "@otter/client/mail/label-names";
 import { capabilitiesOf } from "@otter/client/mail/capabilities";
 import type { AliasMailboxEntry } from "@otter/client/mail/alias-mailboxes";
-import type { MailAccount, MailView } from "@otter/client/mail/types";
+import type { MailAccount } from "@otter/client/mail/types";
+import type { MailboxTab } from "./mailboxes";
 import { SETTINGS_SECTION_LABELS } from "./settings/settings-search";
 import type { SettingsPane } from "./app-api";
 
@@ -34,7 +34,6 @@ export type RecentIcon =
   | "archive"
   | "junk"
   | "trash"
-  | "custom"
   | "label"
   | "conversation"
   | "settings"
@@ -116,7 +115,7 @@ export function useRecordRecentlyViewed({
   readerAccount,
   accounts,
   aliases,
-  views,
+  tabs,
 }: {
   ready: boolean;
   href: string;
@@ -129,7 +128,7 @@ export function useRecordRecentlyViewed({
   readerAccount: string | null;
   accounts: MailAccount[];
   aliases: AliasMailboxEntry[];
-  views: MailView[];
+  tabs: MailboxTab[];
 }): RecentPlace | null {
   const inSettings = settingsPane !== null;
   const message = useMessage(
@@ -192,27 +191,23 @@ export function useRecordRecentlyViewed({
     }
   } else if (mailbox && label !== SEARCH_MAILBOX) {
     const alias = aliases.find((a) => a.id === mailbox);
+    const custom = tabs.find((t) => t.id === mailbox)?.custom;
     const account = accounts.find((a) => a.id === mailbox) ?? alias?.parent;
     const context = alias
       ? alias.name
       : account
         ? getAccountDisplayName(account)
-        : isViewSpaceId(mailbox)
-          ? "Views"
-          : null;
-    const view = views.find((v) => v.id === (isViewSpaceId(mailbox) ? mailbox : label));
+        : (custom?.name ?? null);
     const ownLabel = ownLabels?.find((l) => l.id === label);
     const capabilities = capabilitiesOf(account);
-    const title =
-      view?.name ?? folderName(label, capabilities) ?? (ownLabel && labelDisplayName(ownLabel));
+    const title = folderName(label, capabilities) ?? (ownLabel && labelDisplayName(ownLabel));
     if (context && title) {
       place = {
         href,
         context,
         title,
-        icon: view
-          ? view.kind
-          : label === "STARRED" && !capabilities.stars
+        icon:
+          label === "STARRED" && !capabilities.stars
             ? "flagged"
             : (SYSTEM_LABEL_ICONS[label] ?? "label"),
       };

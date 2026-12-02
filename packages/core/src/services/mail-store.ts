@@ -7,7 +7,7 @@ import type {
   MailLabel,
   MessageSummary,
   MessageDetail,
-  ViewRule,
+  CombinedRule,
   ContactSuggestion,
 } from "../types.ts";
 
@@ -1471,12 +1471,20 @@ export function getLabelUnread(accountId: string, labelId: string): number {
 const HAS_LABEL =
   "EXISTS (SELECT 1 FROM message_labels ml WHERE ml.accountId = m.accountId AND ml.messageId = m.id AND ml.labelId = ?)";
 
-function rulesWhere(rules: ViewRule[]): { clause: string; params: string[] } {
+/** A combined list's rule, an alias mailbox's with what tells its mail apart. */
+export type ScopedRule = CombinedRule & { scope?: AliasScope };
+
+function rulesWhere(rules: ScopedRule[]): { clause: string; params: string[] } {
   const parts: string[] = [];
   const params: string[] = [];
   for (const rule of rules) {
     const sub: string[] = ["m.accountId = ?"];
     params.push(rule.accountId);
+    if (rule.scope) {
+      const own = aliasWhere(rule.allOf[0], rule.scope);
+      sub.push(own.clause);
+      params.push(...own.params);
+    }
     for (const labelId of rule.allOf) {
       sub.push(HAS_LABEL);
       params.push(labelId);
@@ -1502,7 +1510,7 @@ function rulesWhere(rules: ViewRule[]): { clause: string; params: string[] } {
  * same label *name* in two accounts stays two distinct choices.
  */
 export function getCombinedThreadsByRules(
-  rules: ViewRule[],
+  rules: ScopedRule[],
   offset: number,
   limit: number,
 ): { messages: MessageSummary[]; hasMore: boolean } {
@@ -1532,7 +1540,7 @@ export function getCombinedThreadsByRules(
   return { messages: rows.slice(0, limit).map(rowToThreadSummary), hasMore };
 }
 
-export function countCombinedByRules(rules: ViewRule[]): { total: number; unread: number } {
+export function countCombinedByRules(rules: ScopedRule[]): { total: number; unread: number } {
   if (rules.length === 0) return { total: 0, unread: 0 };
   const d = getDb();
   const { clause, params } = rulesWhere(rules);
@@ -1564,7 +1572,7 @@ function toFtsMatch(query: string): string | null {
 export type SearchScope = {
   labelId?: string;
   mailbox?: MailboxScope;
-  rules?: ViewRule[];
+  rules?: ScopedRule[];
   starred?: boolean;
   important?: boolean;
   hasAttachments?: boolean;

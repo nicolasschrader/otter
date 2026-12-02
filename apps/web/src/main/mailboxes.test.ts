@@ -33,6 +33,15 @@ describe("arrangeMailboxes", () => {
     ]);
   });
 
+  it("starts a custom mailbox at the top, fed by the mailboxes it names that are on", () => {
+    const tabs = arrangeMailboxes(
+      [cloud, side],
+      { order: ["side@other.example"], off: ["robin@cloud.example"] },
+      [{ id: "c_work", name: "Work", mailboxes: [cloud.id, side.id] }],
+    );
+    expect(tabs[0]).toMatchObject({ id: "c_work", members: [{ account: side }] });
+  });
+
   it("puts every tab where it was dragged, one not dragged yet after the tab before it", () => {
     expect(ids(["me@riverbank.example", "side@other.example", "robin@cloud.example"])).toEqual([
       "me@riverbank.example",
@@ -49,6 +58,7 @@ describe("moveMailbox", () => {
     const moved = moveMailbox(
       [cloud, side],
       { order: [], off },
+      [],
       "mail@riverbank.example",
       "side@other.example",
       true,

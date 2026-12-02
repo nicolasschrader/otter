@@ -279,3 +279,26 @@ describe("notifications", () => {
     expect(firstCopy("robin@cloud.example", copy, 60 * 60_000)).toBe(true);
   });
 });
+
+describe("an alias mailbox in a custom mailbox", () => {
+  const rule = (folder: string, alias?: string) => ({
+    accountId: account,
+    allOf: [folder],
+    noneOf: [],
+    ...(alias ? { alias, scope: scope(alias) } : {}),
+  });
+
+  it("brings only its own mail, beside another's", () => {
+    const forMe = put(["INBOX", "UNREAD"], { deliveredTo: [ME] });
+    const forMail = put(["INBOX", "UNREAD"], { deliveredTo: [MAIL] });
+    put(["INBOX", "UNREAD"], { to: account, deliveredTo: [account] });
+    const list = (rules: store.ScopedRule[]) =>
+      store.getCombinedThreadsByRules(rules, 0, 50).messages.map((m) => m.id);
+    expect(list([rule("INBOX", ME)])).toEqual([forMe.id]);
+    expect(list([rule("INBOX", ME), rule("INBOX", MAIL)]).toSorted()).toEqual(
+      [forMe.id, forMail.id].toSorted(),
+    );
+    expect(store.countCombinedByRules([rule("INBOX", ME)])).toEqual({ total: 1, unread: 1 });
+    expect(store.countCombinedByRules([rule("INBOX")])).toEqual({ total: 3, unread: 3 });
+  });
+});

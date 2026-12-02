@@ -18,6 +18,7 @@ export function registerHandlers(): void {
     const pane =
       p?.pane === "general" ||
       p?.pane === "appearance" ||
+      p?.pane === "mailboxes" ||
       p?.pane === "accounts" ||
       p?.pane === "keybindings" ||
       p?.pane === "agents" ||

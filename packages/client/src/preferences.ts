@@ -24,6 +24,7 @@ const SYNCED_KEYS = [
   "assistant:follow-up-behavior",
   "assistant:auto-settle-days",
   "mail:mailboxes",
+  "mail:custom-mailboxes",
   "mail:alias-mail-apart",
   "mail:sidebar",
   "otter:extensions:disabled",

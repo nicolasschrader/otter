@@ -9,9 +9,8 @@ import type {
   MailLabel,
   MessageSummary,
   MessageDetail,
-  MailView,
   SyncStatus,
-  ViewRule,
+  CombinedRule,
 } from "./types.ts";
 
 export type ListMessagesParams = {
@@ -31,7 +30,7 @@ export type SearchMessagesParams = {
   q: string;
   accountId?: string;
   labelId?: string;
-  rules?: ViewRule[];
+  rules?: CombinedRule[];
   starred?: boolean;
   important?: boolean;
   hasAttachments?: boolean;
@@ -41,7 +40,7 @@ export type SearchMessagesParams = {
 };
 
 export type ListCombinedMessagesParams = {
-  rules: ViewRule[];
+  rules: CombinedRule[];
   pageToken?: string;
   maxResults?: number;
 };
@@ -170,14 +169,6 @@ export type SyncSettings = {
   errorReports: boolean;
 };
 
-export type SaveViewParams = {
-  id?: string;
-  name: string;
-  rules: ViewRule[];
-  icon?: string | null;
-  color?: string | null;
-};
-
 export type AddImapAccountParams = {
   email: string;
   name?: string;
@@ -251,7 +242,7 @@ export const mailApi = {
   searchMessages: (params: SearchMessagesParams): Promise<ListMessagesResult> =>
     ipc("gmail:searchMessages", params),
 
-  countCombinedMessages: (params: { rules: ViewRule[] }): Promise<CombinedCounts> =>
+  countCombinedMessages: (params: { rules: CombinedRule[] }): Promise<CombinedCounts> =>
     ipc("gmail:countCombinedMessages", params),
 
   /** null: the mailbox no longer has it. */
@@ -386,10 +377,4 @@ export const mailApi = {
 
   setSyncSettings: (params: Partial<SyncSettings>): Promise<SyncSettings> =>
     ipc("settings:set", params),
-
-  listViews: (): Promise<MailView[]> => ipc("gmail:listViews"),
-
-  saveView: (params: SaveViewParams): Promise<MailView> => ipc("gmail:saveView", params),
-
-  deleteView: (viewId: string): Promise<{ ok: boolean }> => ipc("gmail:deleteView", { viewId }),
 };

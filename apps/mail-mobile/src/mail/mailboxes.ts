@@ -1,14 +1,32 @@
 import { aliasMailboxLook, aliasMailboxesOf } from "@otter/client/mail/alias-mailboxes";
+import {
+  customMailboxLook,
+  customMailboxMembers,
+  parseCustomMailboxes,
+  type CustomMailbox,
+  type CustomMember,
+} from "@otter/client/mail/custom-mailboxes";
 import { useAccounts } from "@otter/client/mail/hooks";
 import type { MailAccount } from "@otter/client/mail/types";
 
-import { useMailboxArrangement } from "../settings/preferences.ts";
+import { useMailboxArrangement, usePreference } from "../settings/preferences.ts";
 
 export type Mailbox = { look: MailAccount; account: MailAccount; alias?: string; enabled: boolean };
+
+/** A custom mailbox, made on the Mac or the web: several mailboxes' folders as one. */
+export type CustomBox = {
+  look: MailAccount;
+  custom: CustomMailbox;
+  members: CustomMember[];
+  enabled: boolean;
+};
+
+export const isCustomBox = (entry: Mailbox | CustomBox): entry is CustomBox => "custom" in entry;
 
 export function useMailboxes() {
   const accounts = useAccounts();
   const arrangement = useMailboxArrangement();
+  const customValue = usePreference("mail:custom-mailboxes");
   const all = accounts.data ?? [];
   const positions = new Map(arrangement.order.map((id, index) => [id, index]));
   const isEnabled = (id: string) => !arrangement.off.includes(id);
@@ -27,5 +45,33 @@ export function useMailboxes() {
           enabled: isEnabled(account.id) && isEnabled(entry.id),
         })),
     ]);
-  return { ...accounts, mailboxes };
+  const onAccounts = all.filter((account) => isEnabled(account.id));
+  const onAliases = onAccounts.flatMap((account) =>
+    aliasMailboxesOf(account, all).filter((entry) => isEnabled(entry.id)),
+  );
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(customValue ?? "null");
+  } catch {}
+  const customs: CustomBox[] = parseCustomMailboxes(parsed).map((custom) => ({
+    look: customMailboxLook(custom),
+    custom,
+    members: customMailboxMembers(custom, onAccounts, onAliases),
+    enabled: isEnabled(custom.id),
+  }));
+  /**
+   * The custom mailboxes turned on, among `shown` as the Mac and the web order them: one not
+   * ordered yet comes first, as a new one starts at the top there.
+   */
+  const ordered = (shown: Mailbox[]): (Mailbox | CustomBox)[] => {
+    const at = (entry: Mailbox | CustomBox) =>
+      positions.get(entry.look.id) ?? (isCustomBox(entry) ? -1 : Infinity);
+    const result: (Mailbox | CustomBox)[] = [...shown];
+    for (const box of customs.filter((entry) => entry.enabled).sort((a, b) => at(a) - at(b))) {
+      const before = result.findIndex((entry) => at(entry) > at(box));
+      result.splice(before === -1 ? result.length : before, 0, box);
+    }
+    return result;
+  };
+  return { ...accounts, mailboxes, customs, ordered };
 }

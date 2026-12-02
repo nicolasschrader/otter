@@ -122,17 +122,13 @@ export interface SyncStatus {
   revision: number;
 }
 
-export interface ViewRule {
+/**
+ * One mailbox's part of a combined list: its mail with every label in `allOf` and none in
+ * `noneOf`; with `alias` (an alias mailbox's address, lower-cased), only that alias mailbox's.
+ */
+export interface CombinedRule {
   accountId: string;
   allOf: string[];
   noneOf: string[];
-}
-
-export interface MailView {
-  id: string;
-  name: string;
-  kind: "custom";
-  rules: ViewRule[];
-  icon?: string | null;
-  color?: string | null;
+  alias?: string;
 }

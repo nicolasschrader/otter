@@ -69,7 +69,6 @@ import * as mailSync from "../services/mail-sync.ts";
 import { accountAdded, accountEdited, accountRemoved } from "../services/linked-accounts.ts";
 import { getSenderAvatar } from "../services/avatar-store.ts";
 import { updateDockBadge } from "../services/notifier.ts";
-import { preferenceChanged } from "../services/preferences.ts";
 import { refreshProfiles } from "../services/google-profile.ts";
 import { forgetRefusals } from "../services/connections.ts";
 import {
@@ -80,9 +79,9 @@ import {
 } from "../services/signatures.ts";
 import { aliasScope, resolveMailbox, restScope } from "../services/alias-mailboxes.ts";
 import { suggestSendAs } from "../services/send-as-suggestions.ts";
-import * as viewsStore from "../services/views-store.ts";
 import { ALL_MAIL_LABEL_ID } from "../types.ts";
-import type { ComposeAttachment, ViewRule } from "../types.ts";
+import type { ComposeAttachment } from "../types.ts";
+import type { ScopedRule } from "../services/mail-store.ts";
 
 const LOCAL_PAGE_SIZE = 50;
 
@@ -228,20 +227,28 @@ function threadMessageIds(
     .map((m) => m.id);
 }
 
-function parseRules(raw: unknown): ViewRule[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((r) => r as Record<string, unknown>)
-    .filter((r) => typeof r?.accountId === "string")
-    .map((r) => ({
-      accountId: r.accountId as string,
-      allOf: Array.isArray(r.allOf)
-        ? r.allOf.filter((x): x is string => typeof x === "string")
-        : [],
-      noneOf: Array.isArray(r.noneOf)
-        ? r.noneOf.filter((x): x is string => typeof x === "string")
-        : [],
-    }));
+/** A combined list's rules, each alias mailbox's with what tells its mail apart. */
+function parseRules(raw: unknown): Promise<ScopedRule[]> {
+  if (!Array.isArray(raw)) return Promise.resolve([]);
+  return Promise.all(
+    raw
+      .map((r) => r as Record<string, unknown>)
+      .filter((r) => typeof r?.accountId === "string")
+      .map(async (r) => {
+        const accountId = r.accountId as string;
+        const alias = typeof r.alias === "string" ? r.alias.toLowerCase() : undefined;
+        return {
+          accountId,
+          allOf: Array.isArray(r.allOf)
+            ? r.allOf.filter((x): x is string => typeof x === "string")
+            : [],
+          noneOf: Array.isArray(r.noneOf)
+            ? r.noneOf.filter((x): x is string => typeof x === "string")
+            : [],
+          ...(alias ? { alias, scope: await aliasScope(accountId, alias) } : {}),
+        };
+      }),
+  );
 }
 
 function assertString(value: unknown, name: string): string {
@@ -640,7 +647,7 @@ export function registerMailHandlers(): void {
         ? await resolveMailbox(mailbox)
         : { accountId: null, scope: undefined };
       const labelId = asString(p?.labelId);
-      const rules = p?.rules === undefined ? undefined : parseRules(p.rules);
+      const rules = p?.rules === undefined ? undefined : await parseRules(p.rules);
       const pageToken = asString(p?.pageToken);
       const maxResults = asNumber(p?.maxResults) ?? LOCAL_PAGE_SIZE;
       const offset = pageToken ? Number.parseInt(pageToken, 10) || 0 : 0;
@@ -671,7 +678,7 @@ export function registerMailHandlers(): void {
       pageToken: p?.pageToken,
     });
     try {
-      const rules = parseRules(p?.rules);
+      const rules = await parseRules(p?.rules);
       const pageToken = asString(p?.pageToken);
       const maxResults = asNumber(p?.maxResults) ?? LOCAL_PAGE_SIZE;
       const offset = pageToken ? Number.parseInt(pageToken, 10) || 0 : 0;
@@ -695,54 +702,9 @@ export function registerMailHandlers(): void {
   handle("gmail:countCombinedMessages", async (params: unknown) => {
     const p = params as Record<string, unknown>;
     try {
-      return mailStore.countCombinedByRules(parseRules(p?.rules));
+      return mailStore.countCombinedByRules(await parseRules(p?.rules));
     } catch (err) {
       console.log("[gmail:countCombinedMessages] error", { error: String(err) });
-      throw err;
-    }
-  });
-
-  handle("gmail:listViews", async () => {
-    try {
-      return await viewsStore.listViews();
-    } catch (err) {
-      console.log("[gmail:listViews] error", { error: String(err) });
-      throw err;
-    }
-  });
-
-  handle("gmail:saveView", async (params: unknown) => {
-    const p = params as Record<string, unknown>;
-    console.log("[gmail:saveView]", { id: p?.id, name: p?.name });
-    try {
-      const name = assertString(p?.name, "name");
-      const id = typeof p?.id === "string" ? p.id : undefined;
-      const view = await viewsStore.saveView({
-        id,
-        name,
-        rules: parseRules(p?.rules),
-        icon: p?.icon === null ? null : asString(p?.icon),
-        color: p?.color === null ? null : asString(p?.color),
-      });
-      broadcast("gmail:views-changed");
-      preferenceChanged("views");
-      return view;
-    } catch (err) {
-      console.log("[gmail:saveView] error", { error: String(err) });
-      throw err;
-    }
-  });
-
-  handle("gmail:deleteView", async (params: unknown) => {
-    const p = params as Record<string, unknown>;
-    console.log("[gmail:deleteView]", { viewId: p?.viewId });
-    try {
-      await viewsStore.deleteView(assertString(p?.viewId, "viewId"));
-      broadcast("gmail:views-changed");
-      preferenceChanged("views");
-      return { ok: true };
-    } catch (err) {
-      console.log("[gmail:deleteView] error", { error: String(err) });
       throw err;
     }
   });

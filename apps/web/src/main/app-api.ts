@@ -4,6 +4,7 @@ export type SettingsPane =
   | "general"
   | "appearance"
   | "keybindings"
+  | "mailboxes"
   | "accounts"
   | "calendar"
   | "browser"

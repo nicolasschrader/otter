@@ -43,7 +43,13 @@ import {
   useModifyThread,
   useEmptyFolder,
   useMarkLabelRead,
+  useCombinedCounts,
 } from "@otter/client/mail/hooks";
+import {
+  CUSTOM_MAILBOX_FOLDERS,
+  customFolderRules,
+  type CustomMember,
+} from "@otter/client/mail/custom-mailboxes";
 import type { MailLabel } from "@otter/client/mail/types";
 import {
   ALL_MAIL_LABEL_ID,
@@ -68,8 +74,14 @@ import {
   SidebarSectionAction,
   SidebarRow,
 } from "@otter/ui/components/sidebar";
-import { useCapabilities } from "@otter/client/mail/capabilities";
-import { arrangeFolders, badgeProps, useSidebarLayout, visibilityOf } from "./sidebar-layout";
+import { capabilitiesOf, useCapabilities } from "@otter/client/mail/capabilities";
+import {
+  arrangeFolders,
+  badgeProps,
+  foldersOf,
+  useSidebarLayout,
+  visibilityOf,
+} from "./sidebar-layout";
 import { CustomizeSidebarDialog, type SidebarFolder } from "./customize-sidebar";
 import {
   ContextMenu,
@@ -417,9 +429,90 @@ function LabelNode({
   );
 }
 
+/** A custom mailbox's folders: each one's mail from every mailbox that feeds it. */
+export function CustomMailboxFolders({
+  id,
+  name,
+  members,
+  selectedLabelId,
+  onSelectLabel,
+  searchRows,
+  depth = 0,
+}: {
+  id: string;
+  name: string;
+  members: CustomMember[];
+  selectedLabelId: string;
+  onSelectLabel: (labelId: string) => void;
+  searchRows?: (parent: string, depth: number) => ReactNode;
+  depth?: number;
+}) {
+  const layout = useSidebarLayout();
+  const own = foldersOf(layout, id);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const ids = arrangeFolders(SIDEBAR_SYSTEM_ORDER, own.order).filter((folder) =>
+    (CUSTOM_MAILBOX_FOLDERS as readonly string[]).includes(folder),
+  );
+  const counts = useCombinedCounts(ids.map((id) => customFolderRules(members, id)));
+  const flagged = members.length > 0 && members.every((m) => !capabilitiesOf(m.account).stars);
+  const folders = ids.map((folder, i) => {
+    const meta = folder === "STARRED" && flagged ? FLAGGED : SYSTEM_LABEL_MAP[folder]!;
+    const count = (folder === "DRAFT" ? counts[i]?.total : counts[i]?.unread) ?? 0;
+    const visibility = visibilityOf(own, folder);
+    const visible =
+      selectedLabelId === folder ||
+      visibility === "always" ||
+      (visibility === "badged" && count > 0);
+    return { id: folder, ...meta, count, visible };
+  });
+  return (
+    <SearchRowsContext.Provider value={searchRows ?? noSearchRows}>
+      {folders
+        .filter((folder) => folder.visible)
+        .map(({ id, name, icon, count }) => (
+          <Fragment key={id}>
+            <ContextMenu>
+              <ContextMenuTrigger>
+                <SidebarRow
+                  icon={icon}
+                  title={name}
+                  depth={depth}
+                  selected={selectedLabelId === id}
+                  {...badgeProps(count, layout.badge)}
+                  {...PLACE}
+                  onClick={() => onSelectLabel(id)}
+                />
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem onClick={() => setCustomizeOpen(true)}>
+                  Customize Sidebar…
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+            <SearchRows parent={id} depth={depth} />
+          </Fragment>
+        ))}
+      <MoreFolders
+        folders={folders.filter((folder) => !folder.visible)}
+        depth={depth}
+        onSelect={onSelectLabel}
+        onCustomize={() => setCustomizeOpen(true)}
+      />
+      <CustomizeSidebarDialog
+        open={customizeOpen}
+        onOpenChange={setCustomizeOpen}
+        mailbox={{ id, name }}
+        folders={folders}
+        defaultOrder={SIDEBAR_SYSTEM_ORDER}
+      />
+    </SearchRowsContext.Provider>
+  );
+}
+
 export function MailboxFolders({
   mailboxId,
   alias,
+  name,
   selectedLabelId,
   onSelectLabel,
   searchRows,
@@ -427,6 +520,8 @@ export function MailboxFolders({
 }: {
   mailboxId: string;
   alias?: string;
+  /** Its name in the sidebar. */
+  name: string;
   selectedLabelId: string;
   onSelectLabel: (labelId: string) => void;
   searchRows?: (parent: string, depth: number) => ReactNode;
@@ -459,6 +554,7 @@ export function MailboxFolders({
 
   const labels: MailLabel[] = labelsQuery.data ?? [];
   const layout = useSidebarLayout();
+  const own = foldersOf(layout, alias ?? mailboxId);
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
   // All Mail isn't a Gmail label (archived mail just lacks INBOX), so it's
@@ -470,7 +566,7 @@ export function MailboxFolders({
     id !== (capabilities.archiveFolder ? ALL_MAIL_LABEL_ID : ARCHIVE_LABEL_ID);
   // Until labels load, every folder the mailbox can have; then only those it has (All Mail and
   // Archive are places, not labels).
-  const folders = arrangeFolders(SIDEBAR_SYSTEM_ORDER, layout.order)
+  const folders = arrangeFolders(SIDEBAR_SYSTEM_ORDER, own.order)
     .filter(shown)
     .flatMap((id) => {
       const meta = id === "STARRED" && !capabilities.stars ? FLAGGED : SYSTEM_LABEL_MAP[id];
@@ -480,7 +576,7 @@ export function MailboxFolders({
         return [];
       }
       const count = (id === "DRAFT" ? label?.total : label?.unread) ?? 0;
-      const visibility = visibilityOf(layout, id);
+      const visibility = visibilityOf(own, id);
       const visible =
         selectedLabelId === id || visibility === "always" || (visibility === "badged" && count > 0);
       return [{ id, ...meta, count, visible }];
@@ -852,6 +948,7 @@ export function MailboxFolders({
       <CustomizeSidebarDialog
         open={customizeOpen}
         onOpenChange={setCustomizeOpen}
+        mailbox={{ id: alias ?? mailboxId, name }}
         folders={folders}
         defaultOrder={SIDEBAR_SYSTEM_ORDER}
       />

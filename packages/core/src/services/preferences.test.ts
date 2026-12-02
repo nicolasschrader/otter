@@ -16,9 +16,10 @@ vi.mock("./otter-account.ts", () => ({
   getOtterUser: () => ({ id: "test-user" }),
   relayRequest: (...args: unknown[]) => relay(...args),
 }));
+const writeKeybindings = vi.fn();
 vi.mock("./keybindings-store.ts", () => ({
-  readKeybindings: async () => ({}),
-  writeKeybindings: vi.fn(),
+  readKeybindings: async () => ({ rules: [{ key: "mine" }] }),
+  writeKeybindings: (value: unknown) => writeKeybindings(value),
 }));
 vi.mock("./mail-sync.ts", () => ({
   configureAutoSync: vi.fn(),
@@ -28,11 +29,6 @@ vi.mock("./account-store.ts", () => ({ listAccounts: async () => [], updateAccou
 vi.mock("./settings-store.ts", () => ({
   getSettings: async () => ({}),
   updateSettings: async () => ({}),
-}));
-const writeViews = vi.fn();
-vi.mock("./views-store.ts", () => ({
-  listViews: async () => [{ id: "mine" }],
-  writeViews: (value: unknown) => writeViews(value),
 }));
 
 beforeEach(() => {
@@ -88,17 +84,17 @@ it("falls back to local defaults if the relay is unavailable", async () => {
 
 it("keeps a change made here until the relay has it", async () => {
   forgetSyncedPreferences();
-  preferenceChanged("views");
-  relay.mockResolvedValueOnce({ preferences: { views: [{ id: "older" }] } });
+  preferenceChanged("keybindings");
+  relay.mockResolvedValueOnce({ preferences: { keybindings: [{ key: "older" }] } });
   await pullPreferences();
 
   let resolve!: (value: unknown) => void;
   relay.mockReturnValueOnce(new Promise((done) => (resolve = done)));
   const pulling = pullPreferences();
-  preferenceChanged("views");
-  resolve({ preferences: { views: [{ id: "older" }] } });
+  preferenceChanged("keybindings");
+  resolve({ preferences: { keybindings: [{ key: "older" }] } });
   await pulling;
-  expect(writeViews).not.toHaveBeenCalled();
+  expect(writeKeybindings).not.toHaveBeenCalled();
 
   relay.mockResolvedValue(undefined);
   await vi.advanceTimersByTimeAsync(600);
@@ -106,10 +102,10 @@ it("keeps a change made here until the relay has it", async () => {
     "PUT",
     "/v1/preferences",
     expect.objectContaining({
-      preferences: expect.objectContaining({ views: [{ id: "mine" }] }),
+      preferences: expect.objectContaining({ keybindings: [{ key: "mine" }] }),
     }),
   );
-  relay.mockResolvedValueOnce({ preferences: { views: [{ id: "theirs" }] } });
+  relay.mockResolvedValueOnce({ preferences: { keybindings: [{ key: "theirs" }] } });
   await pullPreferences();
-  expect(writeViews).toHaveBeenCalledWith([{ id: "theirs" }]);
+  expect(writeKeybindings).toHaveBeenCalledWith([{ key: "theirs" }]);
 });

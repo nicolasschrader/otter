@@ -44,7 +44,22 @@ const SESSION_TOKEN = "demo";
 
 const STATE_FILE = "demo-relay.json";
 /** Seeds again when the seed changes. */
-const STATE_VERSION = 3;
+const STATE_VERSION = 4;
+
+/** Custom mailboxes, as made on the Mac or the web: every mailbox, and Work's two. */
+const SEED_PREFERENCES: Preferences = {
+  ui: {
+    "mail:custom-mailboxes": JSON.stringify([
+      { id: "c_demo_combined", name: "Combined", mailboxes: "all" },
+      {
+        id: "c_demo_office",
+        name: "Office",
+        color: "#5856d6",
+        mailboxes: ["sam@acme.example", "jordan.lee@contoso.example"],
+      },
+    ]),
+  },
+};
 
 type State = {
   version: number;
@@ -295,7 +310,13 @@ export async function installFakeRelay(demoFiles: Platform["files"]): Promise<vo
   if (saved?.version === STATE_VERSION) {
     state = saved;
   } else {
-    state = { version: STATE_VERSION, head: 0, entries: {}, clients: {}, preferences: {} };
+    state = {
+      version: STATE_VERSION,
+      head: 0,
+      entries: {},
+      clients: {},
+      preferences: SEED_PREFERENCES,
+    };
     const agents = store();
     for (const mutation of seedAgents(Date.now())) applyMutation(agents, mutation);
     await files.write(STATE_FILE, JSON.stringify(state));

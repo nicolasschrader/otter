@@ -1,22 +1,46 @@
-import { useEffect, useState } from "react";
-import { aliasMailboxesOf, type AliasMailboxEntry } from "@otter/client/mail/alias-mailboxes";
+import { useEffect, useMemo, useState } from "react";
+import {
+  aliasMailboxesOf,
+  aliasMailboxLook,
+  type AliasMailboxEntry,
+} from "@otter/client/mail/alias-mailboxes";
+import { getAccountDisplayName } from "@otter/client/mail/account-style";
+import {
+  customMailboxLook,
+  customMailboxMembers,
+  type CustomMember,
+  parseCustomMailboxes,
+  type CustomMailbox,
+} from "@otter/client/mail/custom-mailboxes";
 import { useAccounts } from "@otter/client/mail/hooks";
 import type { MailAccount } from "@otter/client/mail/types";
 import { setSyncedPreference, type SyncedKey } from "@otter/client/preferences";
 
 /**
- * Accounts by address, alias mailboxes by id, in the sidebar's order. One not in `order` yet
- * follows the tab before it in the default order (each account followed by its alias
- * mailboxes), so a new alias mailbox starts beside its parent.
+ * Accounts by address, alias and custom mailboxes by id, in the sidebar's order. One not in
+ * `order` yet follows the tab before it in the default order (the custom mailboxes, then each
+ * account followed by its alias mailboxes), so a new alias mailbox starts beside its parent and
+ * a new custom mailbox at the top.
  */
 export type MailboxArrangement = {
   order: string[];
   off: string[];
 };
 
-export type MailboxTab = { id: string; account: MailAccount; alias?: AliasMailboxEntry };
+export type MailboxTab =
+  | { id: string; account: MailAccount; alias?: AliasMailboxEntry; custom?: undefined }
+  | {
+      id: string;
+      custom: CustomMailbox;
+      /** The mailboxes turned on that feed it. */
+      members: CustomMember[];
+      account?: undefined;
+      alias?: undefined;
+    };
 
 const KEY = "mail:mailboxes";
+/** Apart from `mail:mailboxes`, which the iPhone app writes back with only `order` and `off`. */
+const CUSTOM_KEY = "mail:custom-mailboxes";
 /** Parents, lower-cased, whose tab leaves out their alias mailboxes' mail. */
 const APART_KEY = "mail:alias-mail-apart";
 const CHANGE_EVENT = "otter:mailboxes-change";
@@ -37,6 +61,8 @@ const readArrangement = () =>
     const { order, off } = (value ?? {}) as Partial<Record<keyof MailboxArrangement, unknown>>;
     return { order: strings(order), off: strings(off) };
   });
+
+const readCustom = () => readJson(CUSTOM_KEY, parseCustomMailboxes);
 
 const readApart = () => readJson(APART_KEY, strings);
 
@@ -70,6 +96,10 @@ export function useMailboxArrangement(): MailboxArrangement {
   return useStored(KEY, readArrangement);
 }
 
+export function useCustomMailboxes(): CustomMailbox[] {
+  return useStored(CUSTOM_KEY, readCustom);
+}
+
 /** Whether `parent`'s tab shows its alias mailboxes' mail too (the default). */
 export function useAliasMailInParent(parent: MailAccount): [boolean, (on: boolean) => void] {
   const apart = useStored(APART_KEY, readApart);
@@ -91,21 +121,53 @@ function arrangeBy<T>(items: T[], keyOf: (item: T) => string, { order }: Mailbox
     .map((x) => x.item);
 }
 
-export const arrangementKey = (tab: MailboxTab): string => tab.alias?.id ?? tab.account.email;
+/** How a tab is drawn: its picture, initial and color. */
+export const tabLook = (tab: MailboxTab): MailAccount =>
+  tab.custom
+    ? customMailboxLook(tab.custom)
+    : tab.alias
+      ? aliasMailboxLook(tab.alias)
+      : tab.account;
+
+export const tabName = (tab: MailboxTab): string =>
+  tab.custom ? tab.custom.name : (tab.alias?.name ?? getAccountDisplayName(tab.account));
+
+export function tabDetail(tab: MailboxTab): string | undefined {
+  if (tab.custom) {
+    if (tab.custom.mailboxes === "all") return "Every mailbox";
+    return tab.members.length === 1 ? "1 mailbox" : `${tab.members.length} mailboxes`;
+  }
+  return tab.alias ? `in ${getAccountDisplayName(tab.account)}` : undefined;
+}
+
+export const arrangementKey = (tab: MailboxTab): string =>
+  tab.custom ? tab.custom.id : (tab.alias?.id ?? tab.account.email);
 
 /** `accounts`: all of them, turned off too. */
 export function arrangeMailboxes(
   accounts: MailAccount[],
   arrangement: MailboxArrangement,
+  customs: CustomMailbox[] = [],
 ): MailboxTab[] {
-  const byDefault = arrangeBy(accounts, (a) => a.email, arrangement).flatMap((account) => [
-    { id: account.id, account },
-    ...arrangeBy(aliasMailboxesOf(account, accounts), (a) => a.id, arrangement).map((alias) => ({
-      id: alias.id,
-      account,
-      alias,
+  const on = accounts.filter((a) => !arrangement.off.includes(a.email));
+  const onAliases = on.flatMap((account) =>
+    aliasMailboxesOf(account, accounts).filter((alias) => !arrangement.off.includes(alias.id)),
+  );
+  const byDefault: MailboxTab[] = [
+    ...customs.map((custom) => ({
+      id: custom.id,
+      custom,
+      members: customMailboxMembers(custom, on, onAliases),
     })),
-  ]);
+    ...arrangeBy(accounts, (a) => a.email, arrangement).flatMap((account) => [
+      { id: account.id, account },
+      ...arrangeBy(aliasMailboxesOf(account, accounts), (a) => a.id, arrangement).map((alias) => ({
+        id: alias.id,
+        account,
+        alias,
+      })),
+    ]),
+  ];
   let previous = -1;
   return byDefault
     .map((tab, i) => {
@@ -121,15 +183,36 @@ export function arrangeMailboxes(
 export function moveMailbox(
   accounts: MailAccount[],
   arrangement: MailboxArrangement,
+  customs: CustomMailbox[],
   key: string,
   target: string,
   after: boolean,
 ): MailboxArrangement {
-  const order = arrangeMailboxes(accounts, arrangement)
+  const order = arrangeMailboxes(accounts, arrangement, customs)
     .map(arrangementKey)
     .filter((k) => k !== key);
   order.splice(order.indexOf(target) + (after ? 1 : 0), 0, key);
   return { ...arrangement, order };
+}
+
+/** Adds `mailbox`, or changes the one with its id. */
+export function saveCustomMailbox(mailbox: CustomMailbox): void {
+  const customs = readCustom();
+  write(
+    CUSTOM_KEY,
+    customs.some((c) => c.id === mailbox.id)
+      ? customs.map((c) => (c.id === mailbox.id ? mailbox : c))
+      : [...customs, mailbox],
+  );
+}
+
+export function deleteCustomMailbox(id: string): void {
+  write(
+    CUSTOM_KEY,
+    readCustom().filter((c) => c.id !== id),
+  );
+  const { order, off } = readArrangement();
+  setMailboxArrangement({ order: order.filter((k) => k !== id), off: off.filter((k) => k !== id) });
 }
 
 export function useMailboxes(): {
@@ -142,24 +225,34 @@ export function useMailboxes(): {
 } {
   const query = useAccounts();
   const arrangement = useMailboxArrangement();
-  const all = arrangeMailboxes(query.data ?? [], arrangement);
-  const tabs = all.filter(
-    (tab) =>
-      !arrangement.off.includes(tab.account.email) &&
-      !(tab.alias && arrangement.off.includes(tab.alias.id)),
+  const customs = useCustomMailboxes();
+  // Kept while nothing changes, so a custom mailbox's lists keep their identity.
+  const all = useMemo(
+    () => arrangeMailboxes(query.data ?? [], arrangement, customs),
+    [query.data, arrangement, customs],
+  );
+  const tabs = useMemo(
+    () =>
+      all.filter((tab) =>
+        tab.custom
+          ? !arrangement.off.includes(tab.custom.id)
+          : !arrangement.off.includes(tab.account.email) &&
+            !(tab.alias && arrangement.off.includes(tab.alias.id)),
+      ),
+    [all, arrangement.off],
   );
   const keyOf = (id: string) => {
     const tab = all.find((t) => t.id === id);
     return tab ? arrangementKey(tab) : id;
   };
   return {
-    accounts: tabs.flatMap((tab) => (tab.alias ? [] : [tab.account])),
+    accounts: tabs.flatMap((tab) => (tab.account && !tab.alias ? [tab.account] : [])),
     tabs,
     aliases: tabs.flatMap((tab) => (tab.alias ? [tab.alias] : [])),
     isLoading: query.isLoading,
     move: (id, target, after) =>
       setMailboxArrangement(
-        moveMailbox(query.data ?? [], arrangement, keyOf(id), keyOf(target), after),
+        moveMailbox(query.data ?? [], arrangement, customs, keyOf(id), keyOf(target), after),
       ),
   };
 }

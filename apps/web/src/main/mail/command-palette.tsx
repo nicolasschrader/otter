@@ -38,7 +38,7 @@ import {
 import { AgentIcon } from "../agent/agent-icon";
 import { AccountPicture } from "./account-picture";
 import { useDebouncedValue, useSearchMessages } from "@otter/client/mail/hooks";
-import { getAccountColor, getAccountDisplayName } from "@otter/client/mail/account-style";
+import { getAccountColor } from "@otter/client/mail/account-style";
 import { senderLabel } from "@otter/client/mail/address";
 import { changelogUrl } from "@otter/shared/changelog";
 import { openLink } from "@otter/browser/ui/store";
@@ -50,9 +50,8 @@ import {
   useAppThemes,
   useThemeChoice,
 } from "../theme/apply-theme";
-import type { MailAccount, MessageSummary, MailView } from "@otter/client/mail/types";
-import type { MailboxTab } from "../mailboxes";
-import { aliasMailboxLook } from "@otter/client/mail/alias-mailboxes";
+import type { MailAccount, MessageSummary } from "@otter/client/mail/types";
+import { tabDetail, tabLook, tabName, type MailboxTab } from "../mailboxes";
 import { PaneIcon } from "./top-bar";
 import type { KeybindingCommand } from "../keybindings/commands";
 import { shortcutLabelFor, useKeybindingsState } from "../keybindings/store";
@@ -60,7 +59,6 @@ import { requestTour, startSetup } from "../onboarding/onboarding";
 import { updateNow, useUpdateState } from "../updates";
 import { requestProblemReport } from "../support/report-problem";
 import { isBlank, useChats } from "@otter/client/agents/chat-store";
-import { ViewMark } from "./view-icon";
 import { useWorkspaces } from "../extensions/workspaces";
 import { CALENDAR_SPACE, workspaceSpace } from "@otter/client/places";
 import { OtterCalendarIcon } from "./app-icons";
@@ -78,7 +76,6 @@ type CommandPaletteProps = {
   onOpenChange: (open: boolean) => void;
   accounts: MailAccount[];
   tabs: MailboxTab[];
-  views: MailView[];
   selectedAccountId: string | null;
   onOpenMessage: (message: MessageSummary) => void;
   onSearchMail: (query: string) => void;
@@ -87,7 +84,7 @@ type CommandPaletteProps = {
   onNewChat: () => void;
   onCompose: () => void;
   onOpenSettings: (pane?: SettingsPane) => void;
-  onNewView: () => void;
+  onNewCustomMailbox: () => void;
   onToggleChat: () => void;
   onToggleBrowser: () => void;
   /** Absent without a calendar. */
@@ -152,7 +149,6 @@ export function CommandPalette({
   onOpenChange,
   accounts,
   tabs,
-  views,
   selectedAccountId,
   onOpenMessage,
   onSearchMail,
@@ -161,7 +157,7 @@ export function CommandPalette({
   onNewChat,
   onCompose,
   onOpenSettings,
-  onNewView,
+  onNewCustomMailbox,
   onToggleChat,
   onToggleBrowser,
   onToggleCalendarPanel,
@@ -393,11 +389,11 @@ export function CommandPalette({
         submenu: "theme",
       },
       {
-        id: "new-view",
+        id: "new-custom-mailbox",
         icon: <PlusIcon className={ICON} />,
-        title: "New view",
-        keywords: "view filter",
-        run: onNewView,
+        title: "New custom mailbox",
+        keywords: "combined unified inbox mailboxes",
+        run: onNewCustomMailbox,
       },
       {
         id: "settings",
@@ -453,26 +449,12 @@ export function CommandPalette({
 
     const mailboxes: PaletteItem[] = tabs.map((tab, i) => ({
       id: `mailbox:${tab.id}`,
-      icon: (
-        <AccountPicture
-          account={tab.alias ? aliasMailboxLook(tab.alias) : tab.account}
-          className="size-4 rounded-sm text-4xs"
-        />
-      ),
-      title: tab.alias?.name ?? getAccountDisplayName(tab.account),
-      description: tab.alias?.alias.address ?? tab.account.email,
+      icon: <AccountPicture account={tabLook(tab)} className="size-4 rounded-sm text-4xs" />,
+      title: tabName(tab),
+      description: tab.custom ? tabDetail(tab) : (tab.alias?.alias.address ?? tab.account.email),
       shortcut: jump(i + 1),
       checked: selectedAccountId === tab.id,
       run: () => onSelectAccount(tab.id),
-    }));
-
-    const viewItems: PaletteItem[] = views.map((view) => ({
-      id: `view:${view.id}`,
-      icon: <ViewMark view={view} className="size-4 text-body" />,
-      title: view.name,
-      keywords: "view space",
-      checked: selectedAccountId === view.id,
-      run: () => onSelectAccount(view.id),
     }));
 
     const chatItems: PaletteItem[] = conversations
@@ -490,7 +472,6 @@ export function CommandPalette({
     const staticGroups = filter([
       { id: "actions", label: "Actions", items: actions },
       { id: "mailboxes", label: "Mailboxes", items: mailboxes },
-      { id: "views", label: "Views", items: viewItems },
       { id: "chats", label: "Chats", items: chatItems },
     ]);
 
@@ -530,7 +511,7 @@ export function CommandPalette({
         },
       ],
     };
-    // Commands, mailboxes and views the text clearly names come first (Enter
+    // Commands and mailboxes the text clearly names come first (Enter
     // runs the best), then the search, one ↓ away, and the mail it finds.
     // Text that reads as a search (an operator, an address, a quote) or names
     // nothing searches first. Mail, arriving later, lands below both, so the
@@ -555,14 +536,13 @@ export function CommandPalette({
     update,
     accounts,
     tabs,
-    views,
     selectedAccountId,
     mailResults,
     onCompose,
     onSync,
     onToggleChat,
     onToggleSidebar,
-    onNewView,
+    onNewCustomMailbox,
     onOpenSettings,
     onSelectAccount,
     onOpenChat,

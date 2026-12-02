@@ -1,18 +1,16 @@
 import { CALENDAR_SPACE, CHATS_SPACE } from "@otter/client/places";
 import { workspaceOf } from "../extensions/workspaces";
 import type { AliasMailboxEntry } from "@otter/client/mail/alias-mailboxes";
-import type { MailAccount, MailView } from "@otter/client/mail/types";
+import type { CustomMailbox, CustomMember } from "@otter/client/mail/custom-mailboxes";
+import type { MailAccount } from "@otter/client/mail/types";
+import type { MailboxTab } from "../mailboxes";
 
 export const NEW_CHAT = "new";
-
-export const VIEW_LIST = "all";
-
-export const isViewSpaceId = (id: string) => id.startsWith("v_");
 
 export type Space =
   | { kind: "mailbox"; id: string; account: MailAccount }
   | { kind: "alias"; id: string; account: MailAccount; alias: AliasMailboxEntry }
-  | { kind: "view"; id: string; view: MailView }
+  | { kind: "custom"; id: string; custom: CustomMailbox; members: CustomMember[] }
   | { kind: "chats"; id: typeof CHATS_SPACE }
   | { kind: "calendar"; id: typeof CALENDAR_SPACE }
   | { kind: "workspace"; id: string; workspace: string };
@@ -21,18 +19,16 @@ export function spaceOf(
   id: string,
   {
     accounts,
-    views,
+    tabs = [],
     aliases = [],
-  }: { accounts: MailAccount[]; views: MailView[]; aliases?: AliasMailboxEntry[] },
+  }: { accounts: MailAccount[]; tabs?: MailboxTab[]; aliases?: AliasMailboxEntry[] },
 ): Space | null {
   if (id === CHATS_SPACE) return { kind: "chats", id };
   if (id === CALENDAR_SPACE) return { kind: "calendar", id };
   const workspace = workspaceOf(id);
   if (workspace) return { kind: "workspace", id, workspace: workspace.id };
-  if (isViewSpaceId(id)) {
-    const view = views.find((v) => v.kind === "custom" && v.id === id);
-    return view ? { kind: "view", id, view } : null;
-  }
+  const tab = tabs.find((t) => t.id === id);
+  if (tab?.custom) return { kind: "custom", id, custom: tab.custom, members: tab.members };
   const account = accounts.find((a) => a.id === id);
   if (account) return { kind: "mailbox", id, account };
   const alias = aliases.find((a) => a.id === id);
@@ -44,7 +40,6 @@ export function firstLabelOf(spaceId: string): string {
   if (spaceId === CALENDAR_SPACE) return "week";
   const workspace = workspaceOf(spaceId);
   if (workspace) return workspace.home;
-  if (isViewSpaceId(spaceId)) return VIEW_LIST;
   return "INBOX";
 }
 

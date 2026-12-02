@@ -303,7 +303,7 @@ const ListRow = memo(function ListRow({
   return (
     <MessageRow
       {...props}
-      combinedMeta={resolveCombinedMeta(message, combined, accounts, props.resolveLabel)}
+      combinedMeta={resolveCombinedMeta(message, combined, accounts)}
       onToggleChecked={() => h.toggleChecked(message.id)}
       onToggleExpanded={() => h.toggleExpanded(message)}
       onDragStart={(e) => h.dragStart(e, message)}
@@ -632,11 +632,7 @@ function MessageRow({
                 <span
                   className="size-2 shrink-0 rounded-full"
                   style={{ backgroundColor: combinedMeta.accountColor }}
-                  title={
-                    combinedMeta.mailbox
-                      ? `${combinedMeta.accountName} · ${combinedMeta.mailbox}`
-                      : combinedMeta.accountName
-                  }
+                  title={combinedMeta.accountName}
                   aria-label={combinedMeta.accountName}
                 />
               ) : null}
@@ -977,11 +973,7 @@ function MessageListView({
   const searchQuery = search?.query ?? "";
 
   const accountMessages = useMessages(isCombined || searching ? null : accountId, labelId, alias);
-  const combinedMessages = useCombinedMessages(
-    combined?.rules ?? [],
-    combined?.viewId ?? "",
-    isCombined && !searching,
-  );
+  const combinedMessages = useCombinedMessages(combined?.rules ?? [], isCombined && !searching);
   const gmailSearch = useMailSearch(searchQuery, search?.accountIds ?? [], globalSearching);
   const messagesQuery = globalSearching
     ? gmailSearch
@@ -996,7 +988,7 @@ function MessageListView({
     (labels: string[]) => archiveFrom(labels, listLabel, listCapabilities),
     [listLabel, listCapabilities],
   );
-  // A view has no single "active account" to drive per-account label
+  // A custom mailbox has no single "active account" to drive per-account label
   // sync (see useAccountSync), so the header's counts need their own refresh loop.
   useSyncAccountLabels(accountIds, isCombined);
 
@@ -1006,11 +998,7 @@ function MessageListView({
   // All Mail has no Gmail label (so no counters): count it from the store too.
   const allMailRules =
     !isCombined && labelId === ALL_MAIL_LABEL_ID ? [{ accountId, allOf: [], noneOf: [] }] : [];
-  const combinedCounts = useCombinedCounts(
-    isCombined ? (combined?.rules ?? []) : allMailRules,
-    isCombined ? (combined?.viewId ?? "") : `${accountId}:${ALL_MAIL_LABEL_ID}`,
-    isCombined || allMailRules.length > 0,
-  );
+  const [combinedCounts] = useCombinedCounts([isCombined ? (combined?.rules ?? []) : allMailRules]);
   const aliasLabels = useLabels(alias && !isCombined ? accountId : null, alias).data;
   const activeLabel = alias
     ? aliasLabels?.find((l) => l.id === labelId)
@@ -1030,8 +1018,8 @@ function MessageListView({
   const { mailboxTotal, mailboxUnread } =
     isCombined || allMailRules.length > 0
       ? {
-          mailboxTotal: combinedCounts.data?.total ?? 0,
-          mailboxUnread: combinedCounts.data?.unread ?? 0,
+          mailboxTotal: combinedCounts.total,
+          mailboxUnread: combinedCounts.unread,
         }
       : { mailboxTotal: activeLabel?.total ?? 0, mailboxUnread: activeLabel?.unread ?? 0 };
 
@@ -1142,7 +1130,7 @@ function MessageListView({
   };
 
   // The single label the list IS (Gmail's v "move" needs a label to leave).
-  // Views (rules across mailboxes) and search results have none, so v is
+  // Custom mailboxes and search results have none, so v is
   // unavailable there.
   const moveContextLabelId = searching || isCombined ? null : labelId;
 
@@ -1175,14 +1163,14 @@ function MessageListView({
   /* oxlint-disable react/exhaustive-effect-dependencies -- Explicit DOM and reset triggers must re-run this lifecycle. */
   useEffect(() => {
     clearCheckedForEffect.current();
-    // oxlint-disable-next-line react/set-state-in-effect -- A new mailbox, view or search clears the previous selection.
+    // oxlint-disable-next-line react/set-state-in-effect -- A new mailbox, folder or search clears the previous selection.
     setExpanded(new Set());
     setCollapsedDays(new Set());
     setCursor(null);
   }, [
     accountId,
     labelId,
-    combined?.viewId,
+    combined?.id,
     searching,
     search?.id,
     searchQuery,
@@ -1869,10 +1857,8 @@ function MessageListView({
 
   const isLoading = messagesQuery.isLoading;
 
-  // Outside the Inbox (labels, views, global search), rows still in the inbox
-  // say so. The view filter stays inside the current view, so its rows carry
-  // the view's labels by construction — no chip needed there.
-  const inInboxContext = !globalSearching && !isCombined && labelId === "INBOX";
+  // Outside the Inbox (labels, other folders, global search), rows still in the inbox say so.
+  const inInboxContext = !globalSearching && labelId === "INBOX";
 
   const firstSearchPage = globalSearching ? gmailSearch.data?.pages[0] : undefined;
   const searchFailed = [
@@ -1994,7 +1980,7 @@ function MessageListView({
       >
         {headerLeading}
         <div className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-          {/* Where you are (the sidebar may be hidden, a view has none), then how much. */}
+          {/* Where you are (the sidebar may be hidden), then how much. */}
           {listName ? (
             <>
               <span className="font-medium text-foreground font-reading">{listName}</span>

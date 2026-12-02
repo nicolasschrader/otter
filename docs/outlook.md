@@ -3,7 +3,7 @@
 Outlook (Microsoft 365 work and school mailboxes, and personal outlook.com, hotmail.com and
 live.com ones) is a provider of its own, through Microsoft Graph, next to Gmail's API and IMAP
 (docs/imap.md has the layers). Everything above the provider sees mail as messages carrying
-labels, so lists, the reader, search, undo and views work as they do for Gmail.
+labels, so lists, the reader, search, undo and custom mailboxes work as they do for Gmail.
 
 ```
 MailProvider               packages/core/src/providers/provider.ts

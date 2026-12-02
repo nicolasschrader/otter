@@ -67,7 +67,8 @@ import { MailRow } from "./mail-row.tsx";
 import { rowLabels } from "@otter/client/mail/rows";
 import { useRecoveries, useRecoveryOwner, type RecoveryDraft } from "./draft-recovery.ts";
 import { mayHaveVerificationCode } from "./verification-code.ts";
-import { useMailboxes, type Mailbox } from "./mailboxes.ts";
+import { CustomMailboxScreen } from "./custom-mailbox-screen.tsx";
+import { useMailboxes, type CustomBox, type Mailbox } from "./mailboxes.ts";
 import { mailPointer, sendToAgent, useAgentsInstalled } from "./send-to-agent.ts";
 
 const empty: MessageSummary[] = [];
@@ -106,11 +107,22 @@ function messageRow(message: MessageSummary): Row {
 
 export function MailboxScreen() {
   const { account, label } = useLocalSearchParams<{ account: string; label: string }>();
-  const { mailboxes, isPending, isError } = useMailboxes();
+  const { mailboxes, customs, ordered, isPending, isError } = useMailboxes();
   const enabled = mailboxes.filter((mailbox) => mailbox.enabled);
   const current = enabled.find((mailbox) => mailbox.look.id === account);
   if (current) {
-    return <MailboxList mailbox={current} label={label} mailboxes={enabled} />;
+    return (
+      <MailboxList
+        mailbox={current}
+        label={label}
+        mailboxes={enabled}
+        switcher={ordered(enabled)}
+      />
+    );
+  }
+  const custom = customs.find((box) => box.enabled && box.look.id === account);
+  if (custom) {
+    return <CustomMailboxScreen box={custom} label={label} switcher={ordered(enabled)} />;
   }
   if (isPending) return <Spinner />;
   if (isError) return <EmptyState title="Couldn't load mailboxes" icon="tray" />;
@@ -121,10 +133,13 @@ function MailboxList({
   mailbox,
   label,
   mailboxes,
+  switcher,
 }: {
   mailbox: Mailbox;
   label: string;
   mailboxes: Mailbox[];
+  /** What the mailbox picker offers: these and the custom mailboxes, in order. */
+  switcher: (Mailbox | CustomBox)[];
 }) {
   const { account, alias, look } = mailbox;
   const owner = useRecoveryOwner();
@@ -687,7 +702,7 @@ function MailboxList({
         onClose={() => setSheet(null)}
       >
         <MailboxesCard
-          mailboxes={mailboxes}
+          mailboxes={switcher}
           current={look.id}
           onPick={(id) => open(id, "INBOX")}
           onManage={() => {
@@ -802,7 +817,8 @@ function MailboxList({
             style={StyleSheet.absoluteFill}
           >
             <MailBar
-              mailbox={mailbox}
+              look={look}
+              stars={Boolean(capabilities.stars)}
               label={label}
               reading={hidden && !isBenchmark}
               unread={
@@ -946,7 +962,7 @@ function renderRow({ item, target, extraData }: ListRenderItemInfo<Row>) {
 }
 
 /** A day's header: tap to fold its rows away, the chevron turning with them. */
-function DayHeader({
+export function DayHeader({
   day,
   count,
   unread,

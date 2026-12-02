@@ -3,7 +3,6 @@ import {
   ArrowUpRightIcon,
   CalendarIcon,
   FilePenLineIcon,
-  ListFilterIcon,
   MailIcon,
   PaletteIcon,
   TagIcon,
@@ -17,7 +16,6 @@ const ICONS: Record<ChatChange["target"]["kind"], typeof MailIcon> = {
   draft: FilePenLineIcon,
   thread: MailIcon,
   label: TagIcon,
-  view: ListFilterIcon,
   theme: PaletteIcon,
   event: CalendarIcon,
 };

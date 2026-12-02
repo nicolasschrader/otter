@@ -24,6 +24,11 @@ const SYSTEM_PLACES: { id: string; icon: IconName }[] = [
   { id: "TRASH", icon: "trash" },
 ];
 
+export const placeIcon = (id: string, stars: boolean): IconName =>
+  id === "STARRED" && !stars
+    ? "flag"
+    : (SYSTEM_PLACES.find((place) => place.id === id)?.icon ?? "folder");
+
 export function mailPlaces(account: MailAccount | undefined, labels: MailLabel[]) {
   const capabilities = capabilitiesOf(account);
   const known = new Map(labels.map((label) => [label.id, label]));

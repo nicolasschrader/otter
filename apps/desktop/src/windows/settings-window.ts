@@ -3,6 +3,7 @@ export type SettingsTarget = {
     | "general"
     | "appearance"
     | "keybindings"
+    | "mailboxes"
     | "accounts"
     | "agents"
     | "integrations"

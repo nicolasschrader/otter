@@ -1,8 +1,13 @@
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { capabilitiesOf } from "@otter/client/mail/capabilities";
-import { syncLabel, useLabels, useSyncStatus } from "@otter/client/mail/hooks";
-import { ALL_MAIL_LABEL_ID } from "@otter/client/mail/label-names";
-import type { MailLabel, MessageSummary } from "@otter/client/mail/types";
+import {
+  CUSTOM_MAILBOX_FOLDERS,
+  customFolderRules,
+  memberName,
+} from "@otter/client/mail/custom-mailboxes";
+import { syncLabel, useCombinedCounts, useLabels, useSyncStatus } from "@otter/client/mail/hooks";
+import { ALL_MAIL_LABEL_ID, folderName } from "@otter/client/mail/label-names";
+import type { MailAccount, MailLabel, MessageSummary } from "@otter/client/mail/types";
 import { Glass } from "@otter/ui-native/components/glass";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
 import { Text } from "@otter/ui-native/components/text";
@@ -20,8 +25,8 @@ import Animated, {
 import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import type { Mailbox } from "../mail/mailboxes.ts";
-import { MailboxAvatar, mailPlaces } from "./mail-places.tsx";
+import { isCustomBox, type CustomBox, type Mailbox } from "../mail/mailboxes.ts";
+import { MailboxAvatar, mailPlaces, placeIcon } from "./mail-places.tsx";
 
 const pan = Gesture.Pan;
 
@@ -64,7 +69,8 @@ export function MailButton({
 }
 
 export function MailBar({
-  mailbox,
+  look,
+  stars,
   label,
   reading,
   unread,
@@ -76,7 +82,10 @@ export function MailBar({
   onSettings,
   onRecents,
 }: {
-  mailbox: Mailbox;
+  /** The mailbox's picture and name. */
+  look: MailAccount;
+  /** Starred, or Flagged where its mail has flags. */
+  stars: boolean;
   label: string;
   reading: boolean;
   unread: boolean;
@@ -90,8 +99,7 @@ export function MailBar({
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const mailboxName = getAccountDisplayName(mailbox.look);
-  const caps = capabilitiesOf(mailbox.account);
+  const mailboxName = getAccountDisplayName(look);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
   useEffect(() => {
@@ -110,8 +118,8 @@ export function MailBar({
       dot: unread,
     },
     {
-      title: caps.stars ? "Starred" : "Flagged",
-      icon: caps.stars ? "star.fill" : "flag.fill",
+      title: stars ? "Starred" : "Flagged",
+      icon: stars ? "star.fill" : "flag.fill",
       run: () => onLabel("STARRED"),
       onHold: () => hold("STARRED"),
     },
@@ -174,7 +182,7 @@ export function MailBar({
           onPress={onMailbox}
           style={styles.dockIcon}
         >
-          <MailboxAvatar mailbox={mailbox.look} />
+          <MailboxAvatar mailbox={look} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -534,6 +542,28 @@ function MailboxChoice({
   );
 }
 
+function CustomChoice({
+  box: { look, custom, members },
+  current,
+  onPick,
+}: {
+  box: CustomBox;
+  current: boolean;
+  onPick: () => void;
+}) {
+  const [inbox] = useCombinedCounts([customFolderRules(members, "INBOX")]);
+  return (
+    <CardRow
+      title={getAccountDisplayName(look)}
+      detail={custom.mailboxes === "all" ? "Every mailbox" : members.map(memberName).join(", ")}
+      leading={<MailboxAvatar mailbox={look} size={26} />}
+      count={inbox?.unread}
+      selected={current}
+      onPress={onPick}
+    />
+  );
+}
+
 /** The mailboxes to switch between, with what's unread in each inbox; Settings' list at the end. */
 export function MailboxesCard({
   mailboxes,
@@ -541,21 +571,30 @@ export function MailboxesCard({
   onPick,
   onManage,
 }: {
-  mailboxes: Mailbox[];
+  mailboxes: (Mailbox | CustomBox)[];
   current: string;
   onPick: (id: string) => void;
   onManage: () => void;
 }) {
   return (
     <Glass shape={{ radius: 24 }} style={[styles.card, { width: 280 }]}>
-      {mailboxes.map((mailbox) => (
-        <MailboxChoice
-          key={mailbox.look.id}
-          mailbox={mailbox}
-          current={mailbox.look.id === current}
-          onPick={() => onPick(mailbox.look.id)}
-        />
-      ))}
+      {mailboxes.map((entry) =>
+        isCustomBox(entry) ? (
+          <CustomChoice
+            key={entry.look.id}
+            box={entry}
+            current={entry.look.id === current}
+            onPick={() => onPick(entry.look.id)}
+          />
+        ) : (
+          <MailboxChoice
+            key={entry.look.id}
+            mailbox={entry}
+            current={entry.look.id === current}
+            onPick={() => onPick(entry.look.id)}
+          />
+        ),
+      )}
       <CardDivider />
       <CardRow
         compact
@@ -642,6 +681,53 @@ export function PlacesCard({
     </Glass>
   );
 }
+
+/** A custom mailbox's folders, each counting all of its mailboxes'. */
+export function CustomPlacesCard({
+  box,
+  selected,
+  onPick,
+}: {
+  box: CustomBox;
+  selected: string;
+  onPick: (id: string) => void;
+}) {
+  const stars = customStars(box);
+  const counts = useCombinedCounts(
+    CUSTOM_MAILBOX_FOLDERS.map((id) => customFolderRules(box.members, id)),
+  );
+  return (
+    <Glass shape={{ radius: 28 }} style={styles.placesCard}>
+      <View style={styles.placesHeader}>
+        <MailboxAvatar mailbox={box.look} size={24} />
+        <Text size="lg" weight="semibold" numberOfLines={1} accessibilityRole="header">
+          {getAccountDisplayName(box.look)}
+        </Text>
+      </View>
+      <CardDivider />
+      <View style={{ padding: 8, gap: 2 }}>
+        {CUSTOM_MAILBOX_FOLDERS.map((id, index) => (
+          <CardRow
+            key={id}
+            title={customFolderName(id, stars)}
+            leading={<Icon name={placeIcon(id, stars)} style={styles.placeIcon} />}
+            count={id === "DRAFT" ? counts[index]?.total : counts[index]?.unread}
+            selected={id === selected}
+            onPress={() => onPick(id)}
+          />
+        ))}
+      </View>
+    </Glass>
+  );
+}
+
+/** Starred where any of its mailboxes has stars, Flagged where they all have flags. */
+export const customStars = (box: CustomBox) =>
+  box.members.length === 0 ||
+  box.members.some(({ account }) => Boolean(capabilitiesOf(account).stars));
+
+export const customFolderName = (id: string, stars: boolean) =>
+  folderName(id, { ...capabilitiesOf(undefined), stars }) ?? id;
 
 /** What's newest in Inbox, Starred or Drafts, and a new message. */
 export function RecentsCard({

@@ -18,9 +18,7 @@ import {
 } from "./account-store.ts";
 import { followAliasMailApart, parseAliasMailboxes } from "./alias-mailboxes.ts";
 import { getSettings, updateSettings, type AppSettings } from "./settings-store.ts";
-import { listViews, writeViews } from "./views-store.ts";
 import type { AliasMailbox } from "@otter/contracts";
-import type { MailView } from "../types.ts";
 
 const UI_FILE = "ui-preferences.json";
 export type UiPreferences = Record<string, string>;
@@ -95,14 +93,6 @@ const SECTIONS = {
       const settings = await updateSettings(patch);
       if (runs("mail")) configureAutoSync(settings.syncIntervalSeconds);
       broadcast("translation:settingsChanged");
-    },
-  },
-  views: {
-    read: () => listViews(),
-    async apply(value) {
-      if (!Array.isArray(value)) return;
-      await writeViews(value as MailView[]);
-      broadcast("gmail:views-changed");
     },
   },
   keybindings: {

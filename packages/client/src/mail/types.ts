@@ -41,7 +41,7 @@ export type MailLabel = {
 
 export type MessageSummary = {
   id: string;
-  /** Owning account — populated on reads so combined (cross-account) views can route. */
+  /** Owning account — populated on reads so custom mailboxes (across accounts) can route. */
   accountId?: string;
   threadId: string;
   fromName: string;
@@ -102,19 +102,12 @@ export type LabelSelection = {
   labelId: string;
 };
 
-export type ViewRule = {
+export type CombinedRule = {
   accountId: string;
   allOf: string[];
   noneOf: string[];
-};
-
-export type MailView = {
-  id: string;
-  name: string;
-  kind: "custom";
-  rules: ViewRule[];
-  icon?: string | null;
-  color?: string | null;
+  /** An alias mailbox's address, lower-cased: only its mail. */
+  alias?: string;
 };
 
 export type SyncStatus = {

@@ -1,14 +1,22 @@
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
+import { memberName } from "@otter/client/mail/custom-mailboxes";
 import { demo } from "@otter/mobile/demo";
-import { SettingsPage, SettingsRow, SettingsSection } from "@otter/ui-native/components/settings";
+import {
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitchRow,
+} from "@otter/ui-native/components/settings";
 import { useRouter } from "expo-router";
 
 import { MailboxAvatar } from "../frame/mail-places.tsx";
 import { useMailboxes } from "../mail/mailboxes.ts";
+import { setMailboxArrangement, useMailboxArrangement } from "./preferences.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 
 export function MailboxesScreen() {
-  const { mailboxes } = useMailboxes();
+  const { mailboxes, customs } = useMailboxes();
+  const arrangement = useMailboxArrangement();
   const router = useRouter();
   const first = mailboxes.find(({ enabled }) => enabled);
   return (
@@ -46,6 +54,34 @@ export function MailboxesScreen() {
           />
         )}
       </SettingsSection>
+      {customs.length > 0 ? (
+        <SettingsSection
+          title="Custom mailboxes"
+          footer="Several mailboxes as one. Make and change them on the Mac or the web."
+        >
+          {customs.map(({ look, custom, members, enabled }) => (
+            <SettingsSwitchRow
+              key={look.id}
+              icon={<MailboxAvatar mailbox={look} />}
+              title={getAccountDisplayName(look)}
+              description={
+                custom.mailboxes === "all"
+                  ? "Every mailbox"
+                  : members.map(memberName).join(", ") || "None on this iPhone"
+              }
+              value={enabled}
+              onValueChange={(on) =>
+                setMailboxArrangement({
+                  ...arrangement,
+                  off: on
+                    ? arrangement.off.filter((id) => id !== look.id)
+                    : [...arrangement.off, look.id],
+                })
+              }
+            />
+          ))}
+        </SettingsSection>
+      ) : null}
     </SettingsPage>
   );
 }

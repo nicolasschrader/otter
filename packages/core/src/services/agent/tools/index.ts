@@ -1,7 +1,7 @@
 /**
  * The tools Otter gives the agents it runs: the user's mailboxes and
  * calendars, whatever provider each one uses, so an agent needs no mail CLI
- * of its own, the app's color themes and the user's views. The shell serves them (the Mac app:
+ * of its own, and the app's color themes. The shell serves them (the Mac app:
  * an MCP server that Claude and Codex are pointed at, and other agents on the Mac given a token, apps/desktop
  * agent/mcp-server.ts) and says who is calling; tools that change a mailbox ask that chat's user first, the way
  * the agents' own approvals do, unless the chat has full access.
@@ -16,18 +16,11 @@ import { browserTools, hasBrowser } from "./browser.ts";
 import { calendarTools } from "./calendar.ts";
 import { mailTools } from "./mail.ts";
 import { themeTools } from "./themes.ts";
-import { viewTools } from "./views.ts";
 import type { AgentTool, ToolArgs, ToolCaller } from "./tool.ts";
 
 export type { AgentTool, ToolCaller, ToolFiles } from "./tool.ts";
 
-const TOOLS: AgentTool[] = [
-  ...mailTools,
-  ...calendarTools,
-  ...themeTools,
-  ...viewTools,
-  ...browserTools,
-];
+const TOOLS: AgentTool[] = [...mailTools, ...calendarTools, ...themeTools, ...browserTools];
 
 export const OTTER_TOOLS_SERVER = "otter";
 
