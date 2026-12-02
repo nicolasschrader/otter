@@ -26,13 +26,21 @@ vi.mock("./mail-sync.ts", () => ({
   followMailboxArrangement: vi.fn(),
 }));
 vi.mock("./account-store.ts", () => ({ listAccounts: async () => [], updateAccount: vi.fn() }));
-const settings: Record<string, unknown> = {};
-const updateSettings = vi.fn(async (patch: Record<string, unknown>) =>
-  Object.assign(settings, patch),
+type Patch = Record<string, unknown>;
+const settings: Patch = {};
+/** Runs once, as the next read of the settings happens: a change landing meanwhile. */
+let duringRead: (() => void) | undefined;
+const updateSettings = vi.fn(async (change: Patch | ((current: Patch) => Patch)) =>
+  Object.assign(settings, typeof change === "function" ? change({ ...settings }) : change),
 );
 vi.mock("./settings-store.ts", () => ({
-  getSettings: async () => ({ ...settings }),
-  updateSettings: (patch: Record<string, unknown>) => updateSettings(patch),
+  getSettings: async () => {
+    const run = duringRead;
+    duringRead = undefined;
+    run?.();
+    return { ...settings };
+  },
+  updateSettings: (change: Patch | ((current: Patch) => Patch)) => updateSettings(change),
 }));
 
 beforeEach(() => {
@@ -131,7 +139,7 @@ it("pushes the usage choice only when this device's answer changes", async () =>
 
   relay.mockResolvedValueOnce({ preferences: { usage: true } });
   await pullPreferences();
-  expect(updateSettings).toHaveBeenLastCalledWith({ usageAnalytics: true });
+  expect(settings.usageAnalytics).toBe(true);
 
   // Another setting changed here while this copy is stale: the answer isn't sent with it.
   preferenceChanged("settings");
@@ -143,5 +151,28 @@ it("pushes the usage choice only when this device's answer changes", async () =>
   preferenceChanged("usage");
   await vi.advanceTimersByTimeAsync(600);
   expect(pushedUsage()).toEqual([["PUT", "/v1/preferences", { preferences: { usage: false } }]]);
+  delete settings.usageAnalytics;
+});
+
+it("never writes a pulled usage answer over one given here meanwhile", async () => {
+  forgetSyncedPreferences();
+  settings.usageAnalytics = true;
+  relay.mockResolvedValueOnce({ preferences: { usage: true } });
+  await pullPreferences();
+
+  // The pull brings the older yes while this device turns usage off.
+  duringRead = () => {
+    settings.usageAnalytics = false;
+    preferenceChanged("usage");
+  };
+  relay.mockResolvedValueOnce({ preferences: { usage: true } });
+  await pullPreferences();
+  expect(settings.usageAnalytics).toBe(false);
+
+  relay.mockResolvedValue(undefined);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(relay).toHaveBeenLastCalledWith("PUT", "/v1/preferences", {
+    preferences: expect.objectContaining({ usage: false }),
+  });
   delete settings.usageAnalytics;
 });

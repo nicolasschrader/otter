@@ -213,3 +213,12 @@ it("rebuilds an SDK's event from what's allowed, and drops its own", async () =>
     },
   });
 });
+
+it("never fails the action it counts", async () => {
+  const { track } = await load();
+  const full = vi.spyOn(storage, "set").mockImplementation(() => {
+    throw new DOMException("Storage is full", "QuotaExceededError");
+  });
+  expect(() => track("message_sent")).not.toThrow();
+  full.mockRestore();
+});

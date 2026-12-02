@@ -208,23 +208,26 @@ function allowed(event: UsageEvent, properties: object): UsageProperties {
 }
 
 function send({ event, properties }: Pending): void {
-  const to = transport();
-  const day = today();
-  if (sent.day !== day) sent = { day, count: 0 };
-  if (!to || sent.count >= MAX_PER_DAY) return;
-  const saved = load() ?? { id: crypto.randomUUID() };
-  const once = ONCE[event];
-  if (once === "day") {
-    if (saved.day === day) return;
-    saved.day = day;
-  } else if (once === "ever") {
-    const key = [event, ...Object.values(properties).map(String)].join(":");
-    if (saved.once?.includes(key)) return;
-    saved.once = [...(saved.once ?? []), key];
-  }
-  host().storage.set(KEY, JSON.stringify(saved));
-  sent.count += 1;
-  to.send(saved.id, event, { ...to.app, ...properties });
+  // Best effort: counting never fails what was counted (a send core already took).
+  try {
+    const to = transport();
+    const day = today();
+    if (sent.day !== day) sent = { day, count: 0 };
+    if (!to || sent.count >= MAX_PER_DAY) return;
+    const saved = load() ?? { id: crypto.randomUUID() };
+    const once = ONCE[event];
+    if (once === "day") {
+      if (saved.day === day) return;
+      saved.day = day;
+    } else if (once === "ever") {
+      const key = [event, ...Object.values(properties).map(String)].join(":");
+      if (saved.once?.includes(key)) return;
+      saved.once = [...(saved.once ?? []), key];
+    }
+    host().storage.set(KEY, JSON.stringify(saved));
+    sent.count += 1;
+    to.send(saved.id, event, { ...to.app, ...properties });
+  } catch {}
 }
 
 function load(): Saved | null {

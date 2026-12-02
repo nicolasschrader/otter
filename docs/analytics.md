@@ -108,8 +108,8 @@ cost an extra add-on, which `person_profiles: "never"` avoids.
 A user who opens Otter every working day sends about: 22 heartbeats, a dozen setup events once,
 and some 25 feature events a day (a few composes, sends, replies and searches, ⌘K, a calendar
 look, a handful of agent turns), so roughly **500–700 events a month**; a light user far fewer.
-The free tier then covers about 1,500 daily users. An app never sends more than 300 events a
-day (a guard against a bug sending in a loop). If the volume nears the limit, count the feature
+The free tier then covers about 1,500 daily users. A launch of the app never sends more than
+300 events a day (a guard against a bug sending in a loop). If the volume nears the limit, count the feature
 events once a day per install (`ONCE`) instead of per use. PostHog's billing page shows the
 month's count; set a billing limit of $0 there.
 
