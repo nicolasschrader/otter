@@ -1,13 +1,7 @@
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { mailApi } from "@otter/client/mail/api";
 import { capabilitiesOf } from "@otter/client/mail/capabilities";
-import {
-  useAccountSync,
-  useLabels,
-  useMarkLabelRead,
-  useMessages,
-  useSyncStatus,
-} from "@otter/client/mail/hooks";
+import { useLabels, useMarkLabelRead, useMessages, useSyncStatus } from "@otter/client/mail/hooks";
 import { folderName } from "@otter/client/mail/label-names";
 import { groupMessagesByDay } from "@otter/client/mail/rows";
 import type { MessageSummary, SyncStatus } from "@otter/client/mail/types";
@@ -20,15 +14,17 @@ import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
 import { FlashList, type FlashListRef, type ListRenderItemInfo } from "@shopify/flash-list";
-import { Link, Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type Dispatch,
   type ReactNode,
   type RefObject,
+  type SetStateAction,
 } from "react";
 import { LayoutAnimation, Pressable, StyleSheet, View } from "react-native";
 import Animated, {
@@ -41,15 +37,9 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { autoBenchmark, benchmarkAccountId } from "../core.ts";
-import {
-  MailBar,
-  MailboxesCard,
-  MailButton,
-  MailPopover,
-  PlacesCard,
-  RecentsCard,
-} from "../frame/mail-bar.tsx";
+import { MailButton, MailPopover, PlacesCard } from "../frame/mail-bar.tsx";
 import { MenuButton, type MenuAction } from "../frame/menu-button.tsx";
+import { setPlace } from "../frame/navigation.ts";
 import { UsageCard } from "../frame/usage-card.tsx";
 import { usePreference } from "../settings/preferences.ts";
 import { BenchmarkStatus } from "./benchmark-status.tsx";
@@ -68,8 +58,7 @@ import { MailRow } from "./mail-row.tsx";
 import { rowLabels } from "@otter/client/mail/rows";
 import { useRecoveries, useRecoveryOwner, type RecoveryDraft } from "./draft-recovery.ts";
 import { mayHaveVerificationCode } from "./verification-code.ts";
-import { CustomMailboxScreen } from "./custom-mailbox-screen.tsx";
-import { useMailboxes, type CustomBox, type Mailbox } from "./mailboxes.ts";
+import type { Mailbox } from "./mailboxes.ts";
 import { mailPointer, sendToAgent, useAgentsInstalled } from "./send-to-agent.ts";
 
 const empty: MessageSummary[] = [];
@@ -86,16 +75,10 @@ const leavesList = new Set<MailAction>([
   "discard",
 ]);
 /** Selecting swaps the bar for the selection's, as SwiftUI's `.smooth(duration: 0.18)`. */
-const barIn = FadeIn.duration(180);
-const barOut = FadeOut.duration(180);
+export const barIn = FadeIn.duration(180);
+export const barOut = FadeOut.duration(180);
 const unread = (message: MessageSummary) => message.threadUnread ?? message.unread;
 const syncFlags = ({ signInNeeded, syncing }: SyncStatus) => ({ signInNeeded, syncing });
-
-/** Syncs the mailbox and refreshes its lists, apart from the list: while it syncs, its status moves at every poll. */
-function AccountSync({ accountId }: { accountId: string }) {
-  useAccountSync(accountId);
-  return null;
-}
 
 // A message keeps its row while the list refetches (React Query keeps unchanged messages as they
 // were), so the rows that didn't change aren't drawn again.
@@ -106,42 +89,29 @@ function messageRow(message: MessageSummary): Row {
   return row;
 }
 
-export function MailboxScreen() {
-  const { account, label } = useLocalSearchParams<{ account: string; label: string }>();
-  const { mailboxes, customs, ordered, isPending, isError } = useMailboxes();
-  const enabled = mailboxes.filter((mailbox) => mailbox.enabled);
-  const current = enabled.find((mailbox) => mailbox.look.id === account);
-  if (current) {
-    return (
-      <MailboxList
-        mailbox={current}
-        label={label}
-        mailboxes={enabled}
-        switcher={ordered(enabled)}
-      />
-    );
-  }
-  const custom = customs.find((box) => box.enabled && box.look.id === account);
-  if (custom) {
-    return <CustomMailboxScreen box={custom} label={label} switcher={ordered(enabled)} />;
-  }
-  if (isPending) return <Spinner />;
-  if (isError) return <EmptyState title="Couldn't load mailboxes" icon="tray" />;
-  return <Redirect href="/" />;
-}
+/** What a list shares with the home around it: the folders card, the bar tucking away, the selection. */
+export type HomeFrame = {
+  folders: boolean;
+  showFolders: (shown: boolean) => void;
+  hidden: boolean;
+  setHidden: (hidden: boolean) => void;
+  selected: Set<string> | null;
+  setSelected: Dispatch<SetStateAction<Set<string> | null>>;
+};
 
-function MailboxList({
+/** A mailbox's folder. The home keys it by place, so another starts over: filters, folds, scroll. */
+export function MailboxList({
   mailbox,
   label,
   mailboxes,
-  switcher,
+  frame,
 }: {
   mailbox: Mailbox;
   label: string;
   mailboxes: Mailbox[];
-  /** What the mailbox picker offers: these and the custom mailboxes, in order. */
-  switcher: (Mailbox | CustomBox)[];
+  frame: HomeFrame;
 }) {
+  const { hidden, setHidden, selected, setSelected } = frame;
   const { account, alias, look } = mailbox;
   const owner = useRecoveryOwner();
   const recoveries = useRecoveries(owner, label === "DRAFT").data;
@@ -168,32 +138,13 @@ function MailboxList({
   const router = useRouter();
   const groupByDay = usePreference("otter:group-messages-by-day") !== "false";
   const fullWidth = usePreference("otter:full-width-rows") === "true";
-  const [sheet, setSheet] = useState<"mailboxes" | "folders" | null>(null);
   const [clock, setClock] = useState(Date.now);
-  const [recent, setRecent] = useState<string | null>(null);
-  const recentMessages = useMessages(recent ? account.id : null, recent ?? undefined, alias);
   const [labelPicker, setLabelPicker] = useState<LabelPicker | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
-  const [selected, setSelected] = useState<Set<string> | null>(null);
-  const [hidden, setHidden] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const lastScroll = useRef(0);
   const list = useRef<FlashListRef<Row>>(null);
-  const place = `${look.id}\n${label}`;
-  // Another place is the same screen with what it shows set again, as the Swift app's `select`:
-  // no screen pushed over this one, the bar staying put.
-  const [shownPlace, setShownPlace] = useState(place);
-  if (shownPlace !== place) {
-    setShownPlace(place);
-    setSheet(null);
-    setRecent(null);
-    setLabelPicker(null);
-    setUnreadOnly(false);
-    setCollapsed(new Set());
-    setSelected(null);
-    setHidden(false);
-  }
   const autoScroll = useCallback(
     (offset: number) => list.current?.scrollToOffset({ offset, animated: true }),
     [],
@@ -252,13 +203,6 @@ function MailboxList({
     [rows],
   );
 
-  function open(next: string, folder: string) {
-    setSheet(null);
-    if (look.id === next && label === folder) return;
-    lastScroll.current = 0;
-    router.setParams({ account: next, label: folder });
-  }
-
   /** Rows coming and going ease into place, as SwiftUI's `withAnimation` around the change. */
   const animateRows = useCallback((duration: number) => {
     list.current?.prepareForLayoutAnimationRender();
@@ -311,20 +255,6 @@ function MailboxList({
   function markAllRead() {
     if (alias || label === "ALL_MAIL") act("read", all.filter(unread));
     else markLabelRead.mutate({ accountId: account.id, labelId: label });
-  }
-
-  function compose(params: Record<string, string> = {}) {
-    router.push({ pathname: "/compose", params: { account: look.id, ...params } });
-  }
-
-  function openThread(folder: string, message: MessageSummary) {
-    if (folder === "DRAFT" && message.labelIds.includes("DRAFT"))
-      compose({ draft: message.id, thread: message.threadId });
-    else
-      router.push({
-        pathname: "/mail/[account]/[label]/[thread]",
-        params: { account: look.id, label: folder, thread: message.threadId },
-      });
   }
 
   const labelsTitle = capabilities.foldersAndCategories ? "Categories" : "Labels";
@@ -490,12 +420,11 @@ function MailboxList({
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
-      <AccountSync accountId={account.id} />
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${title}, ${getAccountDisplayName(look)}, show folders`}
-          onPress={() => setSheet(sheet === "folders" ? null : "folders")}
+          onPress={() => frame.showFolders(!frame.folders)}
           style={styles.heading}
         >
           <Text size="xl" numberOfLines={1}>
@@ -542,7 +471,6 @@ function MailboxList({
         )}
       </View>
       <FlashList
-        key={place}
         ref={list}
         data={rows}
         extraData={rowContext}
@@ -604,7 +532,10 @@ function MailboxList({
               {signInNeeded && (
                 <Pressable
                   onPress={() =>
-                    router.push({ pathname: "/settings/mailbox", params: { account: look.id } })
+                    router.push(
+                      { pathname: "/settings/mailbox", params: { account: look.id } },
+                      { withAnchor: true },
+                    )
                   }
                   style={[styles.banner, { backgroundColor: theme.colors.card }]}
                   accessibilityRole="button"
@@ -677,55 +608,21 @@ function MailboxList({
         ListFooterComponent={messages.isFetchingNextPage ? <Spinner /> : null}
       />
       <MailPopover
-        visible={recent !== null}
-        reading={hidden}
-        align={recent === "DRAFT" ? "right" : "left"}
-        onClose={() => setRecent(null)}
-      >
-        <RecentsCard
-          folder={recent ?? "INBOX"}
-          messages={recentMessages.data?.pages[0]?.messages ?? empty}
-          onOpen={(message) => {
-            const folder = recent ?? "INBOX";
-            setRecent(null);
-            open(look.id, folder);
-            openThread(folder, message);
-          }}
-          onCompose={() => {
-            setRecent(null);
-            compose();
-          }}
-        />
-      </MailPopover>
-      <MailPopover
-        visible={sheet === "mailboxes"}
-        reading={hidden}
-        align="left"
-        onClose={() => setSheet(null)}
-      >
-        <MailboxesCard
-          mailboxes={switcher}
-          current={look.id}
-          onPick={(id) => open(id, "INBOX")}
-          onManage={() => {
-            setSheet(null);
-            router.push("/settings/mailboxes", { withAnchor: true });
-          }}
-        />
-      </MailPopover>
-      <MailPopover
-        visible={sheet === "folders"}
+        visible={frame.folders}
         reading={hidden}
         align="right"
-        onClose={() => setSheet(null)}
+        onClose={() => frame.showFolders(false)}
       >
         <PlacesCard
           mailbox={mailbox}
           labels={currentLabels}
           selected={label}
-          onPick={(id) => open(look.id, id)}
+          onPick={(id) => {
+            frame.showFolders(false);
+            setPlace(look.id, id);
+          }}
           onSync={() => {
-            setSheet(null);
+            frame.showFolders(false);
             void syncNow();
           }}
         />
@@ -811,41 +708,7 @@ function MailboxList({
               </MailButton>
             </Glass>
           </Animated.View>
-        ) : (
-          <Animated.View
-            entering={barIn}
-            exiting={barOut}
-            pointerEvents="box-none"
-            style={StyleSheet.absoluteFill}
-          >
-            <MailBar
-              look={look}
-              stars={Boolean(capabilities.stars)}
-              label={label}
-              reading={hidden && !isBenchmark}
-              unread={
-                Boolean(labels.data?.find(({ id }) => id === "INBOX")?.unread) ||
-                (label === "INBOX" && all.some(unread))
-              }
-              onMailbox={() => {
-                setRecent(null);
-                setSheet(sheet === "mailboxes" ? null : "mailboxes");
-              }}
-              onLabel={(id) => open(look.id, id)}
-              onFolders={() => {
-                setRecent(null);
-                setSheet(sheet === "folders" ? null : "folders");
-              }}
-              onSearch={() => router.push({ pathname: "/search", params: { account: look.id } })}
-              onCompose={() => compose()}
-              onSettings={() => router.push("/settings")}
-              onRecents={(folder) => {
-                setSheet(null);
-                setRecent(folder);
-              }}
-            />
-          </Animated.View>
-        )}
+        ) : null}
       </LayoutAnimationConfig>
       <LabelSheet
         kind={labelPicker}
@@ -911,7 +774,7 @@ function renderRow({ item, target, extraData }: ListRenderItemInfo<Row>) {
   const handlers = context.latest.current;
   const isBin = label === "TRASH" || label === "SPAM";
   const canRestore = isBin || label === "ARCHIVE";
-  const row = (
+  return (
     <MailRow
       message={message}
       account={context.look}
@@ -946,20 +809,8 @@ function renderRow({ item, target, extraData }: ListRenderItemInfo<Row>) {
         tint: context.error,
         onPerform: () => handlers.act(context.destructive, [message]),
       }}
+      menu={selected ? undefined : handlers.rowMenu(message)}
     />
-  );
-  if (selected) return row;
-  return (
-    <Link
-      href={{
-        pathname: "/mail/[account]/[label]/[thread]",
-        params: { account: context.look, label, thread: message.threadId },
-      }}
-      asChild
-    >
-      <Link.Trigger withAppleZoom>{row}</Link.Trigger>
-      {handlers.rowMenu(message)}
-    </Link>
   );
 }
 

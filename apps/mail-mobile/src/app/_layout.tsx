@@ -1,5 +1,6 @@
 import { startSyncedPreferences } from "@otter/client/preferences";
 import { useExternalMailChanges, useWriteFailureToasts } from "@otter/client/mail/hooks";
+import { EmptyState } from "@otter/ui-native/components/empty-state";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { useTheme } from "@otter/ui-native/theme";
 import * as Sentry from "@sentry/react-native";
@@ -12,13 +13,15 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { coreStarted } from "../core.ts";
 import { MailNotices } from "../frame/mail-notices.tsx";
+import { useFollowNavigation } from "../frame/navigation.ts";
+import { useMailboxes } from "../mail/mailboxes.ts";
 import { useFollowTranslationSettings } from "../mail/translation.ts";
 import { useMailNotifications } from "../notifications/use-mail-notifications.ts";
 import { followColorScheme } from "../settings/preferences.ts";
 
 export { ErrorBoundary } from "expo-router";
 
-// A link that opens Compose on launch opens it over the mailboxes.
+// A link that opens Compose on launch opens it over the mail.
 export const unstable_settings = { anchor: "index" };
 
 const queries = new QueryClient();
@@ -31,13 +34,7 @@ function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: theme.colors.canvas }}>
       <QueryClientProvider client={queries}>
-        <Suspense
-          fallback={
-            <View style={{ flex: 1, justifyContent: "center" }}>
-              <Spinner />
-            </View>
-          }
-        >
+        <Suspense fallback={<Starting />}>
           <MailStack />
         </Suspense>
       </QueryClientProvider>
@@ -45,17 +42,51 @@ function RootLayout() {
   );
 }
 
+function Starting() {
+  return (
+    <View style={{ flex: 1, justifyContent: "center" }}>
+      <Spinner />
+    </View>
+  );
+}
+
+/** No mailbox yet, the welcome alone; with one, the mail and what opens over it. */
 function MailStack() {
   use(coreStarted);
   const theme = useTheme();
+  useFollowNavigation();
   useExternalMailChanges();
   useFollowTranslationSettings();
   useMailNotifications();
   useWriteFailureToasts();
   useEffect(() => followColorScheme(), []);
   useEffect(() => startSyncedPreferences(), []);
+  const { mailboxes, data, error } = useMailboxes();
+  if (!data) {
+    if (!error) return <Starting />;
+    return (
+      <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: 24 }}>
+        <EmptyState icon="envelope" title="Couldn't load mailboxes" description={error.message} />
+      </View>
+    );
+  }
+  const hasMailboxes = mailboxes.length > 0;
+  const base = theme.scheme === "dark" ? DarkTheme : DefaultTheme;
   return (
-    <ThemeProvider value={theme.scheme === "dark" ? DarkTheme : DefaultTheme}>
+    <ThemeProvider
+      value={{
+        ...base,
+        colors: {
+          ...base.colors,
+          primary: theme.colors.primary,
+          background: theme.colors.canvas,
+          card: theme.colors.canvas,
+          text: theme.colors.foreground,
+          border: theme.colors.border,
+          notification: theme.colors.primary,
+        },
+      }}
+    >
       <StatusBar />
       <Stack
         screenOptions={{
@@ -64,12 +95,16 @@ function MailStack() {
           contentStyle: { backgroundColor: theme.colors.canvas },
         }}
       >
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="mail/[account]/[label]/index" options={{ headerShown: false }} />
-        <Stack.Screen name="mail/[account]/[label]/[thread]" />
-        <Stack.Screen name="search" options={{ presentation: "modal", headerShown: false }} />
-        <Stack.Screen name="compose" options={{ presentation: "modal", title: "New message" }} />
-        <Stack.Screen name="settings" options={{ presentation: "modal", headerShown: false }} />
+        <Stack.Protected guard={!hasMailboxes}>
+          <Stack.Screen name="welcome" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={hasMailboxes}>
+          <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="thread" />
+          <Stack.Screen name="search" options={{ presentation: "modal", headerShown: false }} />
+          <Stack.Screen name="compose" options={{ presentation: "modal", title: "New message" }} />
+          <Stack.Screen name="settings" options={{ presentation: "modal", headerShown: false }} />
+        </Stack.Protected>
       </Stack>
       <MailNotices />
     </ThemeProvider>
