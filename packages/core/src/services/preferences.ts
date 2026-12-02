@@ -41,8 +41,17 @@ export async function getUiPreferences(initialize = false): Promise<UiPreference
   return cached;
 }
 
+const uiListeners = new Set<(ui: UiPreferences) => void>();
+
+/** Hears the UI preferences change: chosen on this device or arriving from another. */
+export function onUiPreferencesChanged(listener: (ui: UiPreferences) => void): () => void {
+  uiListeners.add(listener);
+  return () => uiListeners.delete(listener);
+}
+
 async function writeUiPreferences(ui: UiPreferences): Promise<void> {
   await writeJson(UI_FILE, ui);
+  for (const listener of uiListeners) listener(ui);
   if (runs("mail")) {
     followMailboxArrangement(ui["mail:mailboxes"]);
     followAliasMailApart(ui["mail:alias-mail-apart"]);

@@ -294,6 +294,7 @@ export async function listCalendars(accountId: string): Promise<CalendarInfo[]> 
       primary: Boolean(c.primary),
       writable: c.accessRole === "owner" || c.accessRole === "writer",
       hiddenByDefault: c.selected === false,
+      owned: Boolean(c.primary) || c.accessRole === "owner",
       meetings: c.conferenceProperties?.allowedConferenceSolutionTypes?.includes("hangoutsMeet")
         ? ("googleMeet" as const)
         : null,

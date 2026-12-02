@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Switch } from "@otter/ui/components/switch";
 import { useCalendarLists } from "../calendar/api";
-import { calendarAccounts } from "../calendar/calendar-view";
+import { calendarAccounts } from "../calendar/calendars";
 import { MEETING_NAMES, MeetingMark } from "../calendar/meeting";
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { mailApi, type SyncSettings } from "@otter/client/mail/api";

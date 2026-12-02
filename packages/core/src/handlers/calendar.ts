@@ -60,8 +60,15 @@ async function teammateSchedules(
     const via = usable.find((id) => domainOf(id) === domainOf(email)) ?? usable[0]!;
     groups.set(via, [...(groups.get(via) ?? []), email]);
   }
+  // Graph's getSchedule takes at most 20 people a request (Google's freeBusy, 50).
+  const batches = [...groups].flatMap(([accountId, group]) =>
+    Array.from({ length: Math.ceil(group.length / 20) }, (_, i): [string, string[]] => [
+      accountId,
+      group.slice(i * 20, i * 20 + 20),
+    ]),
+  );
   const results = await Promise.all(
-    [...groups].map(async ([accountId, group]): Promise<TeammateSchedule[]> => {
+    batches.map(async ([accountId, group]): Promise<TeammateSchedule[]> => {
       try {
         const found = await calendarOf(accountId).schedule(accountId, group, { from, to });
         return group.map((email) => ({ email, accountId, blocks: found[email] ?? null }));

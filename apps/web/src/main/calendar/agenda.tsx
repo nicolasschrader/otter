@@ -3,9 +3,10 @@ import { ChevronsLeftIcon } from "lucide-react";
 import { ScrollArea } from "@otter/ui/components/scroll-area";
 import { useAccounts } from "@otter/client/mail/hooks";
 import { PanelControlSlot } from "../mail/top-bar";
-import { calendarKey, useCalendarLists, useUpcomingEvents, type CalEvent } from "./api";
-import { isShown, useCalendar } from "./calendar-store";
-import { calendarAccounts, legible, listedCalendars, type ListedCalendar } from "./calendar-view";
+import { calendarKey, useUpcomingEvents, type CalEvent } from "./api";
+import { useCalendar } from "./calendar-store";
+import { legible } from "./calendar-view";
+import { useCalendars, type ListedCalendar } from "./calendars";
 import { addDays, dayKey, durationLabel, sameDay, startOfDay } from "./dates";
 import { isPending, rangeLabel } from "./event-style";
 import { useCalendarPreferences } from "./preferences";
@@ -28,15 +29,9 @@ const PANEL_DAYS = 30;
 
 /** Every shown calendar's coming month, beside the app (the panel by the browser's). */
 export function CalendarPanel({ onOpen }: { onOpen: (event: CalEvent) => void }) {
-  const accounts = calendarAccounts(useAccounts().data ?? []);
-  const listsQuery = useCalendarLists(accounts.map((a) => a.id));
-  const lists = listsQuery.data;
+  const { listsQuery, lists, visible } = useCalendars(useAccounts().data ?? []);
   const listsFailed = listsQuery.isError || !!lists?.some((l) => l.error === "failed");
-  const { colors, showDeclined } = useCalendarPreferences();
-  const shown = useCalendar((s) => s.shown);
-  const visible = listedCalendars(accounts, lists, colors).filter((c) =>
-    isShown(shown, c.key, c.info.hiddenByDefault),
-  );
+  const { showDeclined } = useCalendarPreferences();
   const colorOf = new Map(visible.map((c) => [c.key, legible(c.color)]));
   const now = useNow();
   const from = startOfDay(now).getTime();

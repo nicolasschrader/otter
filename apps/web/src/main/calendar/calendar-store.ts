@@ -1,11 +1,9 @@
 import { create } from "zustand";
 import type { Repeat } from "./api";
 import { startOfDay } from "./dates";
+import type { Teammate } from "./preferences";
 
-const SHOWN_KEY = "calendar:shown";
 const TEAM_KEY = "calendar:team";
-
-export type Teammate = { email: string; name: string };
 
 function readTeam(): Teammate[] {
   try {
@@ -22,19 +20,6 @@ function saveTeam(team: Teammate[]): { team: Teammate[] } {
   localStorage.setItem(TEAM_KEY, JSON.stringify(team));
   return { team };
 }
-
-/** Calendars shown or hidden by hand (by calendarKey); the rest follow where they came from. */
-function readShown(): Record<string, boolean> {
-  try {
-    const value = JSON.parse(localStorage.getItem(SHOWN_KEY) ?? "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch {
-    return {};
-  }
-}
-
-export const isShown = (shown: Record<string, boolean>, key: string, hiddenByDefault: boolean) =>
-  shown[key] ?? !hiddenByDefault;
 
 export type DraftEvent = {
   accountId: string;
@@ -56,8 +41,10 @@ type CalendarState = {
   peek: Date | null;
   /** A day to glide to (Today, the mini month); the view takes it and clears it. */
   target: Date | null;
-  shown: Record<string, boolean>;
+  /** People looked at for now (⌘P), until Esc. */
   team: Teammate[];
+  /** The person picker, open to add to a team, or (null) to look at someone for now. */
+  picking: { teamId: string | null } | null;
   selection: Selection | null;
   draft: DraftEvent | null;
   agenda: string | null;
@@ -68,11 +55,9 @@ type CalendarState = {
   setStart: (date: Date) => void;
   setPeek: (date: Date | null) => void;
   goTo: (date: Date) => void;
-  setShown: (key: string, show: boolean) => void;
-  showOnly: (key: string, keys: string[]) => void;
   addTeammate: (teammate: Teammate) => void;
-  removeTeammate: (email: string) => void;
   clearTeam: () => void;
+  setPicking: (picking: { teamId: string | null } | null) => void;
   select: (selection: Selection | null) => void;
   setDraft: (draft: DraftEvent | null) => void;
   setAgenda: (key: string | null) => void;
@@ -84,8 +69,8 @@ export const useCalendar = create<CalendarState>((set) => ({
   free: false,
   peek: null,
   target: null,
-  shown: readShown(),
   team: readTeam(),
+  picking: null,
   selection: null,
   draft: null,
   agenda: null,
@@ -94,26 +79,14 @@ export const useCalendar = create<CalendarState>((set) => ({
   setStart: (date) => set({ date: startOfDay(date), free: true, peek: null }),
   setPeek: (peek) => set({ peek }),
   goTo: (date) => set({ target: startOfDay(date) }),
-  setShown: (key, show) =>
-    set((s) => {
-      const shown = { ...s.shown, [key]: show };
-      localStorage.setItem(SHOWN_KEY, JSON.stringify(shown));
-      return { shown };
-    }),
-  showOnly: (key, keys) =>
-    set((s) => {
-      const shown = { ...s.shown, ...Object.fromEntries(keys.map((k) => [k, k === key])) };
-      localStorage.setItem(SHOWN_KEY, JSON.stringify(shown));
-      return { shown };
-    }),
   addTeammate: (teammate) =>
     set((s) =>
       s.team.some((t) => t.email.toLowerCase() === teammate.email.toLowerCase())
         ? s
         : saveTeam([...s.team, teammate]),
     ),
-  removeTeammate: (email) => set((s) => saveTeam(s.team.filter((t) => t.email !== email))),
   clearTeam: () => set(saveTeam([])),
+  setPicking: (picking) => set({ picking }),
   select: (selection) =>
     set((s) => ({ selection, draft: selection && "draft" in selection ? s.draft : null })),
   setDraft: (draft) => set({ draft, selection: draft ? { draft: true } : null }),

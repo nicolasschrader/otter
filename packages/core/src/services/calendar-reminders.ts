@@ -8,6 +8,7 @@ import * as calendarStore from "./calendar-store.ts";
 import { onCalendarChanged } from "./calendar-sync.ts";
 import { turnedOffMailboxes } from "./mail-sync.ts";
 import { accountLabel } from "./notifier.ts";
+import { getUiPreferences, onUiPreferencesChanged, type UiPreferences } from "./preferences.ts";
 import { getSettings, onSettingsChanged } from "./settings-store.ts";
 
 export const REMINDER_LEAD_MS = 10 * 60_000;
@@ -30,6 +31,27 @@ export function startCalendarReminders(): void {
     clearTimeout(again);
     again = setTimeout(() => void checkReminders(), 1_000);
   });
+  let shownBefore: string | undefined;
+  onUiPreferencesChanged((ui) => {
+    if (ui[SHOWN] === shownBefore) return;
+    shownBefore = ui[SHOWN];
+    void checkReminders();
+  });
+}
+
+const SHOWN = "calendar:shown";
+
+/**
+ * What the Calendar turned on or off (the web app's calendars.ts): a calendar by
+ * `<accountId>|<calendarId>`, a mailbox's whole group by `group:<accountId>`.
+ */
+function shownOf(ui: UiPreferences): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(ui[SHOWN] ?? "{}");
+    return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
 }
 
 /** Events starting in the next check's window, from the calendars each mailbox shows by default. */
@@ -42,18 +64,25 @@ export async function checkReminders(now = Date.now()): Promise<void> {
       (a) => capabilitiesOf(a)?.calendar && !off.has(a.email.toLowerCase()),
     );
     for (const id of pending.keys()) if (!accounts.some((a) => a.id === id)) clearPending(id);
-    for (const account of accounts) checkAccount(account, now);
+    const shown = shownOf(await getUiPreferences());
+    for (const account of accounts) checkAccount(account, now, shown);
   } catch (err) {
     logger.failure("calendar-reminders", "checking for reminders failed", err);
   }
 }
 
 /** From the synced calendars (calendar-sync.ts), so a check costs no request. */
-function checkAccount(account: MailAccount, now: number): void {
+function checkAccount(account: MailAccount, now: number, shown: Record<string, unknown>): void {
   const list = calendarStore.getList(account.id);
   if (!list) return;
+  const on = (calendarId: string, hiddenByDefault: boolean) => {
+    if (shown[`group:${account.id}`] === false) return false;
+    const chosen = shown[`${account.id}|${calendarId}`];
+    return typeof chosen === "boolean" ? chosen : !hiddenByDefault;
+  };
+  // Only the mailbox's own calendars: someone else's shared one, or a subscription, isn't yours to attend.
   const events: CalendarEvent[] = list.calendars
-    .filter((c) => !c.hiddenByDefault)
+    .filter((c) => c.owned && on(c.id, c.hiddenByDefault))
     .flatMap((c) =>
       calendarStore.eventsIn(account.id, c.id, now, now + REMINDER_LEAD_MS + CHECK_MS),
     );

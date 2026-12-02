@@ -34,7 +34,7 @@ import {
   type useCalendarActions,
 } from "./api";
 import { useCalendar, type DraftEvent } from "./calendar-store";
-import type { ListedCalendar } from "./calendar-view";
+import type { ListedCalendar } from "./calendars";
 import { DAY, HOUR, dayKey, durationLabel, startOfDay, timeLabel } from "./dates";
 import { AddMeetingRow, MeetingRow } from "./meeting";
 import { useCalendarPreferences } from "./preferences";
@@ -588,7 +588,10 @@ function TeammateEvent({
   color: string;
   onClose: () => void;
 }) {
-  const name = useCalendar((s) => s.team.find((t) => t.email === event.teammate)?.name);
+  const looking = useCalendar((s) => s.team);
+  const name = [...useCalendarPreferences().teams.flatMap((t) => t.members), ...looking].find(
+    (t) => t.email.toLowerCase() === event.teammate?.toLowerCase(),
+  )?.name;
   return (
     <ReadOnlyEvent
       event={event}

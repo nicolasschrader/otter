@@ -13,7 +13,7 @@ export { mailApi } from "@otter/client/mail/api";
 export { agentApi } from "@otter/client/agents/api";
 export type { ProviderSnapshot, ProvidersState, RuntimeMode } from "@otter/client/agents/api";
 export { useCapabilities } from "@otter/client/mail/capabilities";
-export { useDefaultCalendar } from "../calendar/calendar-view";
+export { useDefaultCalendar } from "../calendar/calendars";
 export type { MessageDetail } from "@otter/client/mail/types";
 export { searchableSetting } from "../settings/settings-search";
 export { PictureError, mailboxPicture } from "../settings/mailbox-picture-image";

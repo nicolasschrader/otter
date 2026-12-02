@@ -160,6 +160,7 @@ async function refreshList(accountId: string): Promise<store.StoredList | null> 
       primary: true,
       writable: true,
       hiddenByDefault: false,
+      owned: true,
       meetings: null,
     };
     list = { calendars: [primary], needsAccess: true, syncedAt: Date.now() };
@@ -172,11 +173,16 @@ async function refreshList(accountId: string): Promise<store.StoredList | null> 
   return list;
 }
 
+/** Old, or kept before calendars said whose they are. */
+const listStale = (list: { syncedAt: number; calendars: CalendarInfo[] }) =>
+  Date.now() - list.syncedAt > LIST_STALE_MS ||
+  list.calendars.some((c) => typeof c.owned !== "boolean");
+
 /** Stored first: the network's answer, when it differs, comes as a change. */
 export async function accountCalendars(accountId: string): Promise<AccountCalendars> {
   const stored = store.getList(accountId);
   const list = stored ?? (await refreshList(accountId).catch(() => null));
-  if (stored && Date.now() - stored.syncedAt > LIST_STALE_MS) syncAccountSoon(accountId, 0);
+  if (stored && listStale(stored)) syncAccountSoon(accountId, 0);
   if (!list) return { accountId, calendars: [], error: "failed" };
   return {
     accountId,
@@ -324,8 +330,7 @@ async function runSync(accountId: string): Promise<void> {
   const epoch = count(epochs, accountId);
   const check = guard(accountId);
   let list = store.getList(accountId);
-  if (!list || list.needsAccess || Date.now() - list.syncedAt > LIST_STALE_MS)
-    list = (await refreshList(accountId)) ?? list;
+  if (!list || list.needsAccess || listStale(list)) list = (await refreshList(accountId)) ?? list;
   if (!list) return;
   let any = false;
   let failed: unknown = null;

@@ -35,6 +35,8 @@ const SYNCED_KEYS = [
   "calendar:meetings-by-default",
   "calendar:default-calendar",
   "calendar:colors",
+  "calendar:teams",
+  "calendar:shown",
   "browser:solve-captchas",
 ] as const;
 
