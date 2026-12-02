@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { startChats, useChats } from "@otter/client/agents/chat-store";
 import { setHost } from "@otter/client/host";
+import { startHeartbeat, startUsage } from "@otter/client/usage";
 import {
   loadSyncedPreferences,
   onSyncedPreferenceArrival,
@@ -14,6 +15,7 @@ import { startWebPresence } from "./agent/web-presence";
 import { closeChatPages } from "@otter/browser/ui/store";
 import { startBrowserUI } from "./browser/browser-host";
 import { agentContribution } from "./extensions/registry";
+import { usageSnapshot, usageTransport } from "./usage";
 
 const marks = new Map<string, string>();
 
@@ -73,7 +75,10 @@ export async function startClient(): Promise<void> {
       return () => toast.close(id);
     },
     agentMark,
+    usage: usageTransport,
   });
+  startUsage();
+  startHeartbeat(usageSnapshot);
   // The browser's first render wears the account's palette.
   if (window.desktopBridge.platform === "web")
     await loadSyncedPreferences(true).catch((err) =>

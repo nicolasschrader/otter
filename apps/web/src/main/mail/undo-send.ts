@@ -1,6 +1,7 @@
 import { toast } from "@otter/ui/components/toast";
 import { MAY_HAVE_BEEN_SENT } from "@otter/client/mail/hooks";
 import { forgetUndo, registerUndo, type UndoAction } from "@otter/client/mail/undo";
+import { track } from "@otter/client/usage";
 
 export const UNDO_SEND_MS = 10_000;
 
@@ -33,7 +34,8 @@ export function sendWithUndo({
     if (state !== "waiting") return;
     state = "cancelled";
     clearTimeout(timer);
-    forgetUndo(undoEntry);
+    // ⌘Z took it already, and counted itself.
+    if (forgetUndo(undoEntry)) track("undo");
     toast.close(toastId);
     console.log("[undoSend:cancelled]", { subject: description });
     void savedDraft().then((draft) => {

@@ -1,3 +1,5 @@
+import type { UsageTransport } from "./usage.ts";
+
 /** What the client asks of the app it runs in. Each app sets it once at startup, before it renders. */
 export type Host = {
   /** This device's own key-value store. `set` can throw when the store is full or refused. */
@@ -14,6 +16,8 @@ export type Host = {
   notice(notice: Notice): () => void;
   /** A kind of agent's mark, as SVG, for the notifications it sends. */
   agentMark(kind: string): string | undefined;
+  /** Where anonymous usage goes once the user agrees (`usage.ts`); absent: this app sends none. */
+  usage?: UsageTransport;
 };
 
 export type Notice = {

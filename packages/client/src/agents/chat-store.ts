@@ -45,6 +45,7 @@ import { placeDelivered } from "./chat-order.ts";
 import type { Citation } from "./chat-cite.ts";
 import { isChatFileLink } from "./chat-links.ts";
 import type { FollowUpBehavior } from "./chat-queue.ts";
+import { track } from "../usage.ts";
 
 export type { ChatTab, ChatTurn };
 
@@ -739,6 +740,7 @@ function startTurn(msg: Outgoing, intent?: ChatTurn["intent"]): void {
     openRequest: requestId,
   }));
   appendExchange(msg.convoId, msg, requestId, intent);
+  track("agent_turn_started", { agent_kind: knownAgent(agent)?.kind ?? "unknown" });
   agentApi
     .send({
       provider: agent,

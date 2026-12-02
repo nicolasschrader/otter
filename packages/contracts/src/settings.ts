@@ -15,6 +15,8 @@ export type AppSettings = {
   readLanguages: string[];
   autoTranslate: boolean;
   errorReports: boolean;
+  /** Anonymous usage (docs/analytics.md): null until the user is asked; follows the Otter account. */
+  usageAnalytics: boolean | null;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -27,4 +29,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   readLanguages: [],
   autoTranslate: false,
   errorReports: true,
+  usageAnalytics: null,
 };

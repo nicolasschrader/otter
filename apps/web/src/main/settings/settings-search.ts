@@ -1,4 +1,5 @@
 import { errorReportsAvailable } from "../error-reports";
+import { usageAvailable } from "../usage";
 import { features } from "../features";
 import { CATEGORY_PANE, availableExtensions } from "../extensions/registry";
 import { osNames } from "../os-names";
@@ -196,6 +197,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     pane: "general",
     available: errorReportsAvailable,
     searchTerms: ["crash diagnostics sentry privacy telemetry bug"],
+  },
+  {
+    id: "usage-analytics",
+    title: "Share anonymous usage",
+    pane: "general",
+    available: usageAvailable,
+    searchTerms: ["analytics telemetry statistics posthog privacy improve tracking"],
   },
   {
     id: "open-source-licenses",

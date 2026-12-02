@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { ActionSheetIOS, Alert, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { sawWelcome } from "../frame/usage-card.tsx";
 import { ImapForm } from "./imap-form.tsx";
 import mark from "./otter-mark.png";
 
@@ -32,6 +33,7 @@ export function WelcomeScreen() {
   const busy = Boolean(signingIn) || gmail.isPending || outlook.isPending;
 
   useEffect(() => {
+    sawWelcome();
     void native.isAppStoreInstall().then((appStore) => setOffersDemo(!appStore));
   }, []);
 

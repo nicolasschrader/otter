@@ -1,4 +1,5 @@
 import { useHandlers, useLatest } from "@otter/client/use-latest";
+import { track } from "@otter/client/usage";
 import { ExtensionDialogs } from "./extensions/slots";
 import { useWorkspaces, workspaceOf } from "./extensions/workspaces";
 import { CALENDAR_SPACE, CHATS_SPACE, workspaceSpace } from "@otter/client/places";
@@ -475,6 +476,9 @@ function MailHome() {
   const [searchTabs, setSearchTabs] = useState<SearchTab[]>([]);
   const [activeSearchId, setActiveSearchId] = useState<string | null>(null);
   const composeOpen = useMatch({ from: "/mail/compose", shouldThrow: false }) !== undefined;
+  useEffect(() => {
+    if (composeOpen) track("compose_opened");
+  }, [composeOpen]);
   // What the new message starts with (a mailto: link from the OS, an address
   // from the reader). The seq keys NewMessageView so one arriving while the
   // composer is open re-seeds it.
@@ -704,6 +708,17 @@ function MailHome() {
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings(settingsRoute ? "settings" : "mail");
   const browserVisible = browserOpen && !settingsRoute && !isChats;
+  useEffect(() => {
+    if (browserVisible) track("browser_opened");
+  }, [browserVisible]);
+  const calendarShown = isCalendar || calendarPanelOpen;
+  useEffect(() => {
+    if (calendarShown) track("calendar_opened");
+  }, [calendarShown]);
+  const openedMessage = mailLoc?.messageId != null;
+  useEffect(() => {
+    if (openedMessage) track("first_conversation_opened");
+  }, [openedMessage]);
   const fullView = browserFull && browserVisible;
   // In full view the mode (Mail…) is a tab beside the pages: shown alone, as they are.
   // Shown until a page is revealed (a link opened): as of which reveal, then.
@@ -1465,6 +1480,7 @@ function MailHome() {
   };
   const openSearch = (q?: string) => {
     console.log("[HomeView:openSearch]", { hasQuery: Boolean(q) });
+    if (q) track("search");
     setSearchTabs((tabs) => {
       const existing = tabs.find((t) => t.id === topSearchId);
       if (existing)
@@ -1519,6 +1535,7 @@ function MailHome() {
   const runSearch = (q: string) => {
     const tab = activeSearch;
     if (!tab) return openSearch(q);
+    if (q.trim()) track("search");
     if (tab.parent && !q.includes(tab.base)) {
       console.log("[HomeView:searchLeavesView]");
       setSearchTabs((tabs) => [

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useLatest } from "@otter/client/use-latest";
+import { track } from "@otter/client/usage";
 import { useQuery } from "@tanstack/react-query";
 import { Popover, PopoverPopup, PopoverTrigger } from "@otter/ui/components/popover";
 import { CheckIcon, ChevronRightIcon, GripVerticalIcon } from "lucide-react";
@@ -139,6 +140,7 @@ export function MailboxesPane({ item }: { item?: string }) {
     const id = newCustomMailboxId();
     const name = customs.some((c) => c.name === "Combined") ? "New mailbox" : "Combined";
     saveCustomMailbox({ id, name, mailboxes: "all" });
+    track("custom_mailbox_created");
     return id;
   };
   // Asked for from elsewhere (the command palette): made once, then shown.
@@ -733,6 +735,7 @@ function SendAsSection({ account }: { account: MailAccount }) {
           aria-label={`${address} has its own mailbox`}
           onCheckedChange={(on) => {
             console.log("[Settings:ownMailbox]", { accountId: account.id, on });
+            if (on) track("alias_mailbox_created");
             void updateAccount
               .mutateAsync({
                 accountId: account.id,

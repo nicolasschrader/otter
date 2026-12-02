@@ -7,6 +7,7 @@ import { ipc } from "@otter/client/bridge";
 import { mailApi, type NotificationsMode } from "@otter/client/mail/api";
 import { useOtterAccount } from "@otter/client/otter-account";
 import { setSyncedPreference } from "@otter/client/preferences";
+import { chooseUsage, useUsageChoice } from "@otter/client/usage";
 import type { ErrorReportsConfig } from "@otter/core";
 import { demo, setDemo } from "@otter/mobile/demo";
 import { useVersionRow } from "@otter/mobile/updates";
@@ -35,7 +36,7 @@ import {
   useTranslationSettings,
   useUpdateTranslationSettings,
 } from "../mail/translation.ts";
-import { fake } from "../core.ts";
+import { fake, usageAvailable } from "../core.ts";
 import { errorReportsAvailable } from "../error-reports.ts";
 import { mailSettingsKey } from "../notifications/use-mail-notifications.ts";
 import { PickerRow } from "./picker-row.tsx";
@@ -201,7 +202,7 @@ export function SettingsScreen() {
           onValueChange={(value) => setSyncedPreference("otter:full-width-rows", String(value))}
         />
       </SettingsSection>
-      {errorReportsAvailable && <SupportSection />}
+      {(errorReportsAvailable || usageAvailable) && <SupportSection />}
       <SettingsSection title="Account" headline>
         {demo ? (
           <SettingsRow
@@ -240,30 +241,44 @@ function SupportSection() {
     onSuccess: (data) => queries.setQueryData(mailSettingsKey, data),
     onError: mailFailure,
   });
+  const usage = useUsageChoice();
   if (!settings.data) return null;
   return (
     <SettingsSection
       title="Support"
       headline
       footer={
-        <>
-          <SettingsFooterText>
-            When something fails, tell Otterware what broke, where and for whom: your Otter account,
-            the screen you were on and what led to it. Never your mail itself, passwords or sign-in
-            tokens.
-          </SettingsFooterText>
-          {config.data && (
-            <SettingsFooterText selectable>Report ID {config.data.reportId}</SettingsFooterText>
-          )}
-        </>
+        errorReportsAvailable && (
+          <>
+            <SettingsFooterText>
+              When something fails, tell Otterware what broke, where and for whom: your Otter
+              account, the screen you were on and what led to it. Never your mail itself, passwords
+              or sign-in tokens.
+            </SettingsFooterText>
+            {config.data && (
+              <SettingsFooterText selectable>Report ID {config.data.reportId}</SettingsFooterText>
+            )}
+          </>
+        )
       }
     >
-      <SettingsSwitchRow
-        icon="ant"
-        title="Send error reports"
-        value={update.isPending ? update.variables : settings.data.errorReports}
-        onValueChange={(value) => update.mutate(value)}
-      />
+      {usageAvailable && (
+        <SettingsSwitchRow
+          icon="chart.bar"
+          title="Share anonymous usage"
+          description="Anonymous counts of what you use, under a random id made on this iPhone. Never your mail, nothing tied to your Otter account. Applies on all your devices signed in to Otter."
+          value={usage === true}
+          onValueChange={(value) => void chooseUsage(value).catch(mailFailure)}
+        />
+      )}
+      {errorReportsAvailable && (
+        <SettingsSwitchRow
+          icon="ant"
+          title="Send error reports"
+          value={update.isPending ? update.variables : settings.data.errorReports}
+          onValueChange={(value) => update.mutate(value)}
+        />
+      )}
     </SettingsSection>
   );
 }

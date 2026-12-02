@@ -36,6 +36,7 @@ import { typeStyle, useTheme } from "@otter/ui-native/theme";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { track } from "@otter/client/usage";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentRef } from "react";
 import {
   ActionSheetIOS,
@@ -90,6 +91,17 @@ export function ComposeScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<Route>();
   const owner = useRecoveryOwner();
+  useEffect(() => {
+    // A link can put anything in `mode`: only the three kinds are counted.
+    const kind =
+      params.mode === "replyAll"
+        ? "reply_all"
+        : params.mode === "reply" || params.mode === "forward"
+          ? params.mode
+          : undefined;
+    if (kind) track("reply_opened", { kind });
+    else if (!params.mode && !params.draft && !params.recovery) track("compose_opened");
+  }, [params.mode, params.draft, params.recovery]);
   const { mailboxes, isPending } = useMailboxes();
   const recovery = useQuery({
     queryKey: ["mail:recovery", owner, params.recovery],

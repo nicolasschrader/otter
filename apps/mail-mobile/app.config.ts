@@ -19,7 +19,16 @@ const config: ExpoConfig = {
   name: "Otter Mail",
   slug: "otter-mail",
   owner: "otterware-app",
-  extra: { eas: { projectId } },
+  // PostHog's public project key and host (docs/analytics.md): release builds and their updates only.
+  extra: {
+    eas: { projectId },
+    ...(production && process.env.OTTER_POSTHOG_KEY
+      ? {
+          posthogKey: process.env.OTTER_POSTHOG_KEY.trim(),
+          posthogHost: process.env.OTTER_POSTHOG_HOST?.trim() || "https://eu.i.posthog.com",
+        }
+      : {}),
+  },
   version: process.env.OTTER_MAIL_RELEASE_VERSION ?? version,
   runtimeVersion: runtimeVersion ?? { policy: "appVersion" },
   // Checked at launch and on coming back after a while, and applied when the app next leaves

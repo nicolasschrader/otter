@@ -26,6 +26,8 @@ import { osNames } from "../os-names";
 import { requestTour, startSetup } from "../onboarding/onboarding";
 import { requestProblemReport } from "../support/report-problem";
 import { errorReportsAvailable } from "../error-reports";
+import { usageAvailable } from "../usage";
+import { chooseUsage, useUsageChoice } from "@otter/client/usage";
 import { OpenSourceLicensesButton } from "./open-source-licenses";
 import { Button } from "@otter/ui/components/button";
 import {
@@ -74,6 +76,7 @@ function GeneralPane() {
   const [launchAtLogin, setLaunchAtLogin] = useState(DEFAULT_SETTINGS.launchAtLogin);
   const [dockBadge, setDockBadge] = useState(DEFAULT_SETTINGS.dockBadgeEnabled);
   const [errorReports, setErrorReports] = useState(DEFAULT_SETTINGS.errorReports);
+  const usage = useUsageChoice();
   const [mailApps, setMailApps] = useState<MailApp[] | null>(null);
   const [defaultMailAppId, setDefaultMailAppId] = useState<string | null>(null);
 
@@ -385,6 +388,25 @@ function GeneralPane() {
                 id="errorReports"
                 checked={errorReports}
                 onCheckedChange={(checked) => void handleErrorReportsChange(checked)}
+              />
+            }
+          />
+        ) : null}
+        {usageAvailable ? (
+          <SettingsRow
+            {...searchableSetting("usage-analytics")}
+            description="Count which features you use and how far setup gets, under a random id made on this device, to help improve Otter. Never your mail, addresses, chats or files, and nothing tied to your Otter account. Your choice applies on every device you're signed in to."
+            control={
+              <Switch
+                id="usageAnalytics"
+                aria-label="Share anonymous usage"
+                checked={usage === true}
+                disabled={usage === undefined}
+                onCheckedChange={(checked) =>
+                  void chooseUsage(checked).catch((error: unknown) =>
+                    toast.error(`Failed to change usage sharing: ${String(error)}`),
+                  )
+                }
               />
             }
           />

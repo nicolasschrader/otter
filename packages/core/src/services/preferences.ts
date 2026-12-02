@@ -84,7 +84,8 @@ const SYNCED_SETTINGS = [
 
 type Section = {
   read(): Promise<unknown>;
-  apply(value: unknown): Promise<void>;
+  /** `changedHere`: whether this device changed the section since the pull began. */
+  apply(value: unknown, changedHere: () => boolean): Promise<void>;
 };
 
 const SECTIONS = {
@@ -102,6 +103,16 @@ const SECTIONS = {
       const settings = await updateSettings(patch);
       if (runs("mail")) configureAutoSync(settings.syncIntervalSeconds);
       broadcast("translation:settingsChanged");
+    },
+  },
+  // Apart from `settings`, so a device pushes it only when its own answer changes: a stale copy
+  // never overwrites a newer one, and a device never asked (null) neither sends nor clears it.
+  usage: {
+    read: async () => (await getSettings()).usageAnalytics ?? undefined,
+    async apply(value, changedHere) {
+      // Decided in the settings' turn: an answer given here meanwhile is never written over.
+      if (typeof value === "boolean")
+        await updateSettings(() => (changedHere() ? {} : { usageAnalytics: value }));
     },
   },
   keybindings: {
@@ -254,7 +265,7 @@ export async function pullPreferences(): Promise<void> {
     synced.set(name, json);
     if (JSON.stringify(await SECTIONS[name].read()) === json) continue;
     try {
-      await SECTIONS[name].apply(value);
+      await SECTIONS[name].apply(value, () => changedMeanwhile(name));
     } catch (err) {
       logger.failure("preferences", `Couldn't apply ${name}`, err);
     }

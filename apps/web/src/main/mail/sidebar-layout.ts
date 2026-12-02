@@ -91,6 +91,8 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+export const getSidebarLayout = read;
+
 export function useSidebarLayout(): SidebarLayout {
   return useSyncExternalStore(subscribe, read);
 }

@@ -35,6 +35,7 @@ import {
   MailPopover,
   RecentsCard,
 } from "../frame/mail-bar.tsx";
+import { UsageCard } from "../frame/usage-card.tsx";
 import { usePreference } from "../settings/preferences.ts";
 import { confirmDelete, useMailActions, type MailAction } from "./mail-actions.tsx";
 import { MailRow } from "./mail-row.tsx";
@@ -192,26 +193,33 @@ export function CustomMailboxScreen({
         onRefresh={() => void syncNow()}
         refreshing={refreshing}
         ListHeaderComponent={
-          <View style={styles.filters}>
-            {["All", "Unread"].map((filter, index) => {
-              const active = unreadOnly === Boolean(index);
-              return (
-                <Pressable
-                  key={filter}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setUnreadOnly(Boolean(index))}
-                  style={[
-                    styles.filter,
-                    active && { backgroundColor: alpha(theme.colors.foreground, 0.08) },
-                  ]}
-                >
-                  <Text size="md" weight="medium" color={active ? "foreground" : "mutedForeground"}>
-                    {filter}
-                  </Text>
-                </Pressable>
-              );
-            })}
+          <View style={styles.listTop}>
+            <UsageCard />
+            <View style={styles.filters}>
+              {["All", "Unread"].map((filter, index) => {
+                const active = unreadOnly === Boolean(index);
+                return (
+                  <Pressable
+                    key={filter}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setUnreadOnly(Boolean(index))}
+                    style={[
+                      styles.filter,
+                      active && { backgroundColor: alpha(theme.colors.foreground, 0.08) },
+                    ]}
+                  >
+                    <Text
+                      size="md"
+                      weight="medium"
+                      color={active ? "foreground" : "mutedForeground"}
+                    >
+                      {filter}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         }
         ListEmptyComponent={
@@ -403,13 +411,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   heading: { flex: 1, paddingVertical: 3, alignItems: "flex-start" },
-  filters: {
-    flexDirection: "row",
-    gap: 3,
-    paddingTop: 10,
-    paddingBottom: 8,
-    paddingHorizontal: 16,
-  },
+  listTop: { gap: 7, paddingHorizontal: 16 },
+  filters: { flexDirection: "row", gap: 3, paddingTop: 10, paddingBottom: 8 },
   filter: {
     minHeight: 36,
     paddingHorizontal: 16,

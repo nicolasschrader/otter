@@ -7,6 +7,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { ipc, task } from "@otter/client/bridge";
+import { track } from "@otter/client/usage";
 import { toast } from "@otter/ui/components/toast";
 import { DAY, addDays } from "./dates";
 
@@ -340,6 +341,7 @@ export function useCalendarActions() {
           input,
           notify,
         });
+        track("event_created");
         const event = withTimes(ref.accountId, ref.calendarId, made);
         patchCache((events) => [...events, event]);
         settle();

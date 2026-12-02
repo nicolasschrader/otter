@@ -439,10 +439,12 @@ On iPhone, the bottom holds a pill with the mailbox's picture (tap for every mai
 | Return local-agent drafts and findings to the report preview                 | ✓   | —   | —      |
 | Download diagnostics as a file and import an agent's Markdown draft          | ✓   | ✓   | —      |
 | Error reports and tracing (Sentry), off in Settings → General                | ✓   | ✓   | ✓      |
+| Anonymous usage analytics (PostHog), opt-in: setup, Settings → General       | ✓   | ✓   | ✓      |
 | Open-source licenses (Settings → General, About; Settings on the iPhone)     | ✓   | ✓   | ✓      |
 
 The support playbook covers diagnosis, duplicate detection, issue review, and
-optional fix PRs. See [support.md](support.md); error reports, [error-reports.md](error-reports.md).
+optional fix PRs. See [support.md](support.md); error reports, [error-reports.md](error-reports.md);
+usage analytics, [analytics.md](analytics.md).
 
 ## Agents
 

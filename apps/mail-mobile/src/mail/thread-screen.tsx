@@ -12,6 +12,7 @@ import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { track } from "@otter/client/usage";
 import { useEffect, useRef, useState } from "react";
 import { ActionSheetIOS, LayoutAnimation, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -39,6 +40,7 @@ export function ThreadScreen() {
     label: string;
     thread: string;
   }>();
+  useEffect(() => track("first_conversation_opened"), []);
   return (
     <Conversation
       key={JSON.stringify([account, thread])}

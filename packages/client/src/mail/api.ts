@@ -1,4 +1,5 @@
 import { ipc, task } from "../bridge.ts";
+import { track, trackSetting } from "../usage.ts";
 import type { AliasMailbox, ImapSettings } from "@otter/contracts";
 import type { NotificationConnection } from "@otter/contracts/relay";
 import type { AgentNotificationsMode } from "../agents/api.ts";
@@ -167,6 +168,7 @@ export type SyncSettings = {
   launchAtLogin: boolean;
   dockBadgeEnabled: boolean;
   errorReports: boolean;
+  usageAnalytics: boolean | null;
 };
 
 export type AddImapAccountParams = {
@@ -175,6 +177,14 @@ export type AddImapAccountParams = {
   password: string;
   imap: ImapSettings;
 };
+
+const syncing = new Set<string>();
+
+async function added<T>(provider: "gmail" | "outlook" | "imap", adding: Promise<T>): Promise<T> {
+  const account = await adding;
+  if (account) track("mailbox_added", { provider });
+  return account;
+}
 
 export const mailApi = {
   notificationConnections: (): Promise<{
@@ -188,17 +198,17 @@ export const mailApi = {
   listAccounts: (): Promise<MailAccount[]> => ipc("gmail:listAccounts"),
 
   addAccount: (email?: string): Promise<MailAccount | null> =>
-    ipc("gmail:addAccount", email ? { email } : undefined),
+    added("gmail", ipc("gmail:addAccount", email ? { email } : undefined)),
   refreshSignatures: (): Promise<void> => ipc("gmail:refreshSignatures"),
   cancelAddAccount: (): Promise<void> => ipc("gmail:cancelAddAccount"),
   addOutlookAccount: (email?: string): Promise<MailAccount | null> =>
-    ipc("gmail:addOutlookAccount", email ? { email } : undefined),
+    added("outlook", ipc("gmail:addOutlookAccount", email ? { email } : undefined)),
   mailProviders: (): Promise<{ outlook: boolean }> => ipc("gmail:mailProviders"),
 
   discoverImap: (email: string): Promise<ImapSettings | null> =>
     ipc("gmail:discoverImap", { email }),
   addImapAccount: (params: AddImapAccountParams): Promise<MailAccount> =>
-    ipc("gmail:addImapAccount", params),
+    added("imap", ipc("gmail:addImapAccount", params)),
   signInImap: (accountId: string, password: string): Promise<void> =>
     ipc("gmail:signInImap", { accountId, password }),
 
@@ -300,14 +310,22 @@ export const mailApi = {
     ipc("gmail:listSchedules"),
   cancelSchedule: (id: string): Promise<"cancelled" | "sent" | undefined> =>
     task("gmail:cancelSchedule", { id }),
-  snoozeThread: (accountId: string, threadId: string, dueAt: number): Promise<void> =>
-    task("gmail:snoozeThread", { accountId, threadId, dueAt }),
-  sendMessage: (
+  snoozeThread: async (accountId: string, threadId: string, dueAt: number): Promise<void> => {
+    await task("gmail:snoozeThread", { accountId, threadId, dueAt });
+    track("snooze");
+  },
+  sendMessage: async (
     params: SendMessageParams,
-  ): Promise<{ ok: boolean; pending?: boolean; uncertain?: boolean }> =>
-    params.scheduledAt === undefined
-      ? ipc("gmail:sendMessage", params)
-      : task("gmail:scheduleMessage", params),
+  ): Promise<{ ok: boolean; pending?: boolean; uncertain?: boolean }> => {
+    const result = await (params.scheduledAt === undefined
+      ? ipc<{ ok: boolean; pending?: boolean; uncertain?: boolean }>("gmail:sendMessage", params)
+      : task<{ ok: boolean; pending?: boolean; uncertain?: boolean }>(
+          "gmail:scheduleMessage",
+          params,
+        ));
+    if (result.ok) track(params.scheduledAt === undefined ? "message_sent" : "send_scheduled");
+    return result;
+  },
 
   saveDraft: (params: SaveDraftParams): Promise<SaveDraftResult> => ipc("gmail:saveDraft", params),
 
@@ -367,14 +385,21 @@ export const mailApi = {
 
   syncAccount: (accountId: string): Promise<SyncStatus> => ipc("gmail:syncAccount", { accountId }),
 
-  getSyncStatus: (accountId: string): Promise<SyncStatus> =>
-    ipc("gmail:getSyncStatus", { accountId }),
+  getSyncStatus: async (accountId: string): Promise<SyncStatus> => {
+    const status = await ipc<SyncStatus>("gmail:getSyncStatus", { accountId });
+    // Seen finishing here: a mailbox synced before the user agreed isn't a first sync.
+    if (!status.fullSyncDone) syncing.add(accountId);
+    else if (syncing.delete(accountId)) track("first_sync_done");
+    return status;
+  },
 
   getSenderAvatar: (accountId: string, email: string): Promise<{ dataUrl: string | null }> =>
     ipc("gmail:getSenderAvatar", { accountId, email }),
 
   getSyncSettings: (): Promise<SyncSettings> => ipc("settings:get"),
 
-  setSyncSettings: (params: Partial<SyncSettings>): Promise<SyncSettings> =>
-    ipc("settings:set", params),
+  setSyncSettings: (params: Partial<SyncSettings>): Promise<SyncSettings> => {
+    for (const [key, value] of Object.entries(params)) trackSetting(key, value);
+    return ipc("settings:set", params);
+  },
 };

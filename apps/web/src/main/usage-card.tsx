@@ -1,0 +1,37 @@
+import { chooseUsage, useUsageChoice } from "@otter/client/usage";
+import { Button } from "@otter/ui/components/button";
+import { toast } from "@otter/ui/components/toast";
+import { ChartColumnIcon } from "lucide-react";
+
+import { usageAvailable } from "./usage";
+
+/** Asks once, beside the mail, whoever set up Otter before it asked during setup. */
+export function UsageCard() {
+  const choice = useUsageChoice();
+  if (!usageAvailable || choice !== null) return null;
+  const choose = (yes: boolean) =>
+    void chooseUsage(yes).catch((error: unknown) =>
+      toast.error(`Could not save: ${String(error)}`),
+    );
+  return (
+    <div className="mx-(--sidebar-content-inset) mb-1 rounded-xl border border-border/60 bg-card px-3 py-2.5">
+      <div className="flex items-center gap-2">
+        <ChartColumnIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        <p className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+          Help improve Otter
+        </p>
+      </div>
+      <p className="mt-1 text-xs leading-4 text-muted-foreground">
+        Share anonymous usage, never your mail.
+      </p>
+      <div className="mt-2 grid grid-cols-2 gap-1.5">
+        <Button size="xs" onClick={() => choose(true)}>
+          Share
+        </Button>
+        <Button size="xs" onClick={() => choose(false)}>
+          Don't share
+        </Button>
+      </div>
+    </div>
+  );
+}

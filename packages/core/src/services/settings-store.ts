@@ -19,9 +19,23 @@ export function onSettingsChanged(listener: SettingsListener): void {
   listeners.add(listener);
 }
 
-export async function updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
-  const updated = { ...(await getSettings()), ...patch };
-  await writeJson("settings.json", updated);
-  for (const listener of listeners) listener(updated, patch);
-  return updated;
+let writes: Promise<unknown> = Promise.resolve();
+
+/**
+ * One at a time, so a change made meanwhile (turning usage off) is never written back over. A
+ * function decides its patch when its turn comes.
+ */
+export function updateSettings(
+  change: Partial<AppSettings> | ((settings: AppSettings) => Partial<AppSettings>),
+): Promise<AppSettings> {
+  const update = writes.then(async () => {
+    const settings = await getSettings();
+    const patch = typeof change === "function" ? change(settings) : change;
+    const updated = { ...settings, ...patch };
+    await writeJson("settings.json", updated);
+    for (const listener of listeners) listener(updated, patch);
+    return updated;
+  });
+  writes = update.catch(() => {});
+  return update;
 }

@@ -46,6 +46,7 @@ import { AgentAvatar } from "../agents/agent-avatar.tsx";
 import { useHideBars } from "../frame/frame-store.ts";
 import { openChat } from "../frame/navigation.ts";
 import { useBottomBarInset } from "../frame/tab-root.tsx";
+import { UsageCard } from "../frame/usage-card.tsx";
 import { DraftRow, ListedChat, SearchedChat } from "./chat-list-rows.tsx";
 import { SearchField } from "./search-field.tsx";
 import { SelectionBar } from "./selection-bar.tsx";
@@ -362,6 +363,11 @@ export function ChatsScreen() {
                   <SearchField prompt="Search chats" text={query} onChange={setQuery} autoFocus />
                 </View>
               ) : null}
+              {needle || selecting ? null : (
+                <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+                  <UsageCard />
+                </View>
+              )}
               {header}
             </>
           }
