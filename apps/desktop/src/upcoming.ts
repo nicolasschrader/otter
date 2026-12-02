@@ -47,7 +47,7 @@ export function menuBarItems(
     ...(today.length
       ? today.flatMap((event): MenuItemConstructorOptions[] => {
           const link = event.meetingLink;
-          return link
+          return link && /^https:\/\//i.test(link)
             ? [
                 item(event),
                 {

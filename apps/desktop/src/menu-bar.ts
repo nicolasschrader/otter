@@ -46,7 +46,8 @@ function render(): void {
   }
   const now = Date.now();
   const items = menuBarItems(events, now, actions);
-  const key = JSON.stringify(items.map((item: MenuItemConstructorOptions) => item.label));
+  // What it says and what each item opens.
+  const key = JSON.stringify([items.map((item: MenuItemConstructorOptions) => item.label), events]);
   menuBar.show(menuBarTitle(events, now), key === shownMenu ? null : items);
   shownMenu = key;
   tick = setTimeout(render, 60_000 - (now % 60_000) + 50);
