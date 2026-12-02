@@ -52,6 +52,8 @@ export type CalendarInfo = {
   primary: boolean;
   writable: boolean;
   hiddenByDefault: boolean;
+  /** The mailbox's own, not someone else's shared with it or a subscription. */
+  owned: boolean;
   /** The online meeting it can add to its events, if any. */
   meetings: MeetingService | null;
 };
@@ -68,6 +70,10 @@ export type CalendarRef = { accountId: string; calendarId: string; writable: boo
 
 export const calendarKey = (ref: { accountId: string; calendarId: string }) =>
   `${ref.accountId}|${ref.calendarId}`;
+
+/** A person's busy blocks, as one calendar, whatever case their address was typed in. */
+export const personKey = (email: string) =>
+  calendarKey({ accountId: `person:${email.toLowerCase()}`, calendarId: "busy" });
 
 export type CalEvent = CalendarEvent & {
   accountId: string;
@@ -141,7 +147,7 @@ export function useTeamEvents(accountIds: string[], emails: string[], from: numb
       });
       const events: CalEvent[] = found.flatMap(({ email, blocks }) =>
         (blocks ?? []).map((b, i) => ({
-          ...withTimes(`team:${email}`, "busy", {
+          ...withTimes(`person:${email.toLowerCase()}`, "busy", {
             id: `${email}:${i}:${b.start}`,
             title: b.title ?? "Busy",
             start: b.start,

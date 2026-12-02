@@ -3,6 +3,8 @@ import type { CalendarEvent } from "../providers/provider.ts";
 
 const notify = vi.fn();
 let events: CalendarEvent[] = [];
+let shared: CalendarEvent[] = [];
+let shown: Record<string, boolean> = {};
 let reminders = true;
 
 vi.mock("../platform.ts", () => ({ platform: () => ({ notify }) }));
@@ -17,17 +19,25 @@ vi.mock("./mail-sync.ts", () => ({ turnedOffMailboxes: () => new Set() }));
 vi.mock("./notifier.ts", () => ({ accountLabel: (a: { name: string }) => a.name }));
 vi.mock("../providers/index.ts", () => ({ capabilitiesOf: () => ({ calendar: true }) }));
 vi.mock("./calendar-sync.ts", () => ({ onCalendarChanged: () => {} }));
+vi.mock("./preferences.ts", () => ({
+  getUiPreferences: async () => ({ "calendar:shown": JSON.stringify(shown) }),
+  onUiPreferencesChanged: () => () => {},
+}));
 vi.mock("./calendar-store.ts", () => ({
   getList: () => ({
     calendars: [
-      { id: "primary", hiddenByDefault: false },
-      { id: "team", hiddenByDefault: false },
-      { id: "holidays", hiddenByDefault: true },
+      { id: "primary", hiddenByDefault: false, owned: true },
+      { id: "colleague", hiddenByDefault: false, owned: false },
+      { id: "holidays", hiddenByDefault: true, owned: true },
     ],
     syncedAt: 0,
   }),
   eventsIn: (_: string, calendarId: string) =>
-    calendarId === "holidays" ? [event("Holiday", 30)] : events,
+    calendarId === "holidays"
+      ? [event("Holiday", 12)]
+      : calendarId === "colleague"
+        ? shared
+        : events,
 }));
 
 const { checkReminders } = await import("./calendar-reminders.ts");
@@ -48,6 +58,9 @@ const event = (title: string, inMinutes: number, extra: Partial<CalendarEvent> =
 
 afterEach(() => {
   notify.mockReset();
+  events = [];
+  shared = [];
+  shown = {};
   reminders = true;
   vi.useRealTimers();
 });
@@ -81,6 +94,33 @@ describe("calendar reminders", () => {
     vi.useFakeTimers({ now: NOW });
     reminders = false;
     events = [event("Review", 5)];
+    await checkReminders(NOW);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("reminds only of your own calendars' events, not a colleague's shared with you", async () => {
+    vi.useFakeTimers({ now: NOW });
+    shared = [event("Their 1:1", 12)];
+    await checkReminders(NOW);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("follows what the Calendar turned on and off", async () => {
+    vi.useFakeTimers({ now: NOW });
+    events = [event("Retro", 12)];
+    shown = { "me@work.com|primary": false, "me@work.com|holidays": true };
+    await checkReminders(NOW);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ subtitle: "Holiday" }));
+  });
+
+  it("says nothing of a mailbox whose group is hidden", async () => {
+    vi.useFakeTimers({ now: NOW });
+    events = [event("Planning", 12)];
+    shown = { "group:me@work.com": false };
     await checkReminders(NOW);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(notify).not.toHaveBeenCalled();

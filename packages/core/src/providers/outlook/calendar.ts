@@ -263,13 +263,14 @@ type ApiCalendar = {
   color?: string;
   isDefaultCalendar?: boolean;
   canEdit?: boolean;
+  owner?: { address?: string };
   allowedOnlineMeetingProviders?: string[];
 };
 
 export async function listCalendars(accountId: string): Promise<CalendarInfo[]> {
   const data = await calendarGraph<{ value?: ApiCalendar[] }>(
     accountId,
-    "/me/calendars?$select=id,name,hexColor,color,isDefaultCalendar,canEdit,allowedOnlineMeetingProviders&$top=100",
+    "/me/calendars?$select=id,name,hexColor,color,isDefaultCalendar,canEdit,owner,allowedOnlineMeetingProviders&$top=100",
   );
   return (data.value ?? [])
     .map((c) => ({
@@ -279,6 +280,8 @@ export async function listCalendars(accountId: string): Promise<CalendarInfo[]> 
       primary: Boolean(c.isDefaultCalendar),
       writable: c.canEdit !== false,
       hiddenByDefault: false,
+      owned:
+        Boolean(c.isDefaultCalendar) || c.owner?.address?.toLowerCase() === accountId.toLowerCase(),
       // Work and school mailboxes; personal ones have no Teams meetings to add.
       meetings: c.allowedOnlineMeetingProviders?.includes("teamsForBusiness")
         ? ("teams" as const)

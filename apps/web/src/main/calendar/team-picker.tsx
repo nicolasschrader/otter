@@ -2,14 +2,22 @@ import { useEffect, useState } from "react";
 import { SearchIcon } from "lucide-react";
 import { mailApi } from "@otter/client/mail/api";
 import type { ContactSuggestion } from "@otter/client/mail/types";
-import { useCalendar, type Teammate } from "./calendar-store";
+import type { Teammate } from "./preferences";
 import { Kbd } from "@otter/ui/components/kbd";
 import { cn } from "@otter/ui/lib/utils";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function TeamPicker({ onClose }: { onClose: () => void }) {
-  const addTeammate = useCalendar((s) => s.addTeammate);
+export function TeamPicker({
+  team,
+  onPick,
+  onClose,
+}: {
+  /** The team they join; none, they're only looked at for now. */
+  team: string | undefined;
+  onPick: (teammate: Teammate) => void;
+  onClose: () => void;
+}) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<ContactSuggestion[]>([]);
   const [highlight, setHighlight] = useState(0);
@@ -45,7 +53,7 @@ export function TeamPicker({ onClose }: { onClose: () => void }) {
   const at = Math.min(highlight, Math.max(options.length - 1, 0));
   const pick = (teammate: Teammate | undefined) => {
     if (!teammate) return;
-    addTeammate(teammate);
+    onPick(teammate);
     onClose();
   };
 
@@ -58,7 +66,7 @@ export function TeamPicker({ onClose }: { onClose: () => void }) {
     >
       <div
         role="dialog"
-        aria-label="Show a teammate's calendar"
+        aria-label={team ? `Add to ${team}` : "Show a teammate's calendar"}
         className="flex h-fit w-[520px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border/70 text-foreground shadow-[0_24px_60px_-20px_rgb(0_0_0/55%)] animate-calendar-pop [background:linear-gradient(var(--popover),var(--popover)),var(--canvas)] margin:shadow-none margin:border-overlay-edge"
       >
         <div className="flex h-12 items-center gap-3 px-4">
@@ -66,7 +74,7 @@ export function TeamPicker({ onClose }: { onClose: () => void }) {
           <input
             autoFocus
             value={query}
-            placeholder="Show a teammate's calendar…"
+            placeholder={team ? `Add someone to ${team}…` : "Show a teammate's calendar…"}
             onChange={(e) => {
               setQuery(e.target.value);
               setHighlight(0);

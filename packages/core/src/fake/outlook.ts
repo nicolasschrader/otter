@@ -1370,6 +1370,7 @@ function calendars(box: Mailbox, req: Req, rest: string[]): Answer {
           color: "auto",
           isDefaultCalendar: true,
           canEdit: true,
+          owner: { name: box.name, address: box.email },
           allowedOnlineMeetingProviders: ["teamsForBusiness"],
         },
         {
@@ -1379,6 +1380,8 @@ function calendars(box: Mailbox, req: Req, rest: string[]): Answer {
           color: "lightGreen",
           isDefaultCalendar: false,
           canEdit: true,
+          // Shared with the mailbox, which can edit it: still not its own.
+          owner: { name: "Contoso Team", address: `team@${domainOf(box.email)}` },
           allowedOnlineMeetingProviders: ["teamsForBusiness"],
         },
         {
@@ -1387,6 +1390,7 @@ function calendars(box: Mailbox, req: Req, rest: string[]): Answer {
           hexColor: "#e3008c",
           isDefaultCalendar: false,
           canEdit: false,
+          owner: { name: "Calendar", address: "calendar@microsoft.example" },
         },
       ],
     });
@@ -1432,6 +1436,9 @@ function getSchedule(req: Req): Answer {
     startTime?: { dateTime: string };
     endTime?: { dateTime: string };
   };
+  // As Graph: at most 20 people a request.
+  if ((body.schedules?.length ?? 0) > 20)
+    return badRequest("The number of schedules must be at most 20.");
   const from = Date.parse(`${body.startTime?.dateTime ?? ""}Z`);
   const to = Date.parse(`${body.endTime?.dateTime ?? ""}Z`);
   return ok({

@@ -119,6 +119,8 @@ export type CalendarInfo = {
   writable: boolean;
   /** Turned off where it came from (Google's unchecked calendars). */
   hiddenByDefault: boolean;
+  /** The mailbox's own, not someone else's shared with it or a subscription: only these remind. */
+  owned: boolean;
   meetings: MeetingService | null;
 };
 

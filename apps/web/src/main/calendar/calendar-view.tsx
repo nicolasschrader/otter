@@ -1,25 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useLatest } from "@otter/client/use-latest";
 import { AllowAccessButton } from "../mail/allow-access";
-import { getAccountColor, getAccountDisplayName } from "@otter/client/mail/account-style";
+import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { isModClick } from "../keybindings/keys";
 import { isTypingTarget } from "../mail/keyboard";
 import type { MailAccount } from "@otter/client/mail/types";
-import { useAccounts } from "@otter/client/mail/hooks";
 import {
   calendarKey,
+  personKey,
   useCachedEvent,
   hasGuests,
   useCalendarActions,
   useCalendarEvents,
-  useCalendarLists,
   useSyncWhileShown,
   useTeamEvents,
-  type AccountCalendars,
-  type CalendarInfo,
 } from "./api";
-import { isShown, useCalendar } from "./calendar-store";
+import { useCalendar } from "./calendar-store";
 import { useCalendarPreferences } from "./preferences";
 import {
   addDays,
@@ -35,6 +32,8 @@ import {
 import { AgendaDrawer } from "./agenda";
 import { EventPanel } from "./event-panel";
 import { TeamPicker } from "./team-picker";
+import { addToTeam } from "./teams";
+import { defaultCalendarOf, useCalendars } from "./calendars";
 import { MonthGrid } from "./month-grid";
 import { TimeGrid } from "./time-grid";
 import {
@@ -76,66 +75,12 @@ function CalendarTitle({
   return <h1 className="shrink-0 text-sm font-semibold text-foreground">{monthTitle(middle)}</h1>;
 }
 
-/** Where new events go: the calendar picked in the sidebar, else the first primary one that takes them. */
-export function defaultCalendarOf(
-  calendars: ListedCalendar[],
-  chosen: string,
-): ListedCalendar | undefined {
-  const writable = calendars.filter((c) => c.info.writable);
-  return (
-    writable.find((c) => c.key === chosen) ?? writable.find((c) => c.info.primary) ?? writable[0]
-  );
-}
-
-/** Where new events go, among the calendars the Calendar shows. */
-export function useDefaultCalendar(): { accountId: string; calendarId: string } | null {
-  const accounts = calendarAccounts(useAccounts().data ?? []);
-  const { defaultCalendar, colors } = useCalendarPreferences();
-  const shown = useCalendar((s) => s.shown);
-  const lists = useCalendarLists(accounts.map((a) => a.id)).data;
-  const visible = listedCalendars(accounts, lists, colors).filter((c) =>
-    isShown(shown, c.key, c.info.hiddenByDefault),
-  );
-  const target = defaultCalendarOf(visible, defaultCalendar);
-  return target ? { accountId: target.account.id, calendarId: target.info.id } : null;
-}
-
 /** A near-black calendar color (a mailbox colored black) lifted toward the text, so it reads on a dark canvas. */
 export function legible(hex: string): string {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const luminance = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
   return luminance < 0.12 ? `color-mix(in srgb, ${hex} 45%, var(--color-foreground))` : hex;
 }
-
-export const TEAM_COLORS = ["#34c759", "#af52de", "#ff9500", "#00c7be", "#ff2d55", "#5856d6"];
-
-export type ListedCalendar = {
-  account: MailAccount;
-  info: CalendarInfo;
-  key: string;
-  color: string;
-};
-
-export function listedCalendars(
-  accounts: MailAccount[],
-  lists: AccountCalendars[] | undefined,
-  colors: Record<string, string> = {},
-): ListedCalendar[] {
-  return accounts.flatMap((account) =>
-    (lists?.find((l) => l.accountId === account.id)?.calendars ?? []).map((info) => {
-      const key = calendarKey({ accountId: account.id, calendarId: info.id });
-      return {
-        account,
-        info,
-        key,
-        color: colors[key] ?? (info.primary || !info.color ? getAccountColor(account) : info.color),
-      };
-    }),
-  );
-}
-
-export const calendarAccounts = (accounts: MailAccount[]) =>
-  accounts.filter((a) => a.capabilities?.calendar && !a.signedOut);
 
 function AllowCalendarAccess({ accounts }: { accounts: MailAccount[] }) {
   const names = accounts.map(getAccountDisplayName);
@@ -173,7 +118,6 @@ export function CalendarView({
 }) {
   const date = useCalendar((s) => s.date);
   const setDate = useCalendar((s) => s.setDate);
-  const shown = useCalendar((s) => s.shown);
   const selection = useCalendar((s) => s.selection);
   const draft = useCalendar((s) => s.draft);
   const select = useCalendar((s) => s.select);
@@ -185,12 +129,9 @@ export function CalendarView({
     showWeekends,
     showDeclined,
     defaultCalendar: chosenDefault,
-    colors: chosenColors,
+    teams,
   } = useCalendarPreferences();
-  const calendars = calendarAccounts(accounts);
-  const lists = useCalendarLists(calendars.map((a) => a.id)).data;
-  const listed = listedCalendars(calendars, lists, chosenColors);
-  const visible = listed.filter((c) => isShown(shown, c.key, c.info.hiddenByDefault));
+  const { mailboxes: calendars, lists, listed, visible, people } = useCalendars(accounts);
   const refs = visible.map((c) => ({
     accountId: c.account.id,
     calendarId: c.info.id,
@@ -212,11 +153,12 @@ export function CalendarView({
   const to = addDays(strip[strip.length - 1], 1).getTime();
   const stepGrid = useRef<((days: number) => void) | null>(null);
   const { data } = useCalendarEvents(refs, from, to);
-  const team = useCalendar((s) => s.team);
-  const [picking, setPicking] = useState(false);
+  const picking = useCalendar((s) => s.picking);
+  const setPicking = useCalendar((s) => s.setPicking);
+  const peopleKeys = new Set(people.map((p) => p.key));
   const teamData = useTeamEvents(
     calendars.map((a) => a.id),
-    team.map((t) => t.email),
+    people.map((t) => t.email),
     from,
     to,
   ).data;
@@ -224,14 +166,12 @@ export function CalendarView({
     ...(data?.events ?? []).filter(
       (e) => visibleKeys.has(calendarKey(e)) && (showDeclined || e.response !== "declined"),
     ),
-    ...(team.length ? (teamData?.events ?? []) : []),
+    // While the schedules of who's shown now load, the last ones stay: without who was just hidden.
+    ...(teamData?.events ?? []).filter((e) => peopleKeys.has(calendarKey(e))),
   ];
   const colors = new Map<string, string>([
     ...listed.map((c): [string, string] => [c.key, c.color]),
-    ...team.map((t, i): [string, string] => [
-      calendarKey({ accountId: `team:${t.email}`, calendarId: "busy" }),
-      TEAM_COLORS[i % TEAM_COLORS.length]!,
-    ]),
+    ...people.map((t): [string, string] => [t.key, t.color]),
   ]);
   const colorOf = (key: string) => legible(colors.get(key) ?? "#8a8a8a");
   const defaultTarget = defaultCalendarOf(visible, chosenDefault);
@@ -297,7 +237,7 @@ export function CalendarView({
     const down = (e: KeyboardEvent) => {
       if (isModClick(e) && !e.altKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
-        setPicking(true);
+        useCalendar.getState().setPicking({ teamId: null });
         return;
       }
       if (
@@ -351,8 +291,8 @@ export function CalendarView({
   const needsAccess = calendars.filter((account) =>
     [
       ...(lists ?? []).filter((l) => l.needsAccess).map((l) => l.accountId),
-      ...(team.length ? (teamData?.schedules ?? []) : [])
-        .filter((s) => s.error === "noAccess")
+      ...(teamData?.schedules ?? [])
+        .filter((s) => s.error === "noAccess" && peopleKeys.has(personKey(s.email)))
         .map((s) => s.accountId),
     ].includes(account.id),
   );
@@ -472,7 +412,17 @@ export function CalendarView({
               actions={actions}
             />
           ) : null}
-          {picking ? <TeamPicker onClose={() => setPicking(false)} /> : null}
+          {picking ? (
+            <TeamPicker
+              team={picking.teamId ? teams.find((t) => t.id === picking.teamId)?.name : undefined}
+              onPick={(teammate) =>
+                picking.teamId
+                  ? addToTeam(picking.teamId, teammate)
+                  : useCalendar.getState().addTeammate(teammate)
+              }
+              onClose={() => setPicking(null)}
+            />
+          ) : null}
         </div>
       </div>
     </div>
