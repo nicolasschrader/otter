@@ -32,8 +32,8 @@ all of it, with the same tools you use.
 
 **Mail**: Gmail, Outlook and IMAP from a local cache, made for the keyboard.
 
-- Several mailboxes side by side, with Gmail labels, Outlook folders and categories, and saved
-  views that filter across all of them
+- Several mailboxes side by side, with Gmail labels, Outlook folders and categories, and custom
+  mailboxes that combine several of them (a Combined inbox, or Work from three accounts)
 - A local SQLite cache with full-text search, so mail opens instantly and works offline
 - New mail the moment it lands, with notifications, a Dock unread badge, and iPhone alerts for
   verified arrivals (previews fetched on the phone)
@@ -61,7 +61,7 @@ Bring your own. Otter is where you see them, answer them and hand them work.
 - Claude Code and Codex on your Mac, OpenClaw and Hermes on your own gateway, and your varys agent
 - A chat over the mail in front of you (⌘E), or a workspace with everything it read and made in
   tabs; chats follow your Otter account to every device
-- Otter's tools for mail, calendar, themes and views, asking before anything it can't undo
+- Otter's tools for mail, calendar and themes, asking before anything it can't undo
 - Otter's tools for any other agent on your Mac (Cursor, a terminal's Claude Code, …) over MCP,
   with a read-only, safe or full-access token
 - **Scheduled** (coming to Agents): what your agents run on a schedule lands in Otter, each run
@@ -76,7 +76,7 @@ Mac releases support Apple Silicon Macs (arm64).
 
 | Feature                                                       | Mac app                                     | Web app in Chrome                              | Web app in other browsers                      |
 | ------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------- | ---------------------------------------------- |
-| Several mailboxes, labels, saved views across them            | ✓                                           | ✓                                              | ✓                                              |
+| Several mailboxes, labels, custom mailboxes across them       | ✓                                           | ✓                                              | ✓                                              |
 | Read, search, compose, drafts, attachments                    | ✓                                           | ✓                                              | ✓                                              |
 | Calendar invitations answered in place, one-click unsubscribe | ✓                                           | ✓                                              | ✓                                              |
 | Local cache                                                   | ✓ every message, readable offline           | ✓ lists and opened messages, in the browser    | ✓ lists and opened messages, in the browser    |
@@ -84,7 +84,7 @@ Mac releases support Apple Silicon Macs (arm64).
 | New-mail notifications                                        | ✓                                           | ✓ while a tab is open (browser permission)     | ✓ while a tab is open (browser permission)     |
 | Unread badge                                                  | Dock                                        | Tab title (and the app badge, where supported) | Tab title (and the app badge, where supported) |
 | Otter account: mailboxes on every device, device list         | Optional                                    | Required (it keeps the Gmail sign-ins alive)   | Required (it keeps the Gmail sign-ins alive)   |
-| Settings, views, theme, agent settings on every device        | With an Otter account                       | ✓                                              | ✓                                              |
+| Settings, mailboxes, theme, agent settings on every device    | With an Otter account                       | ✓                                              | ✓                                              |
 | Signatures, kept in Gmail                                     | ✓                                           | ✓                                              | ✓                                              |
 | Gmail sign-in                                                 | Tokens stay on your Mac                     | Through our relay (tokens pass, never stored)  | Through our relay (tokens pass, never stored)  |
 | Keyboard shortcuts, edited in Settings                        | ✓                                           | ✓                                              | ✓                                              |

@@ -42,9 +42,11 @@ from GitHub Releases. Everything in the Mac column works the same, except:
 
 ## Mailboxes & accounts
 
-Settings › Connections lists every account you've connected and what each gives Otter:
-Google and Microsoft (Mail · Calendar), IMAP (Mail), then other services (Todoist: Tasks). Add
-account offers each kind.
+Settings › Connections lists every account you've signed in to and what each gives Otter:
+Google and Microsoft (Mail · Calendar), IMAP (Mail), then other services (Todoist: Tasks). Each
+account opens to its sign-in, access, iPhone notifications and removal. Settings › Mailboxes is what
+the sidebar shows, in its order: each account's mailbox, alias mailboxes and custom mailboxes, with
+their names, colors, pictures, signatures and Send from.
 
 | Feature                                                                                                                                                  | Mac                | Web                                 | iPhone                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------- | ----------------------------------------- |
@@ -54,18 +56,19 @@ account offers each kind.
 | Provider icons in mailbox settings (Gmail, Outlook, iCloud, IMAP)                                                                                        | ✓                  | ✓                                   | ✓ (iCloud's: IMAP's)                      |
 | IMAP through the relay tunnel                                                                                                                            | — (direct)         | ✓ (TLS 1.3 servers only)            | — (direct)                                |
 | Several mailboxes: on/off, reorder (drag them in the sidebar, all together; alias mailboxes anywhere)                                                    | ✓                  | ✓                                   | ✓ (aliases by parent)                     |
-| One sidebar: a mailbox at a time with a switcher, or all together with their folders, each closing to its row (Appearance)                               | ✓                  | ✓                                   | — (bar menu)                              |
+| One sidebar: a mailbox at a time with a switcher, or all together with their folders, each closing to its row (Settings › Mailboxes)                     | ✓                  | ✓                                   | — (bar menu)                              |
 | Modes at the sidebar's foot: Mail, Calendar, Drive, Agent (G M, G C, G D, G A); each its own sidebar, back where it was; drag to reorder (this computer) | ✓                  | ✓                                   | —                                         |
 | ⌘-click a place (folder, conversation, chat, mode, Settings), or right-click → Open in New Window: a new window                                          | ✓                  | ✓ (browser window)                  | —                                         |
-| Sidebar: each mailbox opens to its folders and labels; views                                                                                             | ✓                  | ✓                                   | — (bar menu)                              |
-| Customize sidebar: folders' order, Always show / Show when badged / Don't show (the rest under More), count or dot badges                                | ✓                  | ✓                                   | —                                         |
+| Sidebar: each mailbox opens to its folders and labels                                                                                                    | ✓                  | ✓                                   | — (bar menu)                              |
+| Custom mailboxes: several mailboxes as one (every mailbox, or those picked), their folders combined; in the switcher, ⌘1…⌘9 and ⌘K                       | ✓                  | ✓                                   | ✓ (made on the Mac or the web)            |
+| Customize sidebar: folders' order, Always show / Show when badged / Don't show (the rest under More), for every mailbox or one; count or dot badges      | ✓                  | ✓                                   | —                                         |
 | Sidebar hidden: hover the window's edge to peek                                                                                                          | ✓                  | ✓                                   | —                                         |
 | Rename and color a mailbox (synced)                                                                                                                      | ✓                  | ✓                                   | ✓                                         |
 | Own mailbox for a Send from address (IMAP): a tab, filtered folders, name, color, signature; synced                                                      | ✓                  | ✓                                   | ✓ (made on Mac, web)                      |
 | A message Bcc'd to two of your addresses: a copy in each alias mailbox, shown once elsewhere                                                             | ✓                  | ✓                                   | ✓                                         |
 | The parent without its alias mailboxes' mail (a switch; synced)                                                                                          | ✓                  | ✓                                   | —                                         |
 | Google profile picture per mailbox                                                                                                                       | ✓ (kept current)   | ✓ (kept current)                    | ✓                                         |
-| Your own picture for a mailbox (Settings › Connections; synced, over Google's)                                                                           | ✓                  | ✓                                   | shown                                     |
+| Your own picture for a mailbox (Settings › Mailboxes; synced, over Google's)                                                                             | ✓                  | ✓                                   | shown                                     |
 | Your own picture for an alias mailbox (its settings; synced with its parent)                                                                             | ✓                  | ✓                                   | shown                                     |
 | Remove a mailbox (unlinks it everywhere)                                                                                                                 | ✓                  | ✓                                   | ✓                                         |
 | Mailbox linked elsewhere shows "signed out"                                                                                                              | ✓                  | ✓                                   | ✓                                         |
@@ -126,7 +129,7 @@ Sign-in codes, Calendar invites, Translation, Todoist, Otter Drive and the kinds
 OpenClaw, varys, Claude, Codex) are built-in extensions (`extensions/`). Settings lists them by kind,
 under "Extensions": Agents (the agents you added, with chat's own settings below them), Integrations (hidden while it has
 none) and Features, each row with its switch; a service you sign in to (Todoist, Otter Drive) is a connection,
-listed in Connections beside the mailboxes. One with something to set up opens to its page: its switch, where its data
+listed in Connections beside the mail accounts. One with something to set up opens to its page: its switch, where its data
 goes, and its settings. Turning a feature off hides it everywhere (the choice follows the Otter
 account); turning an agent off stops chats on it.
 
@@ -423,7 +426,6 @@ On iPhone, the bottom holds a pill with the mailbox's picture (tap for every mai
 | Reset customized preferences to their defaults (General, Appearance, agent preferences, mailbox name/color)      | ✓   | ✓   | —                                                                                                   |
 | Settings search (/ or ⌘F in Settings)                                                                            | ✓   | ✓   | —                                                                                                   |
 | Changelog (opens the site's, from ⌘K and Settings' ? menu)                                                       | ✓   | ✓   | —                                                                                                   |
-| Views: filters across mailboxes, in the sidebar (icon or emoji)                                                  | ✓   | ✓   | —                                                                                                   |
 | Preferences synced through the Otter account                                                                     | ✓   | ✓   | ✓ (color scheme, advance, mailboxes, notifications, languages, signatures, list and message layout) |
 
 ## Support
@@ -470,7 +472,6 @@ optional fix PRs. See [support.md](support.md); error reports, [error-reports.md
 | Mail tools (Claude, Codex on Mac; OpenClaw while the app is open)                                                                                                                                                                                                        | ✓ (every mailbox)                                                       | —                                             | —                                                                                                                       |
 | Calendar tools (Claude, Codex on Mac; OpenClaw while the app is open)                                                                                                                                                                                                    | ✓                                                                       | —                                             | —                                                                                                                       |
 | Theme tools: make, change and wear themes                                                                                                                                                                                                                                | ✓                                                                       | —                                             | —                                                                                                                       |
-| View tools: make, change and delete views                                                                                                                                                                                                                                | ✓                                                                       | —                                             | —                                                                                                                       |
 | Tools for other agents on the Mac (MCP, token)                                                                                                                                                                                                                           | ✓ (Claude Code, Cursor, …)                                              | —                                             | —                                                                                                                       |
 
 Claude and Codex get Otter's own tools (an MCP server in the Mac app's backend), so they
@@ -795,7 +796,6 @@ What each scope in `GMAIL_SCOPES` (`packages/contracts/src/google.ts`) is for:
 - iPhone: synced draft autosave and undo send.
 - iPhone: Gmail contact photos for senders (it doesn't ask for the contacts scope).
 - iPhone: create, rename and delete labels; Empty Trash / Junk.
-- iPhone: views.
 - iPhone: automatic translation of HTML mail (plain text only).
 - iPhone: phone numbers and addresses in HTML mail (only its `tel:` links).
 - iPhone: unread counts in the mailbox picker, a list row's menu, New message from a held tab,

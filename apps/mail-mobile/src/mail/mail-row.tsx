@@ -33,6 +33,8 @@ type RowProps = {
   trailing?: SwipeAction;
   /** A `Link`'s, when the row is one: it opens the conversation from the row (its zoom). */
   onPress?: () => void;
+  /** In a custom mailbox: the mailbox the conversation is in, by its color. */
+  mailbox?: { name: string; color: string };
 };
 
 /** `codeAccount`: the row may show a sign-in code from its message, read from that account. */
@@ -63,6 +65,7 @@ function Row({
   leading,
   trailing,
   onPress,
+  mailbox,
 }: RowProps & { code: string | null }) {
   const theme = useTheme();
   const router = useRouter();
@@ -195,6 +198,12 @@ function Row({
                   {message.threadCount}
                 </Text>
               )}
+              {mailbox ? (
+                <View
+                  accessibilityLabel={`In ${mailbox.name}`}
+                  style={[styles.mailbox, { backgroundColor: mailbox.color }]}
+                />
+              ) : null}
               <Text size="body" color="mutedForeground" tabular>
                 {shortMailDate(message.date)}
               </Text>
@@ -237,4 +246,5 @@ const styles = StyleSheet.create({
   lines: { flex: 1, gap: 2 },
   top: { flexDirection: "row", alignItems: "center", gap: 6 },
   sender: { flex: 1 },
+  mailbox: { width: 7, height: 7, borderRadius: 4 },
 });

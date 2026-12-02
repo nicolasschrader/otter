@@ -10,34 +10,35 @@ import { shortcutText } from "../keybindings/keys";
 import { ShortcutText } from "../keybindings/store";
 import { UpdateButton } from "../updates";
 import { AccountPicture } from "./account-picture";
-import { MailboxFolders, SearchRow, type SidebarSearch } from "./accounts-sidebar";
+import {
+  CustomMailboxFolders,
+  MailboxFolders,
+  SearchRow,
+  type SidebarSearch,
+} from "./accounts-sidebar";
 import { AddMailboxMenu } from "./add-mailbox";
 import { AgentIcon } from "../agent/agent-icon";
 import { type NavGlyphProps, OtterCalendarIcon, OtterMailIcon } from "./app-icons";
 import { AgentSidebar } from "../agent/agent-sidebar";
 import { useChats } from "@otter/client/agents/chat-store";
-import { useAddAccount, useViewUnreadCounts } from "@otter/client/mail/hooks";
+import { useAddAccount } from "@otter/client/mail/hooks";
 import { ScheduledMailButton } from "./mail-schedule";
 import { useSidebarLayout } from "./sidebar-layout";
 import {
   SidebarCollapse,
   SidebarAction,
   sidebarRowClassName,
-  SidebarSection,
-  SidebarSectionAction,
   SidebarBody,
   SidebarPicker,
   SidebarSwitcher,
-  SidebarRow,
   SidebarBadge,
 } from "@otter/ui/components/sidebar";
-import { VIEW_LIST, type AppMode } from "./spaces";
+import type { AppMode } from "./spaces";
 import { SignInCards, SyncButton } from "./sync-health";
 import { toast } from "@otter/ui/components/toast";
 import { useInboxUnread, useMailboxOptions, type MailboxOption } from "./top-bar";
-import type { MailAccount, MailView } from "@otter/client/mail/types";
-import type { MailboxTab } from "../mailboxes";
-import { ViewMark } from "./view-icon";
+import type { MailAccount } from "@otter/client/mail/types";
+import { tabName, type MailboxTab } from "../mailboxes";
 import { inNewWindow } from "../new-window-click";
 import { PLACE } from "../place-menu";
 import {
@@ -55,7 +56,6 @@ import type { SettingsPane } from "../app-api";
 function AppSidebarView({
   accounts,
   tabs,
-  views,
   mode,
   spaceId,
   labelId,
@@ -68,8 +68,6 @@ function AppSidebarView({
   onSelectChat,
   onNewChat,
   onCompose,
-  onNewView,
-  onEditView,
   onOpenSettings,
   searches,
   onSelectSearch,
@@ -77,7 +75,6 @@ function AppSidebarView({
 }: {
   accounts: MailAccount[];
   tabs: MailboxTab[];
-  views: MailView[];
   mode: AppMode;
   spaceId: string | null;
   labelId: string;
@@ -91,9 +88,7 @@ function AppSidebarView({
   onSelectChat: (chatId: string) => void;
   onNewChat: () => void;
   onCompose: () => void;
-  onNewView: () => void;
-  onEditView: (viewId: string) => void;
-  onOpenSettings: (pane?: SettingsPane) => void;
+  onOpenSettings: (pane?: SettingsPane, item?: string) => void;
   searches: SidebarSearch[];
   onSelectSearch: (id: string) => void;
   onCloseSearch: (id: string) => void;
@@ -109,7 +104,11 @@ function AppSidebarView({
       ? lastMailbox
       : (options[0]?.id ?? null);
   const spaceTab = tabs.find((tab) => tab.id === spaceId);
-  const healthIds = spaceTab ? [spaceTab.account.id] : accounts.map((a) => a.id);
+  const healthIds = spaceTab
+    ? spaceTab.custom
+      ? [...new Set(spaceTab.members.map((m) => m.account.id))]
+      : [spaceTab.account.id]
+    : accounts.map((a) => a.id);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-col px-(--sidebar-content-inset) pt-(--sidebar-content-inset) pb-2">
@@ -149,8 +148,6 @@ function AppSidebarView({
             </div>
           ) : null}
           <MailPage
-            accounts={accounts}
-            views={views}
             options={options}
             tabs={all ? tabs : tabs.filter((tab) => tab.id === mailbox)}
             all={all}
@@ -158,8 +155,7 @@ function AppSidebarView({
             spaceId={composing ? null : spaceId}
             labelId={labelId}
             onGo={onGo}
-            onNewView={onNewView}
-            onEditView={onEditView}
+            onMailboxSettings={(id) => onOpenSettings("mailboxes", id)}
             searches={searches}
             onSelectSearch={onSelectSearch}
             onCloseSearch={onCloseSearch}
@@ -194,7 +190,9 @@ function ModePicker({
   accounts: MailAccount[];
   onMode: (mode: AppMode) => void;
 }) {
-  const unread = Object.values(useInboxUnread(accounts)).some((n) => n > 0);
+  const unread = Object.values(
+    useInboxUnread(accounts.map((account) => ({ id: account.id, account }))),
+  ).some((n) => n > 0);
   const agentDot = useChats((s): boolean | "attention" =>
     s.approvals.length > 0 || s.questions.length > 0 ? "attention" : s.unseen.size > 0,
   );
@@ -299,10 +297,7 @@ function MailboxSwitcher({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
-  const unread = useInboxUnread(
-    tabs.flatMap((tab) => (tab.alias ? [] : [tab.account])),
-    tabs.flatMap((tab) => (tab.alias ? [tab.alias] : [])),
-  );
+  const unread = useInboxUnread(tabs);
   return (
     <SidebarSwitcher
       tour="mailbox"
@@ -321,8 +316,6 @@ function MailboxSwitcher({
 }
 
 function MailPage({
-  accounts,
-  views,
   options,
   tabs,
   all,
@@ -330,14 +323,11 @@ function MailPage({
   labelId,
   onGo,
   onMoveMailbox,
-  onNewView,
-  onEditView,
+  onMailboxSettings,
   searches,
   onSelectSearch,
   onCloseSearch,
 }: {
-  accounts: MailAccount[];
-  views: MailView[];
   options: MailboxOption[];
   /** The mailboxes shown: every one, or the one picked. */
   tabs: MailboxTab[];
@@ -346,13 +336,11 @@ function MailPage({
   labelId: string;
   onGo: (spaceId: string, labelId?: string) => void;
   onMoveMailbox: (id: string, target: string, after: boolean) => void;
-  onNewView: () => void;
-  onEditView: (viewId: string) => void;
+  onMailboxSettings: (id: string) => void;
   searches: SidebarSearch[];
   onSelectSearch: (id: string) => void;
   onCloseSearch: (id: string) => void;
 }) {
-  const viewUnread = useViewUnreadCounts(views, accounts);
   const addAccount = useAddAccount();
 
   const addGmail = async () => {
@@ -381,11 +369,26 @@ function MailPage({
 
   const folders = (tab: MailboxTab, depth?: number) => {
     const showing = tab.id === spaceId;
+    if (tab.custom) {
+      return (
+        <CustomMailboxFolders
+          key={tab.id}
+          id={tab.id}
+          name={tab.custom.name}
+          members={tab.members}
+          selectedLabelId={showing ? labelId : ""}
+          onSelectLabel={(label) => onGo(tab.id, label)}
+          searchRows={showing ? searchRows : undefined}
+          depth={depth}
+        />
+      );
+    }
     return (
       <MailboxFolders
         key={tab.id}
         mailboxId={tab.account.id}
         alias={tab.alias?.id}
+        name={tabName(tab)}
         selectedLabelId={showing ? labelId : ""}
         onSelectLabel={(label) => onGo(tab.id, label)}
         searchRows={showing ? searchRows : undefined}
@@ -399,7 +402,14 @@ function MailPage({
       <SidebarBody>
         {all ? (
           <div data-tour="mailbox">
-            <MailboxGroups options={options} tabs={tabs} spaceId={spaceId} onMove={onMoveMailbox}>
+            <MailboxGroups
+              options={options}
+              tabs={tabs}
+              spaceId={spaceId}
+              onMove={onMoveMailbox}
+              onOpen={(id) => onGo(id)}
+              onSettings={onMailboxSettings}
+            >
               {(tab) => folders(tab, 1)}
             </MailboxGroups>
           </div>
@@ -416,38 +426,6 @@ function MailPage({
             </button>
           </AddMailboxMenu>
         )}
-
-        {/* Views: one list of what their filters find, across the mailboxes. */}
-        <SidebarSection
-          title="Views"
-          action={<SidebarSectionAction label="New view" onClick={onNewView} />}
-        >
-          {views.map((view) => (
-            <ContextMenu key={view.id}>
-              <ContextMenuTrigger>
-                <SidebarRow
-                  icon={
-                    <span className="flex size-4 items-center justify-center [&>svg]:size-4">
-                      <ViewMark view={view} className="text-sm" />
-                    </span>
-                  }
-                  title={view.name}
-                  selected={view.id === spaceId}
-                  badge={viewUnread[view.id] ?? 0}
-                  {...PLACE}
-                  onClick={() => onGo(view.id, VIEW_LIST)}
-                />
-              </ContextMenuTrigger>
-              <ContextMenuContent>
-                <ContextMenuItem onClick={() => inNewWindow(() => onGo(view.id, VIEW_LIST))}>
-                  Open in New Window
-                </ContextMenuItem>
-                <ContextMenuSeparator />
-                <ContextMenuItem onClick={() => onEditView(view.id)}>Edit view…</ContextMenuItem>
-              </ContextMenuContent>
-            </ContextMenu>
-          ))}
-        </SidebarSection>
       </SidebarBody>
     </div>
   );
@@ -462,19 +440,20 @@ function MailboxGroups({
   tabs,
   spaceId,
   onMove,
+  onOpen,
+  onSettings,
   children,
 }: {
   options: MailboxOption[];
   tabs: MailboxTab[];
   spaceId: string | null;
   onMove: (id: string, target: string, after: boolean) => void;
+  onOpen: (id: string) => void;
+  onSettings: (id: string) => void;
   children: (tab: MailboxTab) => ReactNode;
 }) {
   const badgeStyle = useSidebarLayout().badge;
-  const unread = useInboxUnread(
-    tabs.flatMap((tab) => (tab.alias ? [] : [tab.account])),
-    tabs.flatMap((tab) => (tab.alias ? [tab.alias] : [])),
-  );
+  const unread = useInboxUnread(tabs);
   const [closed, setClosed] = useState(() => loadList(CLOSED_MAILBOXES_KEY));
   const toggle = (id: string) => {
     const next = closed.includes(id) ? closed.filter((c) => c !== id) : [...closed, id];
@@ -535,44 +514,60 @@ function MailboxGroups({
               "sticky top-0 before:absolute before:inset-x-0 before:bottom-full before:h-3 before:bg-sidebar-surface",
           )}
         >
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={(e) => {
-              toggle(tab.id);
-              // A click leaves the keys to the mail: kept, the next shortcut would ring this row.
-              if (e.detail > 0) e.currentTarget.blur();
-            }}
-            draggable
-            onDragStart={(e) => {
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("text/plain", option.name);
-              setDragged(tab.id);
-            }}
-            onDragEnd={endDrag}
-            className={cn(
-              sidebarRowClassName,
-              // Inside the row, where the next mailbox's cover can't hide it.
-              "px-(--sidebar-row-content-inset) focus-visible:ring-inset",
-              selected
-                ? "bg-sidebar-row-selected text-sidebar-foreground"
-                : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-              dragged === tab.id && "opacity-40",
-            )}
-          >
-            <AccountPicture account={option.account} className="size-4 rounded-sm text-4xs" />
-            <span className="min-w-0 truncate">{option.name}</span>
-            <ChevronDownIcon
-              className={cn("size-3 shrink-0 transition-transform", open ? "" : "-rotate-90")}
-            />
-            {open ? null : badgeStyle === "dot" ? (
-              count > 0 ? (
-                <span aria-hidden className="ml-auto size-1.5 shrink-0 rounded-full bg-primary" />
-              ) : null
-            ) : (
-              <SidebarBadge count={count} />
-            )}
-          </button>
+          <ContextMenu>
+            <ContextMenuTrigger>
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={(e) => {
+                  toggle(tab.id);
+                  // A click leaves the keys to the mail: kept, the next shortcut would ring this row.
+                  if (e.detail > 0) e.currentTarget.blur();
+                }}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", option.name);
+                  setDragged(tab.id);
+                }}
+                onDragEnd={endDrag}
+                className={cn(
+                  sidebarRowClassName,
+                  // Inside the row, where the next mailbox's cover can't hide it.
+                  "px-(--sidebar-row-content-inset) focus-visible:ring-inset",
+                  selected
+                    ? "bg-sidebar-row-selected text-sidebar-foreground"
+                    : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+                  dragged === tab.id && "opacity-40",
+                )}
+              >
+                <AccountPicture account={option.account} className="size-4 rounded-sm text-4xs" />
+                <span className="min-w-0 truncate">{option.name}</span>
+                <ChevronDownIcon
+                  className={cn("size-3 shrink-0 transition-transform", open ? "" : "-rotate-90")}
+                />
+                {open ? null : badgeStyle === "dot" ? (
+                  count > 0 ? (
+                    <span
+                      aria-hidden
+                      className="ml-auto size-1.5 shrink-0 rounded-full bg-primary"
+                    />
+                  ) : null
+                ) : (
+                  <SidebarBadge count={count} />
+                )}
+              </button>
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              <ContextMenuItem onClick={() => inNewWindow(() => onOpen(tab.id))}>
+                Open in New Window
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem onClick={() => onSettings(tab.id)}>
+                Mailbox Settings…
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
         </div>
         <SidebarCollapse open={open}>{children(tab)}</SidebarCollapse>
       </div>

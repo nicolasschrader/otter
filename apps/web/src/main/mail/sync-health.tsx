@@ -111,13 +111,6 @@ function useSyncStatuses(accountIds: string[]): (SyncStatus | undefined)[] {
   }).map((r) => r.data);
 }
 
-let requestedMailbox: string | null = null;
-export function takeRequestedMailbox(): string | null {
-  const id = requestedMailbox;
-  requestedMailbox = null;
-  return id;
-}
-
 function signedOutTitle(account: MailAccount): string {
   const name = getAccountDisplayName(account);
   return signsInWithPassword(account) ? `${name} needs its password` : `${name} is signed out`;
@@ -132,10 +125,9 @@ export function useSignInAgain() {
   const navigate = useNavigate();
   const signIn = (account: MailAccount) => {
     if (signsInWithPassword(account)) {
-      requestedMailbox = account.id;
       void navigate({
-        to: "/settings/$pane",
-        params: { pane: "accounts" },
+        to: "/settings/$pane/$item",
+        params: { pane: "accounts", item: account.id },
         search: { target: searchableSetting("mailbox-status").id },
       });
       return;

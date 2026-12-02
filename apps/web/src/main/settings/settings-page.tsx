@@ -13,7 +13,8 @@ import {
 } from "@otter/client/mail/advance-direction";
 import { AppearancePane } from "./appearance-pane";
 import { KeybindingsPane } from "./keybindings-pane";
-import { AccountsPane } from "./accounts-pane";
+import { ConnectionsPane } from "./connections-pane";
+import { MailboxesPane } from "./mailboxes-pane";
 import { CalendarPane } from "./calendar-pane";
 import { OtterAccountPane } from "./otter-account-pane";
 import { ProvidersPane } from "./providers-pane";
@@ -422,7 +423,7 @@ function SettingsPane({ route }: { route: SettingsRoute }) {
   if (route.pane === "appearance") return <AppearancePane />;
   if (route.pane === "keybindings") return <KeybindingsPane />;
   if (route.pane === "integrations" && !hasIntegrations())
-    return <AccountsPane item={route.item} />;
+    return <ConnectionsPane item={route.item} target={route.target} />;
   if (route.pane === "integrations")
     return (
       <ExtensionCategoryPane
@@ -441,7 +442,8 @@ function SettingsPane({ route }: { route: SettingsRoute }) {
         description="Extras for your mail. Turning one off hides it everywhere, on every device with your Otter account."
       />
     );
-  if (route.pane === "accounts") return <AccountsPane item={route.item} />;
+  if (route.pane === "mailboxes") return <MailboxesPane item={route.item} />;
+  if (route.pane === "accounts") return <ConnectionsPane item={route.item} target={route.target} />;
   if (route.pane === "calendar") return <CalendarPane />;
   if (route.pane === "otter") return <OtterAccountPane />;
   if (route.pane === "agents") return <ProvidersPane item={route.item} />;

@@ -27,12 +27,15 @@ import type {
   MailLabel,
   MessageDetail,
   MessageSummary,
-  MailView,
   SyncStatus,
-  ViewRule,
+  CombinedRule,
 } from "./types.ts";
-import type { MailSearchResult, ListMessagesResult, UpdateAccountParams } from "./api.ts";
-import { resolveRules } from "./custom-views.ts";
+import type {
+  CombinedCounts,
+  MailSearchResult,
+  ListMessagesResult,
+  UpdateAccountParams,
+} from "./api.ts";
 import { registerUndo, clearUndo, isPureMarkRead, isQuiet, type ActionSummary } from "./undo.ts";
 import { summarizeLabelChange } from "./action-summary.ts";
 
@@ -143,10 +146,8 @@ export const queryKeys = {
     alias
       ? (["gmail:thread", accountId, threadId, alias] as const)
       : (["gmail:thread", accountId, threadId] as const),
-  combinedMessages: (viewId: string, rules: ViewRule[]) =>
-    ["gmail:combinedMessages", viewId, rules] as const,
-  combinedCounts: (viewId: string, rules: ViewRule[]) =>
-    ["gmail:combinedCounts", viewId, rules] as const,
+  combinedMessages: (rules: CombinedRule[]) => ["gmail:combinedMessages", rules] as const,
+  combinedCounts: (rules: CombinedRule[]) => ["gmail:combinedCounts", rules] as const,
 };
 
 export function useAccounts() {
@@ -392,7 +393,7 @@ export function useDebouncedValue<T>(value: T, delayMs: number): T {
 
 export type SearchScope = {
   labelId?: string;
-  rules?: ViewRule[];
+  rules?: CombinedRule[];
   starred?: boolean;
   important?: boolean;
   hasAttachments?: boolean;
@@ -467,7 +468,7 @@ export function useMailSearch(q: string, accountIds: string[], enabled = true) {
   });
 }
 
-export function useCombinedMessages(rules: ViewRule[], viewId: string, enabled = true) {
+export function useCombinedMessages(rules: CombinedRule[], enabled = true) {
   return useInfiniteQuery<
     ListMessagesResult,
     Error,
@@ -475,10 +476,9 @@ export function useCombinedMessages(rules: ViewRule[], viewId: string, enabled =
     ReturnType<typeof queryKeys.combinedMessages>,
     string | undefined
   >({
-    queryKey: queryKeys.combinedMessages(viewId, rules),
+    queryKey: queryKeys.combinedMessages(rules),
     queryFn: ({ pageParam }) => {
       console.log("[hooks:useCombinedMessages] fetching", {
-        viewId,
         ruleCount: rules.length,
         pageToken: pageParam,
       });
@@ -495,31 +495,20 @@ export function useCombinedMessages(rules: ViewRule[], viewId: string, enabled =
   });
 }
 
-export function useCombinedCounts(rules: ViewRule[], viewId: string, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.combinedCounts(viewId, rules),
-    queryFn: () => mailApi.countCombinedMessages({ rules }),
-    enabled: enabled && rules.length > 0,
-    staleTime: STALE_TIME,
-  });
-}
-
-export function useViewUnreadCounts(
-  views: MailView[],
-  accounts: MailAccount[],
-): Record<string, number> {
+/** Each list's conversations and unread ones, in the order given; an empty list has none. */
+export function useCombinedCounts(lists: CombinedRule[][]): CombinedCounts[] {
+  const asked = new Map(lists.filter((r) => r.length > 0).map((r) => [JSON.stringify(r), r]));
   const results = useQueries({
-    queries: views.map((view) => {
-      const rules = resolveRules(view, accounts);
-      return {
-        queryKey: queryKeys.combinedCounts(view.id, rules),
-        queryFn: () => mailApi.countCombinedMessages({ rules }),
-        enabled: rules.length > 0,
-        staleTime: STALE_TIME,
-      };
-    }),
+    queries: [...asked.values()].map((rules) => ({
+      queryKey: queryKeys.combinedCounts(rules),
+      queryFn: () => mailApi.countCombinedMessages({ rules }),
+      staleTime: STALE_TIME,
+    })),
   });
-  return Object.fromEntries(views.map((v, i) => [v.id, results[i]?.data?.unread ?? 0]));
+  const keys = [...asked.keys()];
+  return lists.map(
+    (rules) => results[keys.indexOf(JSON.stringify(rules))]?.data ?? { total: 0, unread: 0 },
+  );
 }
 
 export function useAllAccountLabels(
@@ -992,7 +981,7 @@ export function useModifyMessage() {
       void qc.invalidateQueries({
         queryKey: ["gmail:messages", params.accountId],
       });
-      // Views' lists are keyed by viewId, not accountId, so the
+      // Combined lists aren't keyed by accountId, so the
       // prefix invalidation above never reaches them — without this, read/unread
       // and star changes never show up there until the 30s staleTime lapses.
       void qc.invalidateQueries({ queryKey: ["gmail:combinedMessages"] });
@@ -1228,7 +1217,7 @@ export function useModifyThread() {
       // longer match, so archive/move/junk clear the view instantly like trash.
       // Safe only here (whole-thread removal); single-message ops can't know
       // whether sibling messages still match.
-      // All Mail (per account, or a view's rules without labels) only loses
+      // All Mail (per account, or a custom mailbox's rules without labels) only loses
       // threads that become spam/trash. Mail put in a folder leaves the Archive.
       const leavesAllMail = addLabelIds.includes("SPAM") || addLabelIds.includes("TRASH");
       const leaves = landLabelChange([], addLabelIds, removeLabelIds, { archiveFolder }).remove;
@@ -1245,7 +1234,7 @@ export function useModifyThread() {
           }
         }
         for (const [key] of prevCombinedQueries) {
-          const rules = key[2] as ViewRule[] | undefined;
+          const rules = key[1] as CombinedRule[] | undefined;
           if (
             Array.isArray(rules) &&
             rules.length > 0 &&
@@ -1530,7 +1519,7 @@ export function useAccountSync(accountId: string | null): SyncStatus | null {
     });
   }, [accountId, qc]);
 
-  // Refresh views when sync changed what they show (revision moves), never
+  // Refresh combined lists when sync changed what they show (revision moves), never
   // just because a routine check for new mail ran.
   useEffect(() => {
     const status = statusQuery.data;
@@ -1615,7 +1604,7 @@ export function useGlobalSyncStatus(accountIds: string[]): { syncing: boolean; l
 }
 
 /**
- * Same as `useAccountSync` but for every account at once — a view has no
+ * Same as `useAccountSync` but for every account at once — a custom mailbox has no
  * single "active account" to drive `useAccountSync`, so its per-account
  * label counts (used by the mailbox header) would otherwise never refresh once
  * the background sync fills them in.

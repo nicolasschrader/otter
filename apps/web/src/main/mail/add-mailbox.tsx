@@ -1,6 +1,6 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import type { ImapSettings, MailServer } from "@otter/contracts";
-import { ChevronRightIcon, CloudIcon, ServerIcon } from "lucide-react";
+import { ChevronRightIcon, CloudIcon, LayersIcon, ServerIcon } from "lucide-react";
 import { GmailMark, MicrosoftMark } from "./provider-mark";
 import { Button } from "@otter/ui/components/button";
 import { Dialog } from "@otter/ui/components/dialog";
@@ -51,12 +51,15 @@ export function AddMailboxMenu({
   onAdded,
   align = "start",
   services,
+  onCustom,
   children,
 }: {
   onGmail: () => void;
   onAdded?: (account: MailAccount) => void;
   align?: "start" | "end";
   services?: ReactNode;
+  /** Offers a custom mailbox, made from the others. */
+  onCustom?: () => void;
   children: ReactElement;
 }) {
   const [imapOpen, setImapOpen] = useState<ImapService | null>(null);
@@ -82,6 +85,14 @@ export function AddMailboxMenu({
           <DropdownMenuItem icon={<ServerIcon />} onClick={() => setImapOpen("other")}>
             Other mail (IMAP)
           </DropdownMenuItem>
+          {onCustom ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem icon={<LayersIcon />} onClick={onCustom}>
+                Custom mailbox…
+              </DropdownMenuItem>
+            </>
+          ) : null}
           {services ? (
             <>
               <DropdownMenuSeparator />

@@ -23,7 +23,6 @@ const KIND_LABELS: Record<ChatChange["target"]["kind"], string> = {
   draft: "draft",
   thread: "conversation",
   label: "label",
-  view: "view",
   theme: "theme",
   event: "event",
 };

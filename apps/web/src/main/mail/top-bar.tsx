@@ -12,7 +12,6 @@ import {
   ClockIcon,
   FileIcon,
   InboxIcon,
-  LayersIcon,
   MailIcon,
   MailsIcon,
   SendIcon,
@@ -24,16 +23,15 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { AgentIcon } from "../agent/agent-icon";
-import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { useQueries } from "@tanstack/react-query";
-import { aliasMailboxLook, type AliasMailboxEntry } from "@otter/client/mail/alias-mailboxes";
+import { customFolderRules } from "@otter/client/mail/custom-mailboxes";
 import { mailApi } from "@otter/client/mail/api";
-import { queryKeys, useAllAccountLabels } from "@otter/client/mail/hooks";
+import { queryKeys, useAllAccountLabels, useCombinedCounts } from "@otter/client/mail/hooks";
 import { allWorkspaces } from "../extensions/workspaces";
 import { useRecentlyViewed, type RecentIcon } from "../recently-viewed";
 import { OtterCalendarIcon } from "./app-icons";
 import type { MailAccount, MailLabel } from "@otter/client/mail/types";
-import type { MailboxTab } from "../mailboxes";
+import { tabDetail, tabLook, tabName, type MailboxTab } from "../mailboxes";
 import type { KeybindingCommand } from "../keybindings/commands";
 import { ShortcutText, shortcutLabelFor, useKeybindingsState } from "../keybindings/store";
 import { features } from "../features";
@@ -69,7 +67,6 @@ const RECENT_ICONS: Record<
   archive: ArchiveIcon,
   junk: ArchiveXIcon,
   trash: Trash2Icon,
-  custom: LayersIcon,
   label: TagIcon,
   conversation: MailIcon,
   settings: Settings2Icon,
@@ -338,7 +335,7 @@ export type MailboxOption = {
   id: string;
   account: MailAccount;
   name: string;
-  /** An alias mailbox's: "in iCloud". */
+  /** An alias mailbox's ("in iCloud") or a custom one's ("3 mailboxes"). */
   detail?: string;
   shortcut: string;
 };
@@ -349,15 +346,22 @@ export function useMailboxOptions(tabs: MailboxTab[]): MailboxOption[] {
     shortcutLabelFor(keybindings, `mailbox.jump.${digit}` as KeybindingCommand) ?? "";
   return tabs.map((tab, i) => ({
     id: tab.id,
-    account: tab.alias ? aliasMailboxLook(tab.alias) : tab.account,
-    name: tab.alias ? tab.alias.name : getAccountDisplayName(tab.account),
-    detail: tab.alias ? `in ${getAccountDisplayName(tab.account)}` : undefined,
+    account: tabLook(tab),
+    name: tabName(tab),
+    detail: tabDetail(tab),
     shortcut: jump(i + 1),
   }));
 }
 
-export function useInboxUnread(accounts: MailAccount[], aliases: AliasMailboxEntry[] = []) {
+/** Each tab's unread mail in its Inbox, by tab id. */
+export function useInboxUnread(tabs: MailboxTab[]) {
   const inbox = (labels: MailLabel[]) => labels.find((l) => l.id === "INBOX")?.unread ?? 0;
+  const accounts = tabs.flatMap((tab) => (tab.account && !tab.alias ? [tab.account] : []));
+  const aliases = tabs.flatMap((tab) => (tab.alias ? [tab.alias] : []));
+  const customs = tabs.flatMap((tab) => (tab.custom ? [tab] : []));
+  const customCounts = useCombinedCounts(
+    customs.map((tab) => customFolderRules(tab.members, "INBOX")),
+  );
   const aliasLabels = useQueries({
     queries: aliases.map((alias) => ({
       queryKey: queryKeys.aliasLabels(alias.parent.id, alias.id),
@@ -371,6 +375,7 @@ export function useInboxUnread(accounts: MailAccount[], aliases: AliasMailboxEnt
       inbox(labels),
     ]),
     ...aliases.map((alias, i) => [alias.id, inbox(aliasLabels[i]?.data ?? [])]),
+    ...customs.map((tab, i) => [tab.id, customCounts[i]?.unread ?? 0]),
   ]) as Record<string, number>;
 }
 

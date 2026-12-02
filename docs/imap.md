@@ -103,7 +103,7 @@ has:nouserlabels"`), so nothing is cached twice; `[Gmail]/Important` (`\Importan
 ## Alias mailboxes
 
 One of the addresses a mailbox sends from (`sendAs`) can have a mailbox of its own: the
-**Own mailbox** switch on its row in Settings › Connections › Send from. A custom domain's
+**Own mailbox** switch on its row in Settings › Mailboxes › Send from. A custom domain's
 addresses delivered into one iCloud inbox then each get a tab beside the mailboxes, with their
 own Inbox, Flagged, Sent, Drafts, Archive, Junk and Trash, filtered from the parent's mail, and
 their own name, color and signature. The parent's tab shows their mail too, unless its **Their
@@ -122,8 +122,8 @@ mail in … too** switch (under the Send from addresses) is off. IMAP only for n
   picture, not in the capped preferences; it stays while its mailbox is off.
 - Order and on/off: the `mail:mailboxes` UI preference, keyed by its id. Its tab drags anywhere
   in the sidebar's row (`arrangeMailboxes` and `moveMailbox`, `apps/web/src/main/mailboxes.ts`);
-  one not dragged yet follows its parent and the parent's others. Settings › Connections lists it
-  under its parent either way. Turned off, or with its parent off, it isn't shown.
+  one not dragged yet follows its parent and the parent's others. Settings › Mailboxes lists it
+  in the same order, and drags too. Turned off, or with its parent off, it isn't shown.
 - The parent without their mail: the `mail:alias-mail-apart` UI preference lists the parents
   (addresses, lower-cased) whose switch is off, and core follows it (`followAliasMailApart`). Their
   tab then lists what none of their alias mailboxes that are turned on has (`RestScope`,

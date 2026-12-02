@@ -6,13 +6,21 @@ export type BadgeStyle = "count" | "dot";
 /** With several mailboxes: one at a time and a switcher, or each with its folders, one under another. */
 export type MailboxesShown = "all" | "one";
 
-/** The mail sidebar's folders, Linear's "Customize sidebar": every mailbox's, by folder id. */
-export type SidebarLayout = {
-  badge: BadgeStyle;
-  mailboxes: MailboxesShown;
+/** Which folders a mailbox shows and in what order, by folder id. */
+export type FolderLayout = {
   /** Folder ids moved from the default order; one not in it follows the one before it there. */
   order: string[];
   visibility: Partial<Record<string, FolderVisibility>>;
+};
+
+/**
+ * The mail sidebar, Linear's "Customize sidebar": every mailbox's folders, but for the mailboxes
+ * (by tab id) with their own.
+ */
+export type SidebarLayout = FolderLayout & {
+  badge: BadgeStyle;
+  mailboxes: MailboxesShown;
+  own: Record<string, FolderLayout>;
 };
 
 const KEY = "mail:sidebar";
@@ -26,10 +34,30 @@ const DEFAULT_VISIBILITY: Partial<Record<string, FolderVisibility>> = {
   IMPORTANT: "never",
 };
 
-export const visibilityOf = (layout: SidebarLayout, id: string): FolderVisibility =>
-  layout.visibility[id] ?? DEFAULT_VISIBILITY[id] ?? "always";
+export const visibilityOf = (folders: FolderLayout, id: string): FolderVisibility =>
+  folders.visibility[id] ?? DEFAULT_VISIBILITY[id] ?? "always";
+
+/** A mailbox's folders: its own layout, or every mailbox's. */
+export const foldersOf = (layout: SidebarLayout, mailboxId: string): FolderLayout =>
+  layout.own[mailboxId] ?? layout;
 
 let cached: { raw: string | null; layout: SidebarLayout } | undefined;
+
+function parseFolders(value: unknown): FolderLayout {
+  const { order, visibility } = (value ?? {}) as Partial<Record<keyof FolderLayout, unknown>>;
+  return {
+    order: Array.isArray(order) ? order.filter((id): id is string => typeof id === "string") : [],
+    visibility:
+      visibility && typeof visibility === "object"
+        ? Object.fromEntries(
+            Object.entries(visibility).filter(
+              (entry): entry is [string, FolderVisibility] =>
+                typeof entry[1] === "string" && VISIBILITIES.has(entry[1]),
+            ),
+          )
+        : {},
+  };
+}
 
 function read(): SidebarLayout {
   const raw = localStorage.getItem(KEY);
@@ -38,22 +66,12 @@ function read(): SidebarLayout {
   try {
     value = (JSON.parse(raw ?? "null") ?? {}) as typeof value;
   } catch {}
-  const visibility =
-    value.visibility && typeof value.visibility === "object"
-      ? Object.fromEntries(
-          Object.entries(value.visibility).filter(
-            (entry): entry is [string, FolderVisibility] =>
-              typeof entry[1] === "string" && VISIBILITIES.has(entry[1]),
-          ),
-        )
-      : {};
+  const own = value.own && typeof value.own === "object" ? value.own : {};
   const layout: SidebarLayout = {
     badge: value.badge === "dot" ? "dot" : "count",
     mailboxes: value.mailboxes === "all" ? "all" : "one",
-    order: Array.isArray(value.order)
-      ? value.order.filter((id): id is string => typeof id === "string")
-      : [],
-    visibility,
+    ...parseFolders(value),
+    own: Object.fromEntries(Object.entries(own).map(([id, f]) => [id, parseFolders(f)])),
   };
   cached = { raw, layout };
   return layout;

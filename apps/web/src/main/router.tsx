@@ -62,6 +62,7 @@ const SETTINGS_PANES = new Set<string>([
   "general",
   "appearance",
   "keybindings",
+  "mailboxes",
   "accounts",
   "calendar",
   "agents",

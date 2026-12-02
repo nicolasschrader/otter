@@ -90,7 +90,7 @@ app's database, and the dev runner refuses the installed app's home outright. Th
 (Claude files its chats under the workspace's real path).
 
 A state directory holds the mail cache (`mail-cache.db`), accounts, Google tokens
-(`google-tokens.json`, encrypted with a Keychain key), settings, views, keybindings, Chromium's
+(`google-tokens.json`, encrypted with a Keychain key), settings, keybindings, Chromium's
 profile in `chromium/` and logs in `logs/main.log`. Delete it to start fresh.
 
 - Each state directory signs in to its accounts separately. Dev runs are named
@@ -310,7 +310,7 @@ and trash, and plenty of non-ASCII names. Use it to build and test without your 
 
 `pnpm dev:desktop:real` runs the desktop app on a copy of the one installed on this computer
 (`scripts/installed-app.ts`), set up as you have it: your mailboxes and calendars signed in,
-your views, settings, agents and their connections, chats and Otter Drive. It's for reproducing
+your settings, agents and their connections, chats and Otter Drive. It's for reproducing
 what only your data shows. Use it only when you mean to, and when an agent works in it, only
 because you asked: it reads and changes your real mail.
 

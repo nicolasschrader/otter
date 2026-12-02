@@ -24,7 +24,6 @@ import { toast, type ToastId } from "@otter/ui/components/toast";
 import { setDraftOpener } from "./mail/undo-send";
 import { AppSidebar, loadModeOrder, orderModes } from "./mail/app-sidebar";
 import { SidebarPeekCard, useSidebarPeek } from "./mail/sidebar-peek";
-import { ViewEditorDialog } from "./mail/view-editor";
 import { MessageList } from "./mail/message-list";
 import { MessageReader } from "./mail/message-reader";
 import { NewMessageView } from "./mail/new-message-view";
@@ -106,27 +105,27 @@ import {
 import { getAccountColor, getAccountContrastColor } from "@otter/client/mail/account-style";
 import { mailApi } from "@otter/client/mail/api";
 import type { QuoteContext } from "@otter/client/agents/chat-context";
-import type { MailAccount, MessageSummary, MailView } from "@otter/client/mail/types";
+import type { MailAccount, MessageSummary } from "@otter/client/mail/types";
+import { loadLastLocation, saveLastLocation } from "@otter/client/mail/last-location";
 import {
-  useMailViews,
-  resolveRules,
-  loadLastLocation,
-  saveLastLocation,
-} from "@otter/client/mail/custom-views";
-import { ALL_MAIL_LABEL_ID, ARCHIVE_LABEL_ID } from "@otter/client/mail/label-names";
+  CUSTOM_MAILBOX_FOLDERS,
+  customFolderRules,
+  customMailboxLook,
+} from "@otter/client/mail/custom-mailboxes";
+import { ALL_MAIL_LABEL_ID, ARCHIVE_LABEL_ID, folderName } from "@otter/client/mail/label-names";
+import { GMAIL_CAPABILITIES } from "@otter/contracts";
 import { capabilitiesOf } from "@otter/client/mail/capabilities";
 import { useMonochromeTheme } from "./theme/apply-theme";
 import { features } from "./features";
-import { useMailboxes } from "./mailboxes";
+import { useMailboxes, type MailboxTab } from "./mailboxes";
 import type { AliasMailboxEntry } from "@otter/client/mail/alias-mailboxes";
 import {
   modeOf,
   type AppMode,
   NEW_CHAT,
-  VIEW_LIST,
   firstLabelOf,
-  isViewSpaceId,
   spaceOf,
+  type Space,
   spansMailboxes as spanning,
 } from "./mail/spaces";
 import { useSignInAlerts } from "./mail/sync-health";
@@ -213,14 +212,10 @@ function savedLoc(): MailLoc {
 function placeFor(
   loc: MailLoc,
   accounts: MailAccount[],
+  tabs: MailboxTab[],
   aliases: AliasMailboxEntry[],
-  views: MailView[] | null,
 ): MailLoc {
-  const there =
-    views === null && isViewSpaceId(loc.mailbox)
-      ? true
-      : spaceOf(loc.mailbox, { accounts, views: views ?? [], aliases }) !== null;
-  if (there) return loc;
+  if (spaceOf(loc.mailbox, { accounts, tabs, aliases }) !== null) return loc;
   const mailbox = accounts[0]?.id ?? loc.mailbox;
   return { mailbox, label: firstLabelOf(mailbox), messageId: null, account: null, focusId: null };
 }
@@ -398,12 +393,21 @@ const JOINED_MAIN =
 const PANE_FRAME =
   "flex min-h-0 shrink-0 overflow-hidden [[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out";
 
-/** The same object until the view or the mailboxes change, so the list's rows can skip
+/** The same object until the folder or the mailboxes change, so the list's rows can skip
  *  re-rendering. */
-function useCombined(view: MailView | null, accounts: MailAccount[]) {
+function useCombined(space: Space | null, folder: string) {
+  const id = space?.kind === "custom" ? space.id : null;
+  const members = space?.kind === "custom" ? space.members : null;
   return useMemo(
-    () => (view ? { viewId: view.id, name: view.name, rules: resolveRules(view, accounts) } : null),
-    [view, accounts],
+    () =>
+      id && members
+        ? {
+            id: `${id}:${folder}`,
+            name: folderName(folder, GMAIL_CAPABILITIES) ?? folder,
+            rules: customFolderRules(members, folder),
+          }
+        : null,
+    [id, members, folder],
   );
 }
 
@@ -431,8 +435,6 @@ function MailHome() {
   const settingsRoute = useRouteSettings();
 
   const accountsQuery = useAccounts();
-  const { views, loaded: viewsLoaded, saveView, deleteView } = useMailViews();
-
   const mailboxes = useMailboxes();
   const accounts = mailboxes.accounts;
   const aliases = mailboxes.aliases;
@@ -447,9 +449,7 @@ function MailHome() {
   // mailboxes are known, it's always one of theirs (effects below catch the
   // route up), so nothing shows a place only to leave it at once.
   const placed = routeLoc ?? lastMail;
-  const where = ready
-    ? placeFor(placed ?? savedLoc(), accounts, aliases, viewsLoaded ? views : null)
-    : placed;
+  const where = ready ? placeFor(placed ?? savedLoc(), accounts, mailboxes.tabs, aliases) : placed;
   // Rebuilt from its fields, so it keeps its identity (and so does every handler built on it)
   // until the place changes: a pane toggling then doesn't re-render the list and reader.
   const mailLoc = where && {
@@ -474,7 +474,6 @@ function MailHome() {
   const [searchTabs, setSearchTabs] = useState<SearchTab[]>([]);
   const [activeSearchId, setActiveSearchId] = useState<string | null>(null);
   const composeOpen = useMatch({ from: "/mail/compose", shouldThrow: false }) !== undefined;
-  const [viewEditor, setViewEditor] = useState<string | null>(null);
   // What the new message starts with (a mailto: link from the OS, an address
   // from the reader). The seq keys NewMessageView so one arriving while the
   // composer is open re-seeds it.
@@ -582,7 +581,9 @@ function MailHome() {
     return () => window.removeEventListener("keydown", down, true);
   }, [leaveSettingsRef, settingsRouteRef]);
 
-  const space = selectedAccountId ? spaceOf(selectedAccountId, { accounts, views, aliases }) : null;
+  const space = selectedAccountId
+    ? spaceOf(selectedAccountId, { accounts, tabs: mailboxes.tabs, aliases })
+    : null;
   const aliasSpace = space?.kind === "alias" ? space.alias : null;
   const isChats = space?.kind === "chats";
   const isCalendar = space?.kind === "calendar";
@@ -591,7 +592,7 @@ function MailHome() {
   const workspaces = useWorkspaces();
   const ownsMain = isChats || isCalendar || workspace !== undefined;
   const mailLayoutSetting = useMailLayout();
-  const viewSpace = space?.kind === "view" ? space.view : null;
+  const customSpace = space?.kind === "custom" ? space : null;
   const spansMailboxes = spanning(space);
 
   const globalSync = useGlobalSyncStatus(accountIds);
@@ -1115,7 +1116,15 @@ function MailHome() {
   useKeybindingContext("agentOpen", !settingsRoute && (isChats || chatWindowOpen));
   useKeybindingContext("messageOpen", selectedMessageId !== null);
   const goTo = (labelId: string | ((account: MailAccount) => string)) => {
-    const mailbox = isChats || viewSpace ? firstRealAccountId : selectedAccountId;
+    if (customSpace) {
+      go({
+        mailbox: customSpace.id,
+        label: typeof labelId === "string" ? labelId : ARCHIVE_LABEL_ID,
+        messageId: null,
+      });
+      return;
+    }
+    const mailbox = isChats ? firstRealAccountId : selectedAccountId;
     const account = aliasSpace?.parent ?? accounts.find((a) => a.id === mailbox);
     if (!account) return;
     go({
@@ -1271,29 +1280,24 @@ function MailHome() {
   const correctForEffect = useLatest(correct);
   /* oxlint-disable react/exhaustive-effect-dependencies -- Explicit DOM and reset triggers must re-run this lifecycle. */
   useEffect(() => {
-    if (!initialized || !viewsLoaded || selectedLabelId === SEARCH_MAILBOX) return;
+    if (!initialized || selectedLabelId === SEARCH_MAILBOX) return;
     if (isChats || workspace) return;
     if (isCalendar) {
       if (!CALENDAR_MODES.some((m) => m.mode === selectedLabelId))
         correctForEffect.current({ label: "week" });
       return;
     }
-    if (viewSpace) {
-      if (selectedLabelId !== VIEW_LIST) correctForEffect.current({ label: VIEW_LIST });
-      return;
+    if (customSpace && !(CUSTOM_MAILBOX_FOLDERS as readonly string[]).includes(selectedLabelId)) {
+      correctForEffect.current({ label: "INBOX" });
     }
-    const view = views.find((v) => v.id === selectedLabelId);
-    if (view) correctForEffect.current({ mailbox: view.id, label: VIEW_LIST });
   }, [
     initialized,
-    viewsLoaded,
-    views,
     selectedLabelId,
     effectiveAccountId,
     isChats,
     isCalendar,
     workspace,
-    viewSpace,
+    customSpace,
     correctForEffect,
   ]);
   /* oxlint-enable react/exhaustive-effect-dependencies */
@@ -1308,7 +1312,9 @@ function MailHome() {
   const monochrome = useMonochromeTheme();
   const brand = monochrome
     ? null
-    : (aliasSpace?.color ?? (brandAccount ? getAccountColor(brandAccount) : null));
+    : customSpace
+      ? getAccountColor(customMailboxLook(customSpace.custom))
+      : (aliasSpace?.color ?? (brandAccount ? getAccountColor(brandAccount) : null));
   useEffect(() => {
     const root = document.documentElement.style;
     const props = ["--accent", "--accent-contrast", "--primary", "--primary-foreground", "--ring"];
@@ -1324,7 +1330,7 @@ function MailHome() {
     root.setProperty("--ring", brand);
   }, [brand]);
 
-  const combined = useCombined(viewSpace, accounts);
+  const combined = useCombined(space, selectedLabelId);
 
   const handleSelectAccount = (accountId: string) => {
     console.log("[HomeView:selectAccount]", { accountId });
@@ -1354,12 +1360,6 @@ function MailHome() {
     }
   };
 
-  const openViewEditor = (viewId: string) => {
-    console.log("[HomeView:openViewEditor]", { isNew: viewId === "new" });
-    sidebarPeek.close();
-    setViewEditor(viewId);
-  };
-
   const handleSelectMessage = (
     messageId: string,
     accountId: string,
@@ -1373,9 +1373,7 @@ function MailHome() {
 
   const queryClient = useQueryClient();
   const openChatChange = async ({ target }: ChatChange) => {
-    if (target.kind === "view") {
-      goToSpace(target.id, VIEW_LIST);
-    } else if (target.kind === "theme") {
+    if (target.kind === "theme") {
       openSettings({ pane: "appearance" });
     } else if (target.kind === "event") {
       if (target.url) openLink(target.url);
@@ -1425,13 +1423,13 @@ function MailHome() {
     : null;
   const patchSearch = (id: string, patch: Partial<SearchTab>) =>
     setSearchTabs((tabs) => tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)));
-  // Search looks in every mailbox. From a view, in the mailboxes it shows: a label, folder or
+  // Search looks in every mailbox. From a custom mailbox, in the mailboxes it shows: a label, folder or
   // category is one mailbox's, while every mailbox has an Inbox or Sent.
   const defaultScope = (fromView: boolean): string[] =>
     !fromView
       ? accountIds
       : combined && selectedLabelId !== SEARCH_MAILBOX
-        ? [...new Set(combined.rules.map((r) => r.accountId))]
+        ? [...new Set(combined.rules.map((r) => r.alias ?? r.accountId))]
         : spansMailboxes || !effectiveAccountId || IN_EVERY_MAILBOX.has(selectedLabelId)
           ? accountIds
           : [aliasSpace?.id ?? effectiveAccountId];
@@ -1603,8 +1601,8 @@ function MailHome() {
     [syncNowRef],
   );
 
-  const composeAccountId = viewSpace
-    ? (combined?.rules[0]?.accountId ?? firstRealAccountId)
+  const composeAccountId = customSpace
+    ? (customSpace.members[0]?.account.id ?? firstRealAccountId)
     : spansMailboxes
       ? firstRealAccountId
       : effectiveAccountId;
@@ -1637,7 +1635,7 @@ function MailHome() {
     readerAccount,
     accounts,
     aliases,
-    views,
+    tabs: mailboxes.tabs,
   });
   const hasListTarget = effectiveAccountId != null && !ownsMain;
   const showMain =
@@ -1686,7 +1684,6 @@ function MailHome() {
     goToSpace,
     switchMode,
     startNewChat,
-    openViewEditor,
     openSettings,
     closeSearch,
     selectSearch: (id: string) => {
@@ -1716,7 +1713,16 @@ function MailHome() {
       titleTrailing={trailing}
       accountId={readerAccount ?? ""}
       messageId={focusedMessageId ?? selectedMessageId}
-      listLabelId={spansMailboxes || selectedLabelId === SEARCH_MAILBOX ? null : selectedLabelId}
+      listLabelId={
+        selectedLabelId === SEARCH_MAILBOX ||
+        (spansMailboxes && !customSpace) ||
+        // Gmail's Archive isn't a folder: the conversation is acted on whole, as in All Mail.
+        (customSpace &&
+          selectedLabelId === ARCHIVE_LABEL_ID &&
+          !capabilitiesOf(accounts.find((a) => a.id === readerAccount)).archiveFolder)
+          ? null
+          : selectedLabelId
+      }
       alias={aliasSpace ?? undefined}
       autoFocusDraft={autoFocusDraft}
       single={focusedMessageId != null}
@@ -1745,7 +1751,6 @@ function MailHome() {
     <AppSidebar
       accounts={accounts}
       tabs={mailboxes.tabs}
-      views={views}
       mode={mode}
       spaceId={effectiveSpaceId}
       labelId={selectedLabelId}
@@ -1762,9 +1767,7 @@ function MailHome() {
       onSelectChat={(id) => h.go({ label: id }, true)}
       onNewChat={h.startNewChat}
       onCompose={h.composeFromSidebar}
-      onNewView={() => h.openViewEditor("new")}
-      onEditView={h.openViewEditor}
-      onOpenSettings={(pane) => h.openSettings({ pane: pane ?? lastPaneRef.current })}
+      onOpenSettings={(pane, item) => h.openSettings({ pane: pane ?? lastPaneRef.current, item })}
       searches={searchTabs
         .filter((t) => t.mailbox === searchMailbox && t.parent)
         .map((t) => ({
@@ -2163,26 +2166,12 @@ function MailHome() {
       ) : null}
 
       <ExtensionDialogs />
-      <ViewEditorDialog
-        key={viewEditor ?? "closed"}
-        open={viewEditor !== null}
-        view={views.find((v) => v.id === viewEditor) ?? null}
-        accounts={accountsQuery.data ?? []}
-        onSave={(input) =>
-          saveView(input).then((saved) => {
-            if (!input.id) handleSelectAccount(saved.id);
-          })
-        }
-        onDelete={deleteView}
-        onClose={() => setViewEditor(null)}
-      />
 
       {accounts.length > 0 ? (
         <CommandPalette
           open={paletteOpen}
           onOpenChange={setPaletteOpen}
           accounts={accounts}
-          views={views}
           tabs={mailboxes.tabs}
           selectedAccountId={effectiveSpaceId}
           onOpenMessage={handlePaletteOpenMessage}
@@ -2194,7 +2183,7 @@ function MailHome() {
           onToggleCalendarPanel={hasCalendars ? toggleCalendarPanel : undefined}
           onCompose={() => openCompose()}
           onOpenSettings={(pane) => openSettings({ pane: pane ?? lastPaneRef.current })}
-          onNewView={() => openViewEditor("new")}
+          onNewCustomMailbox={() => openSettings({ pane: "mailboxes", item: "new" })}
           onToggleChat={toggleChat}
           onToggleSidebar={toggleSidebar}
           onSync={syncNow}

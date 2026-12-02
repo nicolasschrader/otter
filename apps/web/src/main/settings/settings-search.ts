@@ -25,6 +25,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPane, string>> = {
   otter: "Account",
   appearance: "Appearance",
   keybindings: "Keybindings",
+  mailboxes: "Mailboxes",
   accounts: "Connections",
   calendar: "Calendar",
   agents: "Agents",
@@ -274,7 +275,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "sidebar-mailboxes",
     title: "Mailboxes in the sidebar",
-    pane: "appearance",
+    pane: "mailboxes",
     searchTerms: [
       "all mailboxes together one at a time switcher accounts every inbox sidebar order reorder drag",
     ],
@@ -312,40 +313,54 @@ export const SETTINGS_SEARCH_ITEMS = [
   ...KEYBINDING_SEARCH_ITEMS,
   {
     id: "mailboxes",
+    title: "Mailboxes",
+    pane: "mailboxes",
+    searchTerms: [
+      "sidebar accounts inboxes turn on off order reorder drag add custom combined unified all inboxes",
+    ],
+  },
+  {
+    id: "custom-mailbox",
+    title: "Custom mailbox",
+    pane: "mailboxes",
+    searchTerms: ["combined unified all inboxes group several mailboxes together views filters"],
+  },
+  {
+    id: "connections",
     title: "Connections",
     pane: "accounts",
     searchTerms: [
-      "mailboxes accounts connected google gmail outlook microsoft icloud imap todoist otter drive turn on off order reorder drag add",
+      "accounts connected sign in google gmail outlook microsoft icloud imap todoist otter drive add",
     ],
   },
   {
     id: "mailbox-status",
-    title: "Mailbox status",
+    title: "Sign-in status",
     pane: "accounts",
     searchTerms: ["sync now sign in again refresh password"],
   },
   {
     id: "mailbox-display-name",
     title: "Display name",
-    pane: "accounts",
+    pane: "mailboxes",
     searchTerms: ["account rename name sidebar"],
   },
   {
     id: "mailbox-color",
     title: "Mailbox color",
-    pane: "accounts",
-    searchTerms: ["account colour combined"],
+    pane: "mailboxes",
+    searchTerms: ["account colour combined custom"],
   },
   {
     id: "mailbox-picture",
     title: "Picture",
-    pane: "accounts",
+    pane: "mailboxes",
     searchTerms: ["mailbox account picture photo avatar image profile icon"],
   },
   {
     id: "signature",
     title: "Signature",
-    pane: "accounts",
+    pane: "mailboxes",
     searchTerms: ["sign off footer replies forwards"],
   },
   {
@@ -357,33 +372,34 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "send-as",
     title: "Send from",
-    pane: "accounts",
+    pane: "mailboxes",
     searchTerms: ["alias aliases addresses from custom domain icloud send mail as"],
   },
   {
     id: "own-mailbox",
     title: "Own mailbox",
-    pane: "accounts",
+    pane: "mailboxes",
     searchTerms: ["alias mailbox address tab inbox separate custom domain icloud filter"],
   },
   {
     id: "alias-mail-in-parent",
     title: "Their mail in the account's tab too",
-    pane: "accounts",
+    pane: "mailboxes",
     searchTerms: ["alias mailbox mail parent tab twice duplicate rest only icloud"],
   },
   {
     id: "alias-mailbox",
     title: "Address with its own mailbox",
-    pane: "accounts",
+    pane: "mailboxes",
     searchTerms: ["alias mailbox name color signature stop"],
   },
   {
     id: "remove-mailbox",
     title: "Remove account",
     pane: "accounts",
-    searchTerms: ["delete mailbox sign out"],
+    searchTerms: ["delete mailbox sign out disconnect"],
   },
+
   {
     id: "add-agent",
     title: "Add agent",
