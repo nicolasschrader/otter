@@ -93,6 +93,8 @@ type CalendarEvent = {
   response: string;
   isCancelled: boolean;
   joinUrl?: string;
+  /** Minutes before; null: off; absent: Outlook's 15. */
+  reminder?: number | null;
 };
 
 type Mailbox = {
@@ -487,6 +489,8 @@ function eventResource(e: CalendarEvent): Record<string, unknown> {
     attendees: e.attendees,
     responseStatus: { response: e.response, time: iso(Date.now()) },
     onlineMeeting: e.joinUrl ? { joinUrl: e.joinUrl } : null,
+    isReminderOn: e.reminder !== null,
+    reminderMinutesBeforeStart: e.reminder ?? 15,
     onlineMeetingUrl: null,
     webLink: `https://outlook.office.com/calendar/item/${e.id}`,
     type: "singleInstance",
@@ -1228,6 +1232,9 @@ function eventFields(e: CalendarEvent, body: Record<string, unknown>): void {
     e.location = String((body.location as { displayName?: string }).displayName ?? "");
   }
   if (typeof body.isAllDay === "boolean") e.isAllDay = body.isAllDay;
+  if (body.isReminderOn === false) e.reminder = null;
+  else if (typeof body.reminderMinutesBeforeStart === "number")
+    e.reminder = body.reminderMinutesBeforeStart;
   // Once made, a Teams meeting stays (Graph ignores isOnlineMeeting: false).
   if (body.isOnlineMeeting === true && !e.joinUrl) {
     e.joinUrl = `https://teams.microsoft.com/l/meetup-join/19%3ameeting_${e.id}%40thread.v2/0`;

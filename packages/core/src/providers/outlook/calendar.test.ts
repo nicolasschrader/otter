@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createEvent, syncEvents } from "./calendar.ts";
+import { createEvent, syncEvents, updateEvent } from "./calendar.ts";
 
 const graph = vi.hoisted(() => vi.fn());
 vi.mock("./graph.ts", async (original) => ({ ...(await original()), graph }));
@@ -44,6 +44,33 @@ describe("Outlook repeating events", () => {
     );
     expect(sent().start).toEqual({ dateTime: "2026-11-08T23:30:00", timeZone: "UTC" });
     expect(sent().recurrence).toBeUndefined();
+  });
+});
+
+describe("Outlook event notifications", () => {
+  it("reads its one reminder, or that it has none", async () => {
+    graph.mockResolvedValueOnce({
+      value: [
+        { id: "a", subject: "On", isReminderOn: true, reminderMinutesBeforeStart: 30 },
+        { id: "b", subject: "Off", isReminderOn: false, reminderMinutesBeforeStart: 15 },
+      ],
+      "@odata.deltaLink": "next",
+    });
+    const { events } = await syncEvents(ME, "cal", {
+      from: "2026-10-01T00:00:00Z",
+      to: "2026-10-08T00:00:00Z",
+      token: null,
+    });
+    expect(events.map((e) => e.reminders)).toEqual([[30], []]);
+  });
+
+  it("turns it on at the time picked, or off", async () => {
+    const patched = () => graph.mock.calls.findLast((call) => call[2]?.method === "PATCH")![2].body;
+    graph.mockResolvedValue({ id: "ev1", subject: "Sync" });
+    await updateEvent(ME, "ev1", { reminders: [5] }, false);
+    expect(patched()).toEqual({ isReminderOn: true, reminderMinutesBeforeStart: 5 });
+    await updateEvent(ME, "ev1", { reminders: [] }, false);
+    expect(patched()).toEqual({ isReminderOn: false });
   });
 });
 

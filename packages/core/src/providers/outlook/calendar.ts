@@ -68,10 +68,15 @@ type ApiEvent = {
   webLink?: string;
   type?: string;
   seriesMasterId?: string | null;
+  isReminderOn?: boolean;
+  reminderMinutesBeforeStart?: number;
 };
 
 const EVENT_FIELDS =
-  "id,subject,bodyPreview,start,end,isAllDay,isCancelled,isOrganizer,showAs,location,organizer,attendees,responseStatus,onlineMeeting,onlineMeetingUrl,webLink,type,seriesMasterId";
+  "id,subject,bodyPreview,start,end,isAllDay,isCancelled,isOrganizer,showAs,location,organizer,attendees,responseStatus,onlineMeeting,onlineMeetingUrl,webLink,type,seriesMasterId,isReminderOn,reminderMinutesBeforeStart";
+
+/** Outlook's own default for new events. */
+const DEFAULT_REMINDER = 15;
 
 function asResponse(response: string | undefined): RsvpResponse | "needsAction" {
   if (response === "accepted" || response === "organizer") return "accepted";
@@ -162,6 +167,12 @@ function toEvent(e: ApiEvent): CalendarEvent {
     htmlLink: e.webLink ?? null,
     recurring: e.type !== undefined ? e.type !== "singleInstance" : Boolean(e.seriesMasterId),
     seriesId: e.seriesMasterId ?? (e.type === "seriesMaster" ? e.id : null),
+    reminders:
+      e.isReminderOn === undefined
+        ? null
+        : e.isReminderOn
+          ? [e.reminderMinutesBeforeStart ?? DEFAULT_REMINDER]
+          : [],
   };
 }
 
@@ -235,6 +246,10 @@ function apiBody(input: EventInput, current?: ApiEvent): Record<string, unknown>
     body.isOnlineMeeting = true;
     body.onlineMeetingProvider = "teamsForBusiness";
   }
+  if (input.reminders !== undefined) {
+    body.isReminderOn = input.reminders.length > 0;
+    if (input.reminders.length > 0) body.reminderMinutesBeforeStart = input.reminders[0];
+  }
   return body;
 }
 
@@ -286,6 +301,8 @@ export async function listCalendars(accountId: string): Promise<CalendarInfo[]> 
       meetings: c.allowedOnlineMeetingProviders?.includes("teamsForBusiness")
         ? ("teams" as const)
         : null,
+      reminders: [DEFAULT_REMINDER],
+      reminderLimit: 1,
     }))
     .sort((a, b) => Number(b.primary) - Number(a.primary));
 }

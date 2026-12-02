@@ -162,6 +162,7 @@ function applyEffect(effect: PageEffect): void {
           window.focus();
           notification.close();
           if (effect.chat) emit("agent:openChat", effect.chat);
+          if (effect.event) emit("calendar:openEvent", effect.event);
           if (!effect.open) return;
           pendingOpenMessage = effect.open;
           emit("mail:open");

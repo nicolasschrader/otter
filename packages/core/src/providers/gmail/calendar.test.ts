@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { setPlatform, type Platform } from "../../platform.ts";
 import { NoCalendarAccess } from "../provider.ts";
-import { createEvent, listEvents, respondToEvent, updateEvent } from "./calendar.ts";
+import { createEvent, listCalendars, listEvents, respondToEvent, updateEvent } from "./calendar.ts";
 
 const ME = "me@example.com";
 
@@ -99,6 +99,77 @@ describe("Google Calendar events", () => {
     expect(calls[0].method).toBe("PATCH");
     expect(calls[0].url.searchParams.get("conferenceDataVersion")).toBe("1");
     expect(calls[0].body).toEqual({ conferenceData: null });
+  });
+
+  it("reads an event's pop-up notifications, or that it takes its calendar's", async () => {
+    replies.push({
+      body: {
+        items: [
+          event,
+          {
+            ...event,
+            id: "ev2",
+            reminders: {
+              useDefault: false,
+              overrides: [
+                { method: "email", minutes: 60 },
+                { method: "popup", minutes: 30 },
+                { method: "popup", minutes: 5 },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    replies.push({
+      body: {
+        items: [
+          {
+            id: ME,
+            primary: true,
+            accessRole: "owner",
+            defaultReminders: [{ method: "popup", minutes: 10 }],
+          },
+        ],
+      },
+    });
+    const [usual, own] = await listEvents(ME, {
+      from: "2026-10-01T00:00:00Z",
+      to: "2026-10-08T00:00:00Z",
+      limit: 5,
+    });
+    expect(usual.reminders).toBeNull();
+    expect(own.reminders).toEqual([5, 30]);
+    const [calendar] = await listCalendars(ME);
+    expect(calendar).toMatchObject({ reminders: [10], reminderLimit: 5 });
+  });
+
+  it("sets an event's own notifications as pop-ups, keeping its email ones, without telling guests", async () => {
+    replies.push({ body: { ...event, reminders: { useDefault: true } } });
+    replies.push({
+      body: {
+        defaultReminders: [
+          { method: "popup", minutes: 10 },
+          { method: "email", minutes: 30 },
+        ],
+      },
+    });
+    replies.push({ body: event });
+    await updateEvent(ME, "ev1", { reminders: [0, 15] }, false);
+    expect(calls[1].url.pathname).toBe("/calendar/v3/users/me/calendarList/primary");
+    const patch = calls[2];
+    expect(patch.method).toBe("PATCH");
+    expect(patch.url.searchParams.get("sendUpdates")).toBe("none");
+    expect(patch.body).toEqual({
+      reminders: {
+        useDefault: false,
+        overrides: [
+          { method: "popup", minutes: 0 },
+          { method: "popup", minutes: 15 },
+          { method: "email", minutes: 30 },
+        ],
+      },
+    });
   });
 
   it("finds a Teams or Zoom link in an invitation from another calendar", async () => {

@@ -162,6 +162,9 @@ async function refreshList(accountId: string): Promise<store.StoredList | null> 
       hiddenByDefault: false,
       owned: true,
       meetings: null,
+      // The calendar's own defaults can't be read without the list: Google's default.
+      reminders: [10],
+      reminderLimit: 5,
     };
     list = { calendars: [primary], needsAccess: true, syncedAt: Date.now() };
   }
@@ -173,10 +176,10 @@ async function refreshList(accountId: string): Promise<store.StoredList | null> 
   return list;
 }
 
-/** Old, or kept before calendars said whose they are. */
+/** Old, or kept before calendars said whose they are and when their events notify. */
 const listStale = (list: { syncedAt: number; calendars: CalendarInfo[] }) =>
   Date.now() - list.syncedAt > LIST_STALE_MS ||
-  list.calendars.some((c) => typeof c.owned !== "boolean");
+  list.calendars.some((c) => typeof c.owned !== "boolean" || !Array.isArray(c.reminders));
 
 /** Stored first: the network's answer, when it differs, comes as a change. */
 export async function accountCalendars(accountId: string): Promise<AccountCalendars> {
@@ -616,5 +619,6 @@ export function patched(event: CalendarEvent, patch: EventInput): CalendarEvent 
         },
     );
   if (patch.videoCall === false) next.meetingLink = null;
+  if (patch.reminders !== undefined) next.reminders = patch.reminders;
   return next;
 }

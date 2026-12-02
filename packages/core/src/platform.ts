@@ -158,6 +158,10 @@ export interface Platform {
     open?: { accountId: string; messageId: string; mailbox?: string };
     /** The agent chat to open. */
     chat?: string;
+    /** The calendar event to open. */
+    event?: { accountId: string; calendarId: string; id: string; startMs: number };
+    /** An online meeting to join from it: a Join button where the OS has buttons. */
+    join?: string;
     code?: string;
     /** Buttons (macOS); the one pressed goes to the window as `notification:action`, with `id` and `chat`. */
     actions?: string[];

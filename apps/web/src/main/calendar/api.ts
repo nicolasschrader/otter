@@ -28,6 +28,8 @@ export type CalendarEvent = {
   htmlLink: string | null;
   recurring: boolean;
   seriesId: string | null;
+  /** Minutes before its start that it notifies; null: its calendar's defaults. */
+  reminders: number[] | null;
 };
 
 export type Repeat = "daily" | "weekdays" | "weekly" | "monthly" | "yearly";
@@ -43,6 +45,8 @@ export type EventInput = {
   repeat?: Repeat;
   /** Adds the calendar's online meeting; false takes Google Meet off. */
   videoCall?: boolean;
+  /** Minutes before its start to notify, in place of the calendar's defaults. */
+  reminders?: number[];
 };
 
 export type CalendarInfo = {
@@ -56,6 +60,10 @@ export type CalendarInfo = {
   owned: boolean;
   /** The online meeting it can add to its events, if any. */
   meetings: MeetingService | null;
+  /** Minutes before its events' starts that they notify, unless an event says otherwise. */
+  reminders: number[];
+  /** How many notifications an event can have (Outlook: one). */
+  reminderLimit: number;
 };
 
 export type AccountCalendars = {
@@ -163,6 +171,7 @@ export function useTeamEvents(accountIds: string[], emails: string[], from: numb
             htmlLink: null,
             recurring: false,
             seriesId: null,
+            reminders: [],
           }),
           teammate: email,
           readOnly: true,
@@ -289,6 +298,8 @@ export function useUpcomingEvents(refs: CalendarRef[], from: number, days: numbe
   });
 }
 
+const saving = new Map<string, Promise<CalendarEvent>>();
+
 export function useCalendarActions() {
   const qc = useQueryClient();
   const patchCache = (change: (events: CalEvent[]) => CalEvent[]) =>
@@ -342,9 +353,24 @@ export function useCalendarActions() {
       const { videoCall, ...fields } = patch;
       const shown = videoCall === false ? { ...fields, meetingLink: null } : fields;
       replace(event, saved(event, { ...event, ...shown } as CalendarEvent));
-      task<CalendarEvent>("calendar:updateEvent", { ...where(event), patch, notify }).then(
-        (done) => replace(event, saved(event, done)),
-        fail("Couldn't change the event"),
+      // One event's changes go in the order made: an earlier one landing last would undo a later.
+      const key = calendarKey(event) + "|" + event.id;
+      const save = (saving.get(key) ?? Promise.resolve())
+        .catch(() => {})
+        .then(() =>
+          task<CalendarEvent>("calendar:updateEvent", { ...where(event), patch, notify }),
+        );
+      saving.set(key, save);
+      save.then(
+        (done) => {
+          if (saving.get(key) !== save) return;
+          saving.delete(key);
+          replace(event, saved(event, done));
+        },
+        (err: unknown) => {
+          if (saving.get(key) === save) saving.delete(key);
+          fail("Couldn't change the event")(err);
+        },
       );
     },
     remove(event: CalEvent, notify: boolean): void {
