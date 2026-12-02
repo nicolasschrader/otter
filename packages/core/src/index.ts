@@ -99,8 +99,9 @@ export async function startCore(
       throw new Error("key and value are required.");
     await setUiPreference(key, value);
   });
-  onSettingsChanged((settings) => {
+  onSettingsChanged((settings, patch) => {
     preferenceChanged("settings");
+    if (patch.usageAnalytics !== undefined) preferenceChanged("usage");
     broadcast("settings:changed", settings);
   });
   handle("keybindings:write", async (params: unknown) => {

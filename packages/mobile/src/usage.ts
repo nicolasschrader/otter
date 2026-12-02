@@ -41,31 +41,38 @@ function posthogTransport(app: UsageApp, key: string, host: string): UsageTransp
   // Loaded at the first event, after the user said yes: nothing of PostHog's runs before. One
   // client per install: core sends the SDK's own distinct id, which `bootstrap` makes the install's.
   const load = (id: string) =>
-    import("posthog-react-native").then(
-      ({ default: PostHog }) =>
-        new PostHog(key, {
-          host,
-          bootstrap: { distinctId: id },
-          personProfiles: "never",
-          persistence: "memory",
-          // The app and device properties it adds (the device's name among them) aren't wanted.
-          customAppProperties: () => ({}),
-          setDefaultPersonProperties: false,
-          captureAppLifecycleEvents: false,
-          enableSessionReplay: false,
-          disableSurveys: true,
-          // No remote config or flags from PostHog: only the batched events go out.
-          disableRemoteConfig: true,
-          preloadFeatureFlags: false,
-          errorTracking: {
-            autocapture: { uncaughtExceptions: false, unhandledRejections: false, console: false },
-          },
-          disableGeoip: true,
-          flushAt: 20,
-          flushInterval: 30_000,
-          before_send: (event) => event && anonymousEvent(event, installId),
-        }),
-    );
+    import("posthog-react-native").then(({ default: Client }) => {
+      // Only the batched events go out. The SDK (4.87) fetches its remote config at startup
+      // whatever `disableRemoteConfig` says, so anything else is answered here, empty.
+      class Anonymous extends Client {
+        override fetch(...[url, options]: Parameters<PostHog["fetch"]>) {
+          return url.endsWith("/batch/")
+            ? super.fetch(url, options)
+            : Promise.resolve({ status: 200, text: async () => "{}", json: async () => ({}) });
+        }
+      }
+      return new Anonymous(key, {
+        host,
+        bootstrap: { distinctId: id },
+        personProfiles: "never",
+        persistence: "memory",
+        // The app and device properties it adds (the device's name among them) aren't wanted.
+        customAppProperties: () => ({}),
+        setDefaultPersonProperties: false,
+        captureAppLifecycleEvents: false,
+        enableSessionReplay: false,
+        disableSurveys: true,
+        disableRemoteConfig: true,
+        preloadFeatureFlags: false,
+        errorTracking: {
+          autocapture: { uncaughtExceptions: false, unhandledRejections: false, console: false },
+        },
+        disableGeoip: true,
+        flushAt: 20,
+        flushInterval: 30_000,
+        before_send: (event) => event && anonymousEvent(event, installId),
+      });
+    });
   return {
     app,
     send(id: string, event: UsageEvent, properties: UsageProperties) {

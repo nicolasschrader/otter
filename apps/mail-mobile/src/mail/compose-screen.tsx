@@ -92,9 +92,15 @@ export function ComposeScreen() {
   const params = useLocalSearchParams<Route>();
   const owner = useRecoveryOwner();
   useEffect(() => {
-    if (params.mode)
-      track("reply_opened", { kind: params.mode === "replyAll" ? "reply_all" : params.mode });
-    else if (!params.draft && !params.recovery) track("compose_opened");
+    // A link can put anything in `mode`: only the three kinds are counted.
+    const kind =
+      params.mode === "replyAll"
+        ? "reply_all"
+        : params.mode === "reply" || params.mode === "forward"
+          ? params.mode
+          : undefined;
+    if (kind) track("reply_opened", { kind });
+    else if (!params.mode && !params.draft && !params.recovery) track("compose_opened");
   }, [params.mode, params.draft, params.recovery]);
   const { mailboxes, isPending } = useMailboxes();
   const recovery = useQuery({

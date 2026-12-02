@@ -8,10 +8,11 @@ PostHog Cloud EU (https://eu.posthog.com/project/378986), only from a device who
 ## Consent
 
 - Opt-in, per Otter account: core's settings keep `usageAnalytics` (`null` until asked, then
-  `true` or `false`), synced with the account's other settings (core's `preferences.ts`), so one
-  answer covers every device and app signed in to it. Signed out (a desktop app without an
-  account), it stays on the device until that device signs in. A device never asked sends no
-  answer, so it never clears the account's.
+  `true` or `false`), synced as the account's `usage` preference (core's `preferences.ts`), so
+  one answer covers every device and app signed in to it. A device sends it only when its own
+  answer changes, so a stale copy never overwrites a newer one, and a device never asked sends
+  nothing, so it never clears the account's. Signed out (a desktop app without an account), it
+  stays on the device until that device signs in.
 - Nothing is sent, and no install id exists, until the user says yes. A no, or turning it off,
   deletes the id; a later yes makes a new one. The id is per device and never goes through the
   account: one person on three devices counts as three installs, which is what keeps it
@@ -83,7 +84,9 @@ This follows Google's Limited Use rules and what Otter told Google
   first event after a yes; the console in development (`[usage] search {…}`), which never
   sends; nothing in a build without a key (forks, tests) or over made-up data, which then
   offers no choice. On the iPhone, `@posthog/core` sends its own `distinct_id` outside the
-  properties, so the transport makes one client per install id (`bootstrap`).
+  properties, so the transport makes one client per install id (`bootstrap`); and it fetches
+  its remote config at startup whatever its options say, so the transport's `fetch` lets only
+  the event batch through.
 - Many of the events are counted in `@otter/client`'s calls (`mailApi`, `agentApi`, the chat
   store, synced preferences), so every app gets them; the rest are in the screens.
 
@@ -105,8 +108,8 @@ cost an extra add-on, which `person_profiles: "never"` avoids.
 A user who opens Otter every working day sends about: 22 heartbeats, a dozen setup events once,
 and some 25 feature events a day (a few composes, sends, replies and searches, ⌘K, a calendar
 look, a handful of agent turns), so roughly **500–700 events a month**; a light user far fewer.
-The free tier then covers about 1,500 daily users. A session never sends more than 300 events
-(a guard against a bug sending in a loop). If the volume nears the limit, count the feature
+The free tier then covers about 1,500 daily users. An app never sends more than 300 events a
+day (a guard against a bug sending in a loop). If the volume nears the limit, count the feature
 events once a day per install (`ONCE`) instead of per use. PostHog's billing page shows the
 month's count; set a billing limit of $0 there.
 

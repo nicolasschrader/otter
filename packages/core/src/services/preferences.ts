@@ -80,7 +80,6 @@ const SYNCED_SETTINGS = [
   "calendarReminders",
   "readLanguages",
   "autoTranslate",
-  "usageAnalytics",
 ] as const satisfies readonly (keyof AppSettings)[];
 
 type Section = {
@@ -90,23 +89,27 @@ type Section = {
 
 const SECTIONS = {
   settings: {
-    // A device never asked about usage (null) neither sends that nor clears the account's answer.
     async read() {
       const settings = await getSettings();
-      return Object.fromEntries(
-        SYNCED_SETTINGS.map((key) => [key, settings[key]]).filter(([, value]) => value !== null),
-      );
+      return Object.fromEntries(SYNCED_SETTINGS.map((key) => [key, settings[key]]));
     },
     async apply(value) {
       const patch = Object.fromEntries(
-        Object.entries(value as Partial<AppSettings>).filter(
-          ([key, setting]) =>
-            (SYNCED_SETTINGS as readonly string[]).includes(key) && setting !== null,
+        Object.entries(value as Partial<AppSettings>).filter(([key]) =>
+          (SYNCED_SETTINGS as readonly string[]).includes(key),
         ),
       );
       const settings = await updateSettings(patch);
       if (runs("mail")) configureAutoSync(settings.syncIntervalSeconds);
       broadcast("translation:settingsChanged");
+    },
+  },
+  // Apart from `settings`, so a device pushes it only when its own answer changes: a stale copy
+  // never overwrites a newer one, and a device never asked (null) neither sends nor clears it.
+  usage: {
+    read: async () => (await getSettings()).usageAnalytics ?? undefined,
+    async apply(value) {
+      if (typeof value === "boolean") await updateSettings({ usageAnalytics: value });
     },
   },
   keybindings: {

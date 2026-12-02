@@ -27,7 +27,9 @@ vi.mock("./mail-sync.ts", () => ({
 }));
 vi.mock("./account-store.ts", () => ({ listAccounts: async () => [], updateAccount: vi.fn() }));
 const settings: Record<string, unknown> = {};
-const updateSettings = vi.fn(async (patch: Record<string, unknown>) => ({ ...settings, ...patch }));
+const updateSettings = vi.fn(async (patch: Record<string, unknown>) =>
+  Object.assign(settings, patch),
+);
 vi.mock("./settings-store.ts", () => ({
   getSettings: async () => ({ ...settings }),
   updateSettings: (patch: Record<string, unknown>) => updateSettings(patch),
@@ -112,33 +114,34 @@ it("keeps a change made here until the relay has it", async () => {
   expect(writeKeybindings).toHaveBeenCalledWith([{ key: "theirs" }]);
 });
 
-it("follows the account's usage choice, and never sends or takes an unasked one", async () => {
+it("pushes the usage choice only when this device's answer changes", async () => {
+  const pushedUsage = () =>
+    relay.mock.calls.filter(
+      ([method, , body]) =>
+        method === "PUT" && "usage" in (body as { preferences: object }).preferences,
+    );
   forgetSyncedPreferences();
   settings.usageAnalytics = null;
-  settings.notificationsMode = "inbox";
-  relay.mockResolvedValueOnce({
-    preferences: { settings: { notificationsMode: "inbox", usageAnalytics: true } },
-  });
+  relay.mockResolvedValueOnce({ preferences: {} });
   await pullPreferences();
-  expect(updateSettings).toHaveBeenLastCalledWith({
-    notificationsMode: "inbox",
-    usageAnalytics: true,
-  });
-
-  updateSettings.mockClear();
-  relay.mockResolvedValueOnce({
-    preferences: { settings: { notificationsMode: "all", usageAnalytics: null } },
-  });
-  await pullPreferences();
-  expect(updateSettings).toHaveBeenLastCalledWith({ notificationsMode: "all" });
-
-  relay.mockReset();
   relay.mockResolvedValue(undefined);
-  preferenceChanged("settings");
   await vi.advanceTimersByTimeAsync(600);
-  expect(relay).toHaveBeenLastCalledWith("PUT", "/v1/preferences", {
-    preferences: expect.objectContaining({ settings: { notificationsMode: "inbox" } }),
-  });
+  // Never asked here: nothing sent, so nothing clears another device's answer.
+  expect(pushedUsage()).toEqual([]);
+
+  relay.mockResolvedValueOnce({ preferences: { usage: true } });
+  await pullPreferences();
+  expect(updateSettings).toHaveBeenLastCalledWith({ usageAnalytics: true });
+
+  // Another setting changed here while this copy is stale: the answer isn't sent with it.
+  preferenceChanged("settings");
+  preferenceChanged("usage");
+  await vi.advanceTimersByTimeAsync(600);
+  expect(pushedUsage()).toEqual([]);
+
+  settings.usageAnalytics = false;
+  preferenceChanged("usage");
+  await vi.advanceTimersByTimeAsync(600);
+  expect(pushedUsage()).toEqual([["PUT", "/v1/preferences", { preferences: { usage: false } }]]);
   delete settings.usageAnalytics;
-  delete settings.notificationsMode;
 });

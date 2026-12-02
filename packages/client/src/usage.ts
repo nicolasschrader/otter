@@ -149,8 +149,8 @@ export type UsageTransport = {
 const ID = /^[\w.:+-]{1,48}$/;
 const KEY = "otter:usage";
 const MAX_HELD = 20;
-/** A guard against a bug sending in a loop: no one uses Otter 300 times between launches. */
-const MAX_PER_SESSION = 300;
+/** A guard against a bug sending in a loop: no one uses Otter 300 times in a day. */
+const MAX_PER_DAY = 300;
 
 type Saved = { id: string; day?: string; once?: string[] };
 type Pending = { event: UsageEvent; properties: UsageProperties };
@@ -158,7 +158,7 @@ type Pending = { event: UsageEvent; properties: UsageProperties };
 /** The user's choice: undefined until core says it, null until they're asked. */
 let choice: boolean | null | undefined;
 let held: Pending[] = [];
-let sent = 0;
+let sent = { day: "", count: 0 };
 let following = false;
 
 const transport = (): UsageTransport | undefined => {
@@ -209,11 +209,12 @@ function allowed(event: UsageEvent, properties: object): UsageProperties {
 
 function send({ event, properties }: Pending): void {
   const to = transport();
-  if (!to || sent >= MAX_PER_SESSION) return;
+  const day = today();
+  if (sent.day !== day) sent = { day, count: 0 };
+  if (!to || sent.count >= MAX_PER_DAY) return;
   const saved = load() ?? { id: crypto.randomUUID() };
   const once = ONCE[event];
   if (once === "day") {
-    const day = today();
     if (saved.day === day) return;
     saved.day = day;
   } else if (once === "ever") {
@@ -222,7 +223,7 @@ function send({ event, properties }: Pending): void {
     saved.once = [...(saved.once ?? []), key];
   }
   host().storage.set(KEY, JSON.stringify(saved));
-  sent += 1;
+  sent.count += 1;
   to.send(saved.id, event, { ...to.app, ...properties });
 }
 

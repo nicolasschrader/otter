@@ -310,17 +310,21 @@ export const mailApi = {
     ipc("gmail:listSchedules"),
   cancelSchedule: (id: string): Promise<"cancelled" | "sent" | undefined> =>
     task("gmail:cancelSchedule", { id }),
-  snoozeThread: (accountId: string, threadId: string, dueAt: number): Promise<void> => {
+  snoozeThread: async (accountId: string, threadId: string, dueAt: number): Promise<void> => {
+    await task("gmail:snoozeThread", { accountId, threadId, dueAt });
     track("snooze");
-    return task("gmail:snoozeThread", { accountId, threadId, dueAt });
   },
-  sendMessage: (
+  sendMessage: async (
     params: SendMessageParams,
   ): Promise<{ ok: boolean; pending?: boolean; uncertain?: boolean }> => {
-    track(params.scheduledAt === undefined ? "message_sent" : "send_scheduled");
-    return params.scheduledAt === undefined
-      ? ipc("gmail:sendMessage", params)
-      : task("gmail:scheduleMessage", params);
+    const result = await (params.scheduledAt === undefined
+      ? ipc<{ ok: boolean; pending?: boolean; uncertain?: boolean }>("gmail:sendMessage", params)
+      : task<{ ok: boolean; pending?: boolean; uncertain?: boolean }>(
+          "gmail:scheduleMessage",
+          params,
+        ));
+    if (result.ok) track(params.scheduledAt === undefined ? "message_sent" : "send_scheduled");
+    return result;
   },
 
   saveDraft: (params: SaveDraftParams): Promise<SaveDraftResult> => ipc("gmail:saveDraft", params),
