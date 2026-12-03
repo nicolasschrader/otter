@@ -183,6 +183,18 @@ it("keeps one install id across events and launches", async () => {
   expect(b).toBe(a);
 });
 
+it("keeps the install id when the choice reads as unasked for a moment", async () => {
+  const { track } = await load(true);
+  track("search");
+  listeners.get("settings:changed")!({ usageAnalytics: null });
+  track("search");
+  listeners.get("settings:changed")!({ usageAnalytics: true });
+  track("search");
+  const [a, b] = send.mock.calls.map(([id]) => id as string);
+  expect(sentEvents()).toEqual(["search", "search"]);
+  expect(b).toBe(a);
+});
+
 it("rebuilds an SDK's event from what's allowed, and drops its own", async () => {
   const { anonymousEvent } = await load();
   expect(anonymousEvent({ event: "$pageview", properties: {} }, "install")).toBeNull();

@@ -7,7 +7,16 @@ export function appFiles(root: string): Platform["files"] {
   return {
     async read(path) {
       const file = at(path);
-      return file.exists ? file.bytes() : null;
+      // `bytes()` reads off the JS thread, so a write's `moveSync` (delete, then move) can take
+      // the file away mid-read. It's back once the move returns: read it again.
+      for (let tries = 1; ; tries++) {
+        if (!file.exists) return null;
+        try {
+          return await file.bytes();
+        } catch (error) {
+          if (tries === 3) throw error;
+        }
+      }
     },
     async write(path, data) {
       const file = at(path);
