@@ -399,9 +399,11 @@ function follow(next: boolean | null): void {
     for (const p of pending) send(p);
     return;
   }
+  if (was) transport()?.stop();
+  // Only a no forgets the install: once answered, a choice never goes back to unasked.
+  if (next === null) return;
   if (load()) host().storage.set(KEY, "");
   if (loadDay()) host().storage.set(DAY_KEY, "");
-  if (was) transport()?.stop();
 }
 
 const listeners = new Set<() => void>();
