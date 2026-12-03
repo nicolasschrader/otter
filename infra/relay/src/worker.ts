@@ -489,7 +489,9 @@ authed.get("/me", (c) => {
 authed.post("/drive/session", async (c) => {
   const response = await fetch(`${c.env.DRIVE_ORIGIN}/api/auth/suite-session`, {
     method: "POST",
-    headers: { authorization: `Bearer ${c.var.session.token}` },
+    // Better Auth refuses a POST without a JSON body (415).
+    headers: { authorization: `Bearer ${c.var.session.token}`, "content-type": "application/json" },
+    body: "{}",
     redirect: "manual",
     signal: AbortSignal.timeout(15_000),
   }).catch(() => {

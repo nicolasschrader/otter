@@ -237,6 +237,11 @@ beforeAll(async () => {
     }
     // Otter Drive's suite-session: like Drive with Otter Accounts, it checks the token is a live session.
     if (req.url === "/drive/api/auth/suite-session" && req.method === "POST") {
+      // Better Auth, as Drive runs it, refuses a POST without a JSON body.
+      if (req.headers["content-type"] !== "application/json") {
+        res.writeHead(415).end("{}");
+        return;
+      }
       const authorization = req.headers.authorization ?? "";
       void fetch(`${base}/v1/me`, { headers: { authorization } }).then(async (me) => {
         const { user } = me.ok ? ((await me.json()) as MeResponse) : { user: null };
