@@ -21,7 +21,7 @@
         <article class="doc">
           <header>
             <h1>Privacy Policy</h1>
-            <p>Last updated: November 26, 2026</p>
+            <p>Last updated: December 3, 2026</p>
           </header>
 
           <p>
@@ -279,6 +279,59 @@
             errors to Sentry, with the Otter account each failed request came from.
           </p>
 
+          <h2>Usage analytics (optional)</h2>
+          <p>
+            Otter asks once whether you'd like to share anonymous usage, to help us see which
+            features are used and where setup loses people. Nothing is sent until you say yes. Your
+            answer applies to every device and app signed in to your Otter account, and you can
+            change it at any time: Settings → General → Support (Mac, Linux and the web), Settings →
+            Support (Otter Mail for iPhone) or Settings → Privacy (Otter Agents for iPhone).
+          </p>
+          <p>With sharing on, Otter sends:</p>
+          <ul>
+            <li>
+              That a feature was used, such as a search run, a message sent, a reply or a snooze, a
+              command, an agent's turn, a calendar event made, or a plugin's action (a translation,
+              a sign-in code copied, an invitation answered, a Todoist task made).
+            </li>
+            <li>
+              Where you said yes: during setup, from the card that asks, or in Settings.
+            </li>
+            <li>
+              How far setup goes: the steps reached, the kinds of mailbox and agent added or removed,
+              and, when adding a mailbox doesn't finish, the kind of problem (cancelled, sign-in,
+              network), never the error's text.
+            </li>
+            <li>
+              Once a day, coarse facts about the app on that device: its version, platform and
+              release channel, whether it is signed in to an Otter account, how many mailboxes of each
+              kind are connected, the kinds of agents and the plugins that are on, and the value of
+              a set of Otter's switches and choices (such as light or dark, the layout or the week's
+              first day). When you change one of those, Otter sends the new value.
+            </li>
+            <li>
+              Once a day, how much Otter was used on the last day you used it, in ranges (such as "5–19"): the
+              conversations opened, archived, deleted, starred or labelled, the agent chats opened,
+              the time the app was in front, and which areas (Mail, Calendar, Agents, a plugin) were
+              used.
+            </li>
+          </ul>
+          <p>
+            These are recorded under a random identifier created on your device when you agree. It
+            is not linked to your Otter account, your email address or your name, so one person on
+            three devices counts as three, and it is deleted, with the day's tally, when you turn
+            sharing off.
+          </p>
+          <p>
+            Usage analytics never contain the content of your mail, calendar, files or chats, email
+            addresses, names, subjects, contacts, label or folder names, web addresses or file
+            names, and no data obtained from Google APIs. We don't store your IP address or location
+            with these events, and we don't use them for advertising or sell them. We use them only
+            to improve Otter.
+            <a href="https://posthog.com/">PostHog</a> processes them on our behalf, in its EU
+            region.
+          </p>
+
           <h2>When data leaves your device</h2>
           <p>Otter connects directly from your device to:</p>
           <ul>
@@ -311,6 +364,10 @@
             </li>
             <li>
               <strong>Sentry</strong>, for error reports, unless you turn them off (see above).
+            </li>
+            <li>
+              <strong>PostHog</strong>, for usage analytics, only if you choose to share them (see
+              above).
             </li>
             <li>
               <strong>GitHub</strong>, to check for app updates. This shares only your IP address
@@ -353,6 +410,11 @@
             </li>
             <li>
               Settings → General → Send error reports turns error reports off on that device.
+            </li>
+            <li>
+              Settings → General → Share anonymous usage (Settings → Support or Settings → Privacy
+              on iPhone) turns usage analytics off for your Otter account, and deletes that
+              device's identifier.
             </li>
             <li>
               Signing out of your Otter account ends that device's session and removes the account's
