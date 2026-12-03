@@ -77,6 +77,29 @@ describe("errorKind", () => {
     expect(errorKind(new GraphError(503, "", ""))).toBe("rateLimit");
   });
 
+  it("waits for the connection when Expo's fetch drops an answer it was still reading", async () => {
+    vi.stubGlobal("fetch", async () => ({
+      ok: true,
+      text: () => Promise.reject(new Error("Fetch request has been canceled")),
+    }));
+    const failed = await graph(ME, "/me/messages").catch((error: unknown) => error);
+    expect(errorKind(failed)).toBe("network");
+  });
+
+  it("waits for the connection when the iPhone can't reach Microsoft to refresh the sign-in", async () => {
+    setPlatform({
+      microsoft: {
+        // What packages/mobile/ios/MailAuth.swift throws on a URLError.
+        getAccessToken: () =>
+          Promise.reject(
+            new Error("Couldn't reach Microsoft to refresh the sign-in: network error -1005."),
+          ),
+      },
+    } as unknown as Platform);
+    const failed = await graph(ME, "/me/messages").catch((error: unknown) => error);
+    expect(errorKind(failed)).toBe("network");
+  });
+
   it("leaves Outlook's own errors to be reported", () => {
     expect(errorKind(new GraphError(500, "ErrorInternalServerError", ""))).toBeNull();
     expect(errorKind(new GraphError(400, "ErrorInvalidRequest", ""))).toBeNull();

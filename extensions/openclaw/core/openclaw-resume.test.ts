@@ -401,6 +401,29 @@ describe("OpenClaw runs picked up again", () => {
     expect(events.at(-1)).toEqual({ requestId: "run:talk-1", type: "done", responseId: null });
   });
 
+  it("follows a message still queued behind another run, before it's in the history", async () => {
+    let started = false;
+    gateway(() =>
+      started
+        ? { messages: [...earlier, sent, reply], sessionInfo: { activeRunIds: [] } }
+        : { messages: earlier, sessionInfo: { activeRunIds: ["other", "req-1"] } },
+    );
+    const { events, ended } = await resume("req-1");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(events.some((e) => e.type === "error")).toBe(false);
+    started = true;
+    fixture.onEvent({
+      event: "chat",
+      payload: { sessionKey: "s", runId: "req-1", state: "final", message: reply },
+    });
+    await ended;
+    expect(events.at(-2)).toMatchObject({
+      type: "transcript",
+      messages: [{ role: "assistant", text: "The build passes." }],
+    });
+    expect(events.at(-1)).toEqual({ requestId: "req-1", type: "done", responseId: null });
+  });
+
   it("says so when the message never reached the gateway", async () => {
     gateway(() => ({ messages: earlier, sessionInfo: { hasActiveRun: false } }));
     const { events, ended } = await resume("req-1");

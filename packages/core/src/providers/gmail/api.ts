@@ -110,7 +110,8 @@ export function isNetworkError(err: unknown): boolean {
   return (
     err.name === "TimeoutError" ||
     err.name === "AbortError" ||
-    /fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|network/i.test(
+    // Expo's fetch on iOS: a body still being read when the timeout aborts it (the app slept through it).
+    /fetch failed|request has been canceled|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|network/i.test(
       `${err.message} ${String((err as { cause?: unknown }).cause ?? "")}`,
     )
   );
