@@ -235,6 +235,19 @@ beforeAll(async () => {
       res.writeHead(200).end(JSON.stringify({ id: "basic-notification-subscription" }));
       return;
     }
+    // Otter Drive's suite-session: like Drive with Otter Accounts, it checks the token is a live session.
+    if (req.url === "/drive/api/auth/suite-session" && req.method === "POST") {
+      const authorization = req.headers.authorization ?? "";
+      void fetch(`${base}/v1/me`, { headers: { authorization } }).then(async (me) => {
+        const { user } = me.ok ? ((await me.json()) as MeResponse) : { user: null };
+        if (!user || user.email.startsWith("drive-refused")) res.writeHead(401).end("{}");
+        else
+          res
+            .writeHead(200)
+            .end(JSON.stringify({ token: `drive:${user.id}`, expiresAt: 4_102_444_800_000 }));
+      });
+      return;
+    }
     if (req.url === "/token" || req.url === "/microsoft/token") {
       const respond = req.url === "/token" ? googleToken : microsoftToken;
       let body = "";
@@ -409,6 +422,7 @@ beforeAll(async () => {
       NOTIFICATION_MICROSOFT_CLIENT_SECRET: { type: "plain_text", value: "notification-ms-secret" },
       NOTIFICATION_IMAP_TEST_TARGET: { type: "plain_text", value: notificationImapTarget },
       APP_ORIGIN: { type: "plain_text", value: APP_ORIGIN },
+      DRIVE_ORIGIN: { type: "plain_text", value: `http://127.0.0.1:${port}/drive` },
       COOKIE_DOMAIN: { type: "plain_text", value: "" },
       TUNNEL_TEST_TARGET: { type: "plain_text", value: mailTarget },
       PUSH_AUDIENCE: { type: "plain_text", value: PUSH_AUDIENCE },
@@ -1304,6 +1318,28 @@ function d1(command: string) {
     { cwd: root, encoding: "utf8", env: { ...process.env, CI: "1" } },
   );
 }
+
+describe("Otter Drive", () => {
+  it("gives a Drive session for the Otter session, checked with Drive", async () => {
+    const { token, user } = await signIn("drive@example.com");
+    const response = await call("POST", "/v1/drive/session", token);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      token: `drive:${user.id}`,
+      expiresAt: 4_102_444_800_000,
+    });
+  });
+
+  it("refuses without an Otter session", async () => {
+    expect((await call("POST", "/v1/drive/session")).status).toBe(401);
+  });
+
+  it("keeps the Otter session when Drive refuses it", async () => {
+    const { token } = await signIn("drive-refused@example.com");
+    expect((await call("POST", "/v1/drive/session", token)).status).toBe(502);
+    expect((await call("GET", "/v1/me", token)).status).toBe(200);
+  });
+});
 
 describe("preferences", () => {
   async function preferences(token: string) {

@@ -1,6 +1,6 @@
 import { Markdown, type WorkspaceMainProps } from "@otter/web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -32,51 +32,11 @@ import { HintTooltip } from "@otter/ui/components/tooltip";
 import { cn } from "@otter/ui/lib/utils";
 
 import { ActionItems, useDocumentActions } from "./actions";
-import { driveApi, type DriveArtifact, type DrivePreview } from "./api";
+import { driveApi, type DriveArtifact, type DrivePreview } from "../shared/api";
 import { Editor, editable, type Edit } from "./editor";
-import { errorText } from "./hooks";
-import { parseDelimited } from "./table";
-
-const URL_FRESH = 4 * 60_000;
-
-/**
- * A version's preview, the current one's by its number too, so a new version isn't drawn from
- * the last one's. Text and tables are kept. Drive's URL for the rest is good for five minutes,
- * enough to open it: reused within four, else fetched again on opening.
- */
-export const previewQuery = (id: string, folderId: string | undefined, version: number | null) =>
-  ({
-    queryKey: ["otter-drive", "preview", id, version],
-    queryFn: () => driveApi.preview(id, folderId, version ?? undefined),
-    retry: false,
-    staleTime: (query: { state: { data?: DrivePreview } }) =>
-      query.state.data && "url" in query.state.data ? URL_FRESH : Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  }) as const;
-
-function listed(qc: QueryClient, id: string): DriveArtifact | undefined {
-  for (const [, list] of qc.getQueriesData<DriveArtifact[]>({
-    queryKey: ["otter-drive", "artifacts"],
-  })) {
-    const found = list?.find((a) => a.id === id);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-export function when(iso: string): string {
-  const days = (Date.now() - Date.parse(iso)) / 86_400_000;
-  if (days < 1 / 24) return "Just now";
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  if (days < 1) return rtf.format(-Math.round(days * 24), "hour");
-  if (days < 7) return rtf.format(-Math.round(days), "day");
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: days > 300 ? "numeric" : undefined,
-  });
-}
+import { listed, previewQuery, when } from "../shared/documents";
+import { errorText } from "../shared/hooks";
+import { parseDelimited } from "../shared/table";
 
 export function TitleBar({
   leading,

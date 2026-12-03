@@ -140,6 +140,9 @@ importers:
       '@otter/extension-openclaw':
         specifier: workspace:*
         version: link:../../extensions/openclaw
+      '@otter/extension-otter-drive':
+        specifier: workspace:*
+        version: link:../../extensions/otter-drive
       '@otter/extension-varys':
         specifier: workspace:*
         version: link:../../extensions/varys
@@ -854,6 +857,9 @@ importers:
       '@e965/xlsx':
         specifier: 0.20.3
         version: 0.20.3
+      '@otter/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@otter/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

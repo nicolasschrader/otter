@@ -1,14 +1,19 @@
 /**
- * Otter Drive's API (https://drive.otterware.app): a device sign-in, your
- * drives and what's shared with you, their documents, and publishing files
- * (an attachment, the email, an upload) as new ones. The token, and the drives
- * you've turned off here, stay in this device's secrets; a drive that's off is
- * refused below, whoever asks (the workspace or an agent).
+ * Otter Drive's API (https://drive.otterware.app): your drives and what's
+ * shared with you, their documents, and publishing files (an attachment, the
+ * email, an upload) as new ones. Drive is your Otter account's: its session
+ * comes from the relay for the Otter session (`/v1/drive/session`). It, and
+ * the drives you've turned off here, stay in this device's secrets; a drive
+ * that's off is refused below, whoever asks (the workspace or an agent).
  */
 
+import type { DriveSessionResponse } from "@otter/contracts/relay";
 import {
+  broadcast,
   fromBase64,
   getAttachmentData,
+  getOtterUser,
+  relayRequest,
   mailStore,
   platform,
   sha256Hex,
@@ -19,11 +24,13 @@ import {
 import * as local from "./local.ts";
 
 const BASE = "https://drive.otterware.app";
-const CLIENT_ID = "otterware-cli";
 const SECRET = "otter-drive";
 
-/** `hidden`: drives turned off on this device (their ids, or "shared" for Shared with me). */
-type Session = { token: string; hidden?: string[] };
+/**
+ * `user`: the Otter account's id, what the lists kept on disk are filed under. `hidden`: drives
+ * turned off on this device (their ids, or "shared" for Shared with me).
+ */
+type Session = { token: string; user: string; hidden?: string[] };
 export type DriveFolder = {
   id: string;
   name: string;
@@ -62,14 +69,7 @@ export type DrivePreview =
   | { kind: "markdown" | "table" | "text"; text: string; delimiter?: string; truncated: boolean }
   | { kind: "workbook"; sheets: { name: string; rows: string[][] }[]; truncated: boolean }
   | { kind: "video" | "image" | "frame"; url: string };
-export type DriveSignIn = {
-  attempt: number;
-  userCode: string;
-  verificationUrl: string;
-  deviceCode: string;
-};
-
-/** The drives turned off here: kept apart from the sign-in, so signing in again keeps them. */
+/** The drives turned off here: kept apart from the session, which changes. */
 const HIDDEN = "otter-drive-hidden";
 
 async function readHidden(): Promise<string[]> {
@@ -81,10 +81,51 @@ async function readHidden(): Promise<string[]> {
   }
 }
 
+type Saved = DriveSessionResponse & { user: string };
+
+async function savedSession(): Promise<Saved | null> {
+  try {
+    return JSON.parse((await platform().secrets.get(SECRET)) ?? "null") as Saved | null;
+  } catch {
+    return null;
+  }
+}
+
+let exchanging: Promise<Saved> | null = null;
+
+/**
+ * Drive's session for the Otter account signed in here: kept until it lapses (or Drive turns
+ * `stale` away), then asked of the relay again, once for everyone waiting.
+ */
+async function driveSession(stale?: string): Promise<Saved | null> {
+  const user = getOtterUser()?.id;
+  if (!user) return null;
+  const saved = await savedSession();
+  if (saved?.user === user && saved.token !== stale && saved.expiresAt > Date.now() + 60_000)
+    return saved;
+  exchanging ??= (async () => {
+    const fresh = await relayRequest<DriveSessionResponse>("POST", "/v1/drive/session");
+    const next = { token: fresh.token, expiresAt: fresh.expiresAt, user };
+    await serially(() => platform().secrets.set(SECRET, JSON.stringify(next)));
+    return next;
+  })().finally(() => (exchanging = null));
+  return exchanging;
+}
+
 async function session(): Promise<Session | null> {
-  const saved = await platform().secrets.get(SECRET);
-  if (!saved) return null;
-  return { token: (JSON.parse(saved) as { token: string }).token, hidden: await readHidden() };
+  const found = await driveSession();
+  return found && { token: found.token, user: found.user, hidden: await readHidden() };
+}
+
+/** Signed out of Otter, or into another account: Drive's session and what it kept go. */
+export async function accountChanged(): Promise<void> {
+  const saved = await savedSession();
+  if (saved && saved.user === getOtterUser()?.id) return;
+  await serially(() => platform().secrets.delete(SECRET));
+  forget();
+  whoCache = null;
+  await local.forgetAll();
+  broadcast("otterDrive:account", null);
 }
 
 /** Writes to the stored sign-in and switches, one at a time, each reading what the last left. */
@@ -100,7 +141,8 @@ async function call(
   init: RequestInit = {},
   auth: Session | null = null,
   folderId?: string,
-) {
+  renewed = false,
+): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has("accept")) headers.set("accept", "application/json");
   if (typeof init.body === "string") headers.set("content-type", "application/json");
@@ -134,6 +176,12 @@ async function call(
     if (controller.signal.aborted) throw controller.signal.reason;
     throw new Error("Could not reach Otter Drive. Check your connection and try again.");
   }
+  if (response.status === 401 && auth && !renewed) {
+    clearTimeout(timer);
+    await response.body?.cancel();
+    const fresh = await driveSession(auth.token);
+    if (fresh) return call(path, init, { ...auth, token: fresh.token }, folderId, true);
+  }
   if (!response.body) clearTimeout(timer);
   else {
     waitForMore();
@@ -154,10 +202,12 @@ async function call(
     const body = (await response.json().catch(() => null)) as {
       error?: { message?: string } | string;
     } | null;
-    if (typeof body?.error === "string") throw new DriveError(body.error);
     if (response.status === 401)
-      throw new Error("Your Otter Drive sign-in expired. Sign in again in Settings → Connections.");
-    throw new Error(body?.error?.message ?? `Otter Drive answered ${response.status}.`);
+      throw new Error("Otter Drive didn't accept your Otter account. Try again.");
+    throw new Error(
+      (typeof body?.error === "string" ? body.error : body?.error?.message) ??
+        `Otter Drive answered ${response.status}.`,
+    );
   }
   return response;
 }
@@ -173,92 +223,21 @@ async function request<T>(
   return (await response.json().catch(() => undefined)) as T;
 }
 
-class DriveError extends Error {}
-
 async function signedIn(): Promise<Session> {
   const s = await session();
-  if (!s) throw new Error("Sign in to Otter Drive in Settings → Connections.");
+  if (!s) throw new Error("Sign in to Otter to use Otter Drive.");
   return s;
 }
 
+/** Drive is there while you're signed in to Otter. */
 export async function driveStatus(): Promise<{ connected: boolean; hidden: string[] }> {
-  const s = await session();
-  return { connected: s !== null, hidden: s?.hidden ?? [] };
+  return { connected: getOtterUser() !== null, hidden: await readHidden() };
 }
 
-/** The sign-in waiting for its code: a newer one, Cancel or Sign out ends it. */
-let attempt = 0;
-
-export async function startSignIn(): Promise<DriveSignIn> {
-  const mine = ++attempt;
-  const code = await request<{
-    device_code: string;
-    user_code: string;
-    verification_uri: string;
-    verification_uri_complete?: string;
-  }>("/api/auth/device/code", {
-    method: "POST",
-    body: JSON.stringify({ client_id: CLIENT_ID, scope: "openid profile email offline_access" }),
-  });
-  if (attempt !== mine) throw new Error("Otter Drive sign-in was cancelled.");
-  return {
-    attempt: mine,
-    deviceCode: code.device_code,
-    userCode: code.user_code,
-    verificationUrl: new URL(
-      code.verification_uri_complete ?? code.verification_uri,
-      BASE,
-    ).toString(),
-  };
-}
-
-export async function finishSignIn(deviceCode: string, mine: number): Promise<void> {
-  let interval = 5_000;
-  const expiresAt = Date.now() + 10 * 60_000;
-  while (Date.now() < expiresAt) {
-    await new Promise((resolve) => setTimeout(resolve, interval));
-    if (attempt !== mine) throw new Error("Otter Drive sign-in was cancelled.");
-    try {
-      const token = await request<{ access_token: string }>("/api/auth/device/token", {
-        method: "POST",
-        body: JSON.stringify({
-          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-          device_code: deviceCode,
-          client_id: CLIENT_ID,
-        }),
-      });
-      // Cancelled or replaced while the token was on its way: it isn't kept.
-      await serially(async () => {
-        if (attempt !== mine) throw new Error("Otter Drive sign-in was cancelled.");
-        attempt++;
-        await platform().secrets.set(SECRET, JSON.stringify({ token: token.access_token }));
-      });
-      await local.forgetAll();
-      return;
-    } catch (error) {
-      if (!(error instanceof DriveError)) throw error;
-      if (error.message === "slow_down") interval += 5_000;
-      else if (error.message !== "authorization_pending")
-        throw new Error("Otter Drive sign-in was denied or expired. Try again.", { cause: error });
-    }
-  }
-  throw new Error("The Otter Drive code expired before it was approved. Try again.");
-}
-
-export function cancelSignIn(): void {
-  attempt++;
-}
-
-export async function disconnect(): Promise<void> {
-  attempt++;
-  await serially(() => platform().secrets.delete(SECRET));
-  await local.forgetAll();
-}
-
-let folderCache: { at: number; token: string; list: DriveFolder[] } | null = null;
+let folderCache: { at: number; user: string; list: DriveFolder[] } | null = null;
 
 async function allFolders(auth: Session): Promise<DriveFolder[]> {
-  if (folderCache?.token === auth.token && Date.now() - folderCache.at < 30_000)
+  if (folderCache?.user === auth.user && Date.now() - folderCache.at < 30_000)
     return folderCache.list;
   const result = await request<{ data: DriveFolder[] }>("/api/v1/folders", {}, auth);
   const list = result.data.map(({ id, name, slug, parentId, kind, role, shared }) => ({
@@ -270,8 +249,8 @@ async function allFolders(auth: Session): Promise<DriveFolder[]> {
     role,
     shared: shared === true,
   }));
-  folderCache = { at: Date.now(), token: auth.token, list };
-  local.saveList(auth.token, "folders", list);
+  folderCache = { at: Date.now(), user: auth.user, list };
+  local.saveList(auth.user, "folders", list);
   return list;
 }
 
@@ -316,7 +295,11 @@ async function reachable(folderId: string | undefined): Promise<Session> {
   return auth;
 }
 
-function refusal(list: DriveFolder[], auth: Session, folderId: string | undefined): string | null {
+function refusal(
+  list: DriveFolder[],
+  auth: Pick<Session, "hidden">,
+  folderId: string | undefined,
+): string | null {
   const hidden = new Set(auth.hidden ?? []);
   const folder = folderId ? list.find((f) => f.id === folderId) : undefined;
   if (folder)
@@ -336,11 +319,11 @@ async function documentAccess(
 ): Promise<{ auth: Session; folder: string | undefined; raw: RawArtifact }> {
   const auth = await signedIn();
   let cached = looked.get(id);
-  if (!cached || cached.token !== auth.token || Date.now() - cached.at > LOOKED_FOR) {
+  if (!cached || cached.user !== auth.user || Date.now() - cached.at > LOOKED_FOR) {
     const raw = request<{ data: RawArtifact }>(`/api/v1/artifacts/${ref(id)}`, {}, auth, hint).then(
       (r) => r.data,
     );
-    cached = { at: Date.now(), token: auth.token, raw };
+    cached = { at: Date.now(), user: auth.user, raw };
     looked.set(id, cached);
     raw.catch(() => looked.get(id) === cached && looked.delete(id));
   }
@@ -356,12 +339,12 @@ async function documentAccess(
  * its preview and its versions at once, and each needs to know where it is.
  * One opened from a list is known already. Renaming or archiving one drops it.
  */
-const looked = new Map<string, { at: number; token: string; raw: Promise<RawArtifact> }>();
+const looked = new Map<string, { at: number; user: string; raw: Promise<RawArtifact> }>();
 const LOOKED_FOR = 60_000;
 
 function seen(auth: Session, list: RawArtifact[]) {
   const at = Date.now();
-  for (const raw of list) looked.set(raw.id, { at, token: auth.token, raw: Promise.resolve(raw) });
+  for (const raw of list) looked.set(raw.id, { at, user: auth.user, raw: Promise.resolve(raw) });
 }
 
 function forget(id?: string) {
@@ -446,7 +429,7 @@ export async function artifacts(folderId: string, archived = false): Promise<Dri
   } while (cursor && list.length < 500);
   seen(auth, list);
   const documents = list.map(artifact);
-  if (!archived) local.saveList(auth.token, `artifacts\n${folderId}`, documents);
+  if (!archived) local.saveList(auth.user, `artifacts\n${folderId}`, documents);
   return remember(documents);
 }
 
@@ -462,12 +445,16 @@ export async function sharedWithMe(): Promise<DriveArtifact[]> {
   );
   seen(auth, raws);
   const documents = raws.map(artifact);
-  local.saveList(auth.token, "shared", documents);
+  local.saveList(auth.user, "shared", documents);
   return remember(sharedShown(await allFolders(auth), auth, documents));
 }
 
 /** A document in a folder you can reach follows that folder's drive: off, it's left out. */
-function sharedShown(list: DriveFolder[], auth: Session, documents: DriveArtifact[]) {
+function sharedShown(
+  list: DriveFolder[],
+  auth: Pick<Session, "hidden">,
+  documents: DriveArtifact[],
+) {
   const hidden = new Set(auth.hidden ?? []);
   return documents.filter((a) => {
     const folder = list.find((f) => f.id === a.folderId);
@@ -479,9 +466,11 @@ export async function saved(
   what: "folders" | "artifacts" | "shared",
   folderId?: string,
 ): Promise<{ at: number; data: DriveFolder[] | DriveArtifact[] } | null> {
-  const auth = await session();
-  if (!auth) return null;
-  const folders = await local.savedList<DriveFolder[]>(auth.token, "folders");
+  // From disk alone, with no session: they show before anything is asked of Drive or the relay.
+  const user = getOtterUser()?.id;
+  if (!user) return null;
+  const auth = { hidden: await readHidden() };
+  const folders = await local.savedList<DriveFolder[]>(user, "folders");
   const list = folders?.data ?? [];
   if (what === "folders") {
     if (!folders) return null;
@@ -491,7 +480,7 @@ export async function saved(
   if (what === "artifacts" && !folderId) return null;
   if (refusal(list, auth, what === "artifacts" ? folderId : undefined)) return null;
   const documents = await local.savedList<DriveArtifact[]>(
-    auth.token,
+    user,
     what === "artifacts" ? `artifacts\n${folderId}` : "shared",
   );
   if (!documents) return null;
@@ -1159,13 +1148,13 @@ export async function suggestPeople(query: string): Promise<unknown> {
   return result.data;
 }
 
-let whoCache: { token: string; userId: string } | null = null;
+let whoCache: { user: string; userId: string } | null = null;
 
 export async function me(): Promise<{ userId: string }> {
   const auth = await signedIn();
-  if (whoCache?.token !== auth.token) {
+  if (whoCache?.user !== auth.user) {
     const result = await request<{ data: { userId: string } }>("/api/v1/me", {}, auth);
-    whoCache = { token: auth.token, userId: result.data.userId };
+    whoCache = { user: auth.user, userId: result.data.userId };
   }
   return { userId: whoCache.userId };
 }
@@ -1399,7 +1388,7 @@ let index: { at: number; key: string; list: Promise<DriveArtifact[]> } | null = 
 
 async function documentIndex(): Promise<DriveArtifact[]> {
   const auth = await signedIn();
-  const key = `${auth.token}\n${(auth.hidden ?? []).join(",")}`;
+  const key = `${auth.user}\n${(auth.hidden ?? []).join(",")}`;
   if (index?.key === key && Date.now() - index.at < 60_000) return index.list;
   const list = (async () => {
     const reach = (await folders()).slice(0, 60);

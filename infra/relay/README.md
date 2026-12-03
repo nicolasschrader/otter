@@ -89,7 +89,8 @@ Mac ◀──── WebSocket /v1/events ◀── UserHub (Durable Object, one 
 - `src/worker.ts`: routes (Hono). `/v1/auth/*` is better-auth; `/v1/me`, `/v1/accounts`,
   `/v1/preferences`, `/v1/agent-sync`, `/v1/events` and `/v1/tunnel` need a session; `/push/gmail`
   takes Pub/Sub pushes, `/push/outlook/:email` Graph's, `/push/calendar/:email` calendar changes
-  (`src/calendar-push.ts`).
+  (`src/calendar-push.ts`). `/v1/drive/session` trades the Otter session for Otter Drive's
+  (`DRIVE_ORIGIN`'s `suite-session`), so the apps need no Drive sign-in.
 - `src/tunnel.ts`: the web app's TCP tunnel (`cloudflare:sockets`), and which hosts and ports
   it may reach.
 - `src/auth.ts`: better-auth: Google sign-in (ID tokens from the Mac app, the redirect flow for

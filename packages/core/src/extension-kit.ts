@@ -25,7 +25,7 @@ export {
   saveAgentSettings,
   updateProviderSettings,
 } from "./services/agent/service.ts";
-export { onOtterAccountChange } from "./services/otter-account.ts";
+export { onOtterAccountChange, relayRequest } from "./services/otter-account.ts";
 export { deleteAgentChannel, makeAgentChannel } from "./services/agent/channels.ts";
 
 export { fromBase64, sha256Hex, toBase64, utf8Decode, utf8Encode } from "./bytes.ts";

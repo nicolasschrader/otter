@@ -9,6 +9,8 @@ import { Icon, type IconName } from "@otter/ui-native/components/icon";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
 import { haptics } from "@otter/ui-native/haptics";
+import type { DriveArtifact } from "@otter/extension-otter-drive/shared/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
@@ -20,8 +22,15 @@ import { TABS } from "./tabs.ts";
 
 type Status = "working" | "unread" | "failed" | "chosen" | null;
 
-/** A row of a card: a chat, a task or an agent. */
-type Item = { id: string; title: string; agent?: string; status?: Status; open: () => void };
+/** A row of a card: a chat, a task, a document or an agent. */
+type Item = {
+  id: string;
+  title: string;
+  agent?: string;
+  icon?: IconName;
+  status?: Status;
+  open: () => void;
+};
 
 type Contents = { items: Item[]; new?: { title: string; icon: IconName; open: () => void } };
 
@@ -38,6 +47,7 @@ function useContents(card: Card): Contents {
   const scheduled = useScheduledTasks().data;
   const updateAgents = useUpdateAgents();
   const ask = useAsk();
+  const qc = useQueryClient();
   const usable = providers?.providers.filter(isProviderUsable) ?? [];
   const newest = <T extends { updatedAt: number }>(list: T[]) =>
     list.toSorted((a, b) => b.updatedAt - a.updatedAt).slice(0, 5);
@@ -100,6 +110,30 @@ function useContents(card: Card): Contents {
               open: () => router.navigate("/scheduled/new"),
             }
           : undefined,
+      };
+    }
+    case "drive": {
+      const seen = new Map<string, { a: DriveArtifact; folderId?: string }>();
+      for (const [key, list] of qc.getQueriesData<DriveArtifact[]>({
+        queryKey: ["otter-drive", "artifacts"],
+      }))
+        for (const a of list ?? [])
+          if (!a.archived && !seen.has(a.id))
+            seen.set(a.id, { a, folderId: key[2] === "shared" ? undefined : (key[2] as string) });
+      return {
+        items: [...seen.values()]
+          .sort((x, y) => y.a.updatedAt.localeCompare(x.a.updatedAt))
+          .slice(0, 5)
+          .map(({ a, folderId }) => ({
+            id: a.id,
+            title: a.title,
+            icon: "doc.text",
+            open: () =>
+              router.navigate({
+                pathname: "/drive/documents/[id]",
+                params: { id: a.id, ...(folderId ? { folder: folderId } : {}) },
+              }),
+          })),
       };
     }
     case "settings":
@@ -181,7 +215,13 @@ export function RecentsCard({ card, close }: { card: Card; close: () => void }) 
           key={item.id}
           title={item.title}
           status={item.status}
-          icon={<AgentAvatar agent={item.agent} size={16} />}
+          icon={
+            item.icon ? (
+              <Icon name={item.icon} size={14} color="mutedForeground" />
+            ) : (
+              <AgentAvatar agent={item.agent} size={16} />
+            )
+          }
           onPress={() => pick(item.open)}
         />
       ))}
@@ -200,6 +240,6 @@ export function RecentsCard({ card, close }: { card: Card; close: () => void }) 
 export const cardAlignment = (card: Card) =>
   card.kind === "agents" || (card.kind === "recents" && card.tab === TABS[0].id)
     ? "flex-start"
-    : card.kind === "recents" && card.tab === "scheduled"
+    : card.kind === "recents" && (card.tab === "scheduled" || card.tab === "drive")
       ? "center"
       : "flex-end";

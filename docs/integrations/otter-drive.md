@@ -1,8 +1,8 @@
 # Otter Drive feature boundary
 
-Otter Drive (https://drive.otterware.app, Otterware's documents) is optional and device-local. It
-does not own mailbox sync, mail storage, Otter account preferences, or relay data. Requests start
-only when the user opens Drive, signs in, or saves. Mail leaves the device only when the user saves
+Otter Drive (https://drive.otterware.app, Otterware's documents) is the Otter account's: it has
+no sign-in of its own. It does not own mailbox sync, mail storage, Otter account preferences, or
+relay data. Requests start only when the user opens Drive or saves. Mail leaves the device only when the user saves
 something: the chosen attachment, or the email's body as one HTML page, into the drive they pick.
 Everyone with access to that drive can see it.
 
@@ -18,8 +18,11 @@ Otter Drive is a built-in extension: the `extensions/otter-drive` package
   Drive's content host (pages, PDFs, videos, images) and thumbnails don't load: that host is
   same-site with otter.otterware.app only (its content cookie and resource policy). Lists,
   text, tables, sharing, settings and editing work.
-- `core/`: `index.ts` registers the `otterDrive:*` handlers; `drive.ts` is the API: the device
-  sign-in (the `otterware-cli` client Drive accepts for Otterware's apps), drives and folders
+- `core/`: `index.ts` registers the `otterDrive:*` handlers; `drive.ts` is the API: Drive's
+  session, asked of the relay for the Otter session (`POST /v1/drive/session`, which calls
+  Drive's `suite-session`: Drive checks the token with Otter Accounts) and kept until it lapses
+  or Drive turns it away, then asked for again; signing out of Otter, or into another account,
+  drops it and what Drive kept (`accountChanged`), drives and folders
   (`/api/v1/folders`), Shared with me (`/api/v1/shared`), a folder's documents (the
   `x-otterdrive-folder` header), versions, previews, rename, archive, thumbnails (Drive serves them
   same-site only, so cards fall back to the backend), publishing one file as a new document
@@ -48,7 +51,11 @@ Otter Drive is a built-in extension: the `extensions/otter-drive` package
   (`search.ts`, the `paletteSearch` and `bodyLinks` slots), "Save to
   Otter Drive…" on messages (`dialogs.tsx`), its page in Settings → Connections with a switch per
   drive and each drive's own page, and Agents (`settings.tsx`, `drive-settings.tsx`), the Drive marks (`glyph.tsx` from the Otterware production kit,
-  `drive-mark.tsx` as Otter Drive draws drives). `api.ts` sends only `otterDrive:*` IPC calls.
+  `drive-mark.tsx` as Otter Drive draws drives).
+- `shared/`: what the web's `ui/` and Otter Agents for iPhone both use, drawing nothing: `api.ts`
+  (only `otterDrive:*` calls, through `@otter/client`), `hooks.ts` (TanStack Query: status,
+  folders, a place's documents), `documents.ts` (kinds, filters and sort, what a
+  document or folder lets you do, previews) and `table.ts`.
 
 Documents show as Otter Drive shows them (`documentKind` in `core/drive.ts`, Drive's own rule):
 Markdown, text, CSV/TSV and Excel workbooks (parsed in core with `@e965/xlsx`, as Drive does)
@@ -65,11 +72,15 @@ lets frames load there rather than opening them in the browser. The app's CSP al
 
 `apps/desktop/src/extensions.ts` and `apps/web/src/web/extensions.ts` (core half) and `apps/web/src/main/extensions/registry.ts` (UI
 half). Nothing else in the app imports it; it reaches the app only through its slots
-(`workspaces`, `messageActions`, `paletteSearch`, `bodyLinks`, `Dialogs`, `Settings`). It adds no relay endpoints, platform methods, OAuth secrets in the build, or
-iPhone code.
+(`workspaces`, `messageActions`, `paletteSearch`, `bodyLinks`, `Dialogs`, `Settings`). Its one relay endpoint is `/v1/drive/session` (`infra/relay/src/worker.ts`); it adds no platform methods or OAuth secrets in the build.
+
+Otter Agents for iPhone runs its core half (`apps/agents-mobile/src/core.ts`) and draws Drive
+itself from `shared/`: the Drive tab (`src/drive/`, routes in `src/app/(tabs)/(drive)/`) and its
+Settings page (`settings/drive`). Previews from Drive's content host open in the app's browser
+(SFSafariViewController); thumbnails load directly, else through core.
 
 ## Removing Otter Drive
 
-Delete `extensions/otter-drive`, its three entries in the lists above and the two `package.json`
-dependencies, its section in `docs/features.md`, and this file. Users' saved sign-ins are left in
-secrets under `otter-drive`, unused.
+Delete `extensions/otter-drive`, its entries in the lists above, Otter Agents' `src/drive/`,
+its routes, Settings row and recents, and the `package.json` dependencies, its section in `docs/features.md`, and this file. and the relay's
+`/v1/drive/session`. Users' saved Drive sessions are left in secrets under `otter-drive`, unused.

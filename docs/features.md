@@ -200,9 +200,10 @@ Make current.
 
 Drive keeps a little on the device, as mail does: the lists last seen show at once (and stay when
 Drive can't be reached) while they're fetched again, and text, tables and workbooks opened before
-open from disk by version (the oldest go past 500 MB). Signing out clears it.
+open from disk by version (the oldest go past 500 MB). Signing out of Otter clears it.
 
-Sign in from Drive or Settings → Connections (a code confirmed in the browser). Settings lists your
+Drive is your Otter account's: signed in to Otter, it's there, with no sign-in of its own (the
+relay trades the Otter session for Drive's). Settings → Connections lists your
 drives with a switch each: a drive that's off is hidden in Drive, can't be saved to, and is refused
 to anything else asking (agents included). Each drive opens its own page there, as in Otter Drive: its
 name (a shared drive's owner renames it), your access, its members, its storage (its owner
@@ -210,9 +211,9 @@ connects Amazon S3, Google Cloud Storage, Azure, Cloudflare R2 or any S3-compati
 it, replaces its keys, chooses where new uploads go, disconnects it), transferring it to a member,
 and deleting it once empty. New shared drive… makes one; Agents shows the otterdrive CLI's setup and
 your API keys (create, copy once, revoke). "Save to Otter Drive…" in a message's menu saves an
-attachment, or the email as a page, into the drive you pick. The sign-in and the switches stay on
-this device (this browser, on the web: Drive's API answers otter.otterware.app with a token, never
-cookies).
+attachment, or the email as a page, into the drive you pick. Drive's session and the switches stay
+on this device (this browser, on the web: Drive's API answers otter.otterware.app with a token,
+never cookies).
 
 | Feature                                             | Mac | Web | iPhone |
 | --------------------------------------------------- | --- | --- | ------ |
@@ -676,6 +677,11 @@ other app's. What the Mac and web apps' chat does, and whether Otter Agents does
 | Scheduled: list by Active, Paused, Kept by the agent; filters; what isn't working                                                                                                                    | ✓                                                                                                                                                                                                                                                                                                                                                          |
 | A task: run now, pause, edit, delete, history with each run's transcript, results in Otter                                                                                                           | ✓                                                                                                                                                                                                                                                                                                                                                          |
 | New and edited tasks: agent, what, when (daily to cron, time zone), where results go                                                                                                                 | ✓ (recipients typed, not suggested)                                                                                                                                                                                                                                                                                                                        |
+| Drive: My Drive, shared drives, Shared with me; filters (type, this week, archived), sort, search; folders                                                                                           | ✓ (a tab; your Otter account's, no sign-in of its own)                                                                                                                                                                                                                                                                                                     |
+| A document: Markdown, text, CSV/TSV and workbooks drawn; images; pages, PDFs and videos in the app's browser; versions, make one current                                                             | ✓                                                                                                                                                                                                                                                                                                                                                          |
+| A document's actions: share, ask an agent, copy link, save or share, rename, new version, move, archive, restore, delete permanently                                                                 | ✓                                                                                                                                                                                                                                                                                                                                                          |
+| Drive's folders: new, share or manage members, rename, move, delete; upload files or photos                                                                                                          | ✓                                                                                                                                                                                                                                                                                                                                                          |
+| Drive's Share: people, roles, notify, link access, leave; drives on or off                                                                                                                           | ✓ (drive settings, API keys and editing are on Mac and web)                                                                                                                                                                                                                                                                                                |
 | Settings: your agents (none at first; Add agent, as many of a kind as you like, each with its name, picture and connection; Remove), new chats start with, follow-up behavior, System / Light / Dark | ✓ (Hermes, OpenClaw, varys)                                                                                                                                                                                                                                                                                                                                |
 | Demo                                                                                                                                                                                                 | TestFlight / Xcode builds only                                                                                                                                                                                                                                                                                                                             |
 

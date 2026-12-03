@@ -16,6 +16,7 @@ import {
   type AgentSyncResponse,
 } from "@otter/contracts/agent-sync";
 import type {
+  DriveSessionResponse,
   ListAccountsResponse,
   MeResponse,
   CalendarWatchResponse,
@@ -30,6 +31,9 @@ import type { MailAccount } from "../types.ts";
 import { seedAgents } from "./chats.ts";
 
 export const FAKE_RELAY_URL = "https://relay.demo.invalid";
+
+/** Otter Drive's session for the made-up account (`/v1/drive/session`), which the made-up Drive takes. */
+export const DRIVE_TOKEN = "demo-drive";
 
 export const DEMO_USER: RelayUser = {
   id: "demo-user",
@@ -222,6 +226,13 @@ export async function answerRelay(url: URL, method: string, rawBody: unknown): P
       user: DEMO_USER,
       pushTopic: "projects/otter-demo/topics/gmail",
     } satisfies MeResponse);
+  }
+  if (route === "POST /v1/drive/session") {
+    if (state.signedOut) return json({ error: "Not signed in." }, 401);
+    return json({
+      token: DRIVE_TOKEN,
+      expiresAt: Date.now() + 30 * 24 * 3_600_000,
+    } satisfies DriveSessionResponse);
   }
   if (route === "GET /v1/preferences") return json({ preferences: state.preferences });
   if (route === "PUT /v1/preferences") {

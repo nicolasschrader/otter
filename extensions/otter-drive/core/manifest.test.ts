@@ -2,7 +2,7 @@ import { extensionManifest } from "@otter/core/extension-kit";
 import { describe, expect, it } from "vite-plus/test";
 
 import { manifest } from "../manifest.ts";
-import { parseDelimited } from "../ui/table.ts";
+import { parseDelimited } from "../shared/table.ts";
 
 const base = {
   id: "x",

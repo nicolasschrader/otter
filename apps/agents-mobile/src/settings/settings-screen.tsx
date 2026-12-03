@@ -17,6 +17,7 @@ import { useSyncExternalStore } from "react";
 import { Alert, Linking, Pressable, View } from "react-native";
 
 import { DEV_TOOLS, usageAvailable } from "../core.ts";
+import { DriveSettingsRow } from "../drive/drive-settings.tsx";
 import { useBottomBarInset } from "../frame/tab-root.tsx";
 import { chooseScheme, schemeChoice, type SchemeChoice } from "../frame/theme-preference.ts";
 import { AgentsSection } from "./agents-section.tsx";
@@ -32,7 +33,7 @@ const SCHEMES = [
 const subscribeScheme = (listener: () => void) =>
   onSyncedPreferenceChange((key) => key === "otter:theme-source" && listener());
 
-/** Settings (SettingsScreen.swift): the account, your agents, chat, color scheme, notifications, about. */
+/** Settings (SettingsScreen.swift): the account, your agents, Otter Drive, chat, color scheme, notifications, about. */
 export function SettingsScreen() {
   const inset = useBottomBarInset();
   const scheme = useSyncExternalStore(subscribeScheme, schemeChoice);
@@ -45,6 +46,9 @@ export function SettingsScreen() {
           <AccountRow />
         </SettingsSection>
         <AgentsSection title="Agents" />
+        <SettingsSection title="Connections">
+          <DriveSettingsRow />
+        </SettingsSection>
         <SettingsSection>
           <SettingsRow
             title="Chat"

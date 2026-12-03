@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as XLSX from "@e965/xlsx";
 
 import { delimited, documentKind, emailPage, patchWorkbook, slugFor } from "./drive.ts";
-import { parseDelimited } from "../ui/table.ts";
+import { parseDelimited } from "../shared/table.ts";
 
 describe("slugFor", () => {
   it("makes a valid Otter Drive slug with a random tail", () => {

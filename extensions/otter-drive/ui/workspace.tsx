@@ -2,6 +2,7 @@ import { type WorkspaceMainProps, type WorkspaceProps } from "@otter/web/extensi
 import { toast } from "@otter/ui/components/toast";
 import { SidebarAction, SidebarBody, SidebarSwitcher } from "@otter/ui/components/sidebar";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   ArrowUpDownIcon,
@@ -58,72 +59,37 @@ import {
   useFolderActions,
   type Action,
 } from "./actions";
-import { SHARED, driveApi, driveLabel, type DriveArtifact, type DriveFolder } from "./api";
-import { DocumentView, Empty, TitleBar, previewQuery, when } from "./document";
+import { SHARED, driveApi, driveLabel, type DriveArtifact, type DriveFolder } from "../shared/api";
+import {
+  KINDS,
+  NO_FILTERS,
+  SORTS,
+  kindOf,
+  previewQuery,
+  when,
+  type Filters,
+  type Kind,
+  type Sort,
+} from "../shared/documents";
+import { errorText, useDriveStatus, usePlace, type Place } from "../shared/hooks";
+import { DocumentView, Empty, TitleBar } from "./document";
 import { DriveMark, SharedMark } from "./drive-mark";
-import { errorText, useDriveSignIn, useDriveStatus, useFolders, useSaved } from "./hooks";
 import { OtterDriveIcon } from "./icon";
 import { chipVariants } from "@otter/ui/components/chip";
 
 export const MINE = "mine";
 
-type Kind = "documents" | "spreadsheets" | "pages" | "pdfs" | "images" | "videos" | "other";
-
-const KINDS: Record<
-  Kind,
-  { label: string; one: string; Icon: ComponentType<{ className?: string }> }
-> = {
-  documents: { label: "Documents", one: "Document", Icon: FileTextIcon },
-  spreadsheets: { label: "Spreadsheets", one: "Spreadsheet", Icon: FileSpreadsheetIcon },
-  pages: { label: "Web pages", one: "Web page", Icon: GlobeIcon },
-  pdfs: { label: "PDFs", one: "PDF", Icon: FileTypeIcon },
-  images: { label: "Images", one: "Image", Icon: FileImageIcon },
-  videos: { label: "Videos", one: "Video", Icon: FileVideoCameraIcon },
-  other: { label: "Other files", one: "File", Icon: PackageIcon },
+const KIND_ICONS: Record<Kind, ComponentType<{ className?: string }>> = {
+  documents: FileTextIcon,
+  spreadsheets: FileSpreadsheetIcon,
+  pages: GlobeIcon,
+  pdfs: FileTypeIcon,
+  images: FileImageIcon,
+  videos: FileVideoCameraIcon,
+  other: PackageIcon,
 };
 
-const KIND_BY_EXTENSION: Record<string, Kind> = {
-  md: "documents",
-  markdown: "documents",
-  txt: "documents",
-  csv: "spreadsheets",
-  tsv: "spreadsheets",
-  xlsx: "spreadsheets",
-  html: "pages",
-  htm: "pages",
-  pdf: "pdfs",
-  png: "images",
-  jpg: "images",
-  jpeg: "images",
-  gif: "images",
-  webp: "images",
-  svg: "images",
-  mp4: "videos",
-  m4v: "videos",
-  webm: "videos",
-  mov: "videos",
-  ogv: "videos",
-};
-
-const kindOf = (a: DriveArtifact): Kind =>
-  KIND_BY_EXTENSION[a.current?.entryPath.split(".").pop()?.toLowerCase() ?? ""] ?? "other";
-
-type Sort = "updated" | "az" | "za";
-const SORTS: Record<Sort, string> = {
-  updated: "Last updated",
-  az: "Name, A to Z",
-  za: "Name, Z to A",
-};
-
-type Filters = {
-  kind: Kind | null;
-  recent: boolean;
-  archived: boolean;
-  query: string;
-  sort: Sort;
-};
-
-let filters: Filters = { kind: null, recent: false, archived: false, query: "", sort: "updated" };
+let filters: Filters = NO_FILTERS;
 const listeners = new Set<() => void>();
 
 function setFilters(patch: Partial<Filters>) {
@@ -139,113 +105,6 @@ function useFilters(): Filters {
     },
     () => filters,
   );
-}
-
-const WEEK = 7 * 86_400_000;
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-const byName = (a: string, b: string) => collator.compare(a, b);
-
-type Place = {
-  folder: DriveFolder | null;
-  trail: DriveFolder[];
-  drive: DriveFolder | null;
-  drives: DriveFolder[];
-  sharedWithMe: boolean;
-  writable: boolean;
-  subfolders: DriveFolder[];
-  documents: DriveArtifact[];
-  loading: boolean;
-  error: unknown;
-};
-
-function topOf(list: DriveFolder[], folder: DriveFolder): DriveFolder {
-  const byId = new Map(list.map((f) => [f.id, f]));
-  let current = folder;
-  for (let i = 0; current.parentId && byId.has(current.parentId) && i < 50; i++)
-    current = byId.get(current.parentId)!;
-  return current;
-}
-
-function usePlace(location: string): Place {
-  const status = useDriveStatus();
-  const connected = status.data?.connected === true;
-  const sharedOn = !(status.data?.hidden ?? []).includes(SHARED);
-  const folders = useFolders(connected);
-  const list = folders.data ?? [];
-  const f = useFilters();
-
-  const sharedWithMe = location === SHARED && sharedOn;
-  const folder = sharedWithMe
-    ? null
-    : (list.find((x) => x.id === location) ??
-      list.find((x) => x.kind === "personal") ??
-      list.find((x) => x.parentId === null) ??
-      null);
-  const drive = folder ? topOf(list, folder) : null;
-  const drives = list.filter((x) => x.parentId === null && x.kind !== "folder");
-
-  const documentsKey = ["otter-drive", "artifacts", sharedWithMe ? SHARED : folder?.id, f.archived];
-  useSaved(
-    documentsKey,
-    connected && (sharedWithMe || folder !== null) && !f.archived,
-    sharedWithMe ? "shared" : "artifacts",
-    folder?.id,
-  );
-  const documents = useQuery({
-    queryKey: documentsKey,
-    queryFn: () => (sharedWithMe ? driveApi.shared() : driveApi.artifacts(folder!.id, f.archived)),
-    enabled: connected && (sharedWithMe || folder !== null),
-    retry: false,
-    staleTime: 60_000,
-  });
-
-  const words = f.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (text: string) => words.every((w) => text.toLowerCase().includes(w));
-  // "This week" from when the list was fetched.
-  const now = documents.dataUpdatedAt;
-  const shown = (documents.data ?? [])
-    .filter(
-      (a) =>
-        (f.archived || !a.archived) &&
-        (!f.recent || now - Date.parse(a.updatedAt) <= WEEK) &&
-        (!f.kind || kindOf(a) === f.kind) &&
-        matches(`${a.title} ${a.slug} ${a.description}`),
-    )
-    .sort((a, b) =>
-      f.sort === "updated"
-        ? b.updatedAt.localeCompare(a.updatedAt)
-        : byName(a.title, b.title) * (f.sort === "za" ? -1 : 1),
-    );
-  const subfolders =
-    f.archived || f.recent || f.kind
-      ? []
-      : list
-          .filter((x) =>
-            sharedWithMe
-              ? x.kind === "folder" && topOf(list, x).id === x.id
-              : x.parentId === folder?.id,
-          )
-          .filter((x) => matches(x.name))
-          .sort((a, b) => byName(a.name, b.name) * (f.sort === "za" ? -1 : 1));
-
-  const trail: DriveFolder[] = [];
-  for (let c = folder, i = 0; c && i < 50; i++) {
-    trail.unshift(c);
-    c = c.parentId ? (list.find((x) => x.id === c!.parentId) ?? null) : null;
-  }
-
-  return {
-    folder,
-    trail,
-    drive,
-    drives,
-    sharedWithMe,
-    writable: folder !== null && folder.role !== "viewer",
-    subfolders,
-    documents: shown,
-    loading: folders.isPending || (documents.isPending && documents.fetchStatus !== "idle"),
-    error: (folders.data ? null : folders.error) ?? (documents.data ? null : documents.error),
-  };
 }
 
 function readBase64(file: File): Promise<string> {
@@ -312,7 +171,7 @@ const chip = (on: boolean) =>
 export function DriveSidebar({ location, item, go }: WorkspaceProps) {
   const status = useDriveStatus();
   const connected = status.data?.connected === true;
-  const place = usePlace(location);
+  const place = usePlace(location, useFilters());
   const f = useFilters();
   const upload = useUpload(place.folder?.id, go);
   const [searching, setSearching] = useState(f.query !== "");
@@ -411,7 +270,8 @@ export function DriveSidebar({ location, item, go }: WorkspaceProps) {
                 Any type
               </DropdownMenuItem>
               {(Object.keys(KINDS) as Kind[]).map((k) => {
-                const { label, Icon } = KINDS[k];
+                const { label } = KINDS[k];
+                const Icon = KIND_ICONS[k];
                 return (
                   <DropdownMenuItem
                     key={k}
@@ -579,6 +439,7 @@ function DocumentRow({
   onGone: () => void;
 }) {
   const kind = KINDS[kindOf(artifact)];
+  const KindIcon = KIND_ICONS[kindOf(artifact)];
   const thumb = useThumbnail(artifact);
   const warm = useWarm(artifact);
   const actions = useDocumentActions(artifact, { folderId, onGone });
@@ -605,7 +466,7 @@ function DocumentRow({
               className="size-full object-cover object-top"
             />
           ) : (
-            <kind.Icon className="size-4 text-sidebar-muted-foreground" />
+            <KindIcon className="size-4 text-sidebar-muted-foreground" />
           )}
         </span>
         <span className="flex min-w-0 flex-1 flex-col leading-snug">
@@ -671,7 +532,7 @@ function useThumbnail({ id, folderId, thumbnailUrl: url }: DriveArtifact) {
 
 export function DriveMain(props: WorkspaceMainProps) {
   const status = useDriveStatus();
-  const place = usePlace(props.location);
+  const place = usePlace(props.location, useFilters());
   if (status.data && !status.data.connected) return <SignInScreen {...props} />;
   return props.item ? (
     <DocumentView key={props.item} {...props} id={props.item} folderId={place.folder?.id} />
@@ -680,8 +541,9 @@ export function DriveMain(props: WorkspaceMainProps) {
   );
 }
 
+/** Signed out of Otter (the desktop app works without it): Drive is the Otter account's. */
 function SignInScreen({ titleLeading, titleTrailing }: WorkspaceMainProps) {
-  const { code, url, pending, signIn, cancel } = useDriveSignIn();
+  const navigate = useNavigate();
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <TitleBar leading={titleLeading} trailing={titleTrailing}>
@@ -692,32 +554,15 @@ function SignInScreen({ titleLeading, titleTrailing }: WorkspaceMainProps) {
         <div className="flex max-w-sm flex-col gap-1.5">
           <h2 className="text-lg font-medium text-foreground">Your documents, beside your mail</h2>
           <p className="text-sm text-muted-foreground">
-            Sign in to Otter Drive to browse, preview and upload your drives&apos; documents here.
-            Your sign-in stays on this device.
+            Sign in to Otter to browse, preview and upload your drives&apos; documents here.
           </p>
         </div>
-        {code ? (
-          <div className="flex flex-col items-center gap-3">
-            <p className="text-sm text-muted-foreground">Confirm this code in your browser</p>
-            <span className="rounded-lg border border-border px-4 py-2 font-mono text-lg tracking-widest text-foreground select-all">
-              {code}
-            </span>
-            <div className="flex gap-2">
-              {url ? (
-                <Button size="sm" onClick={() => void window.desktopBridge.openExternal(url)}>
-                  Open sign-in page
-                </Button>
-              ) : null}
-              <Button size="sm" onClick={cancel}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <Button variant="primary" disabled={pending} onClick={() => void signIn()}>
-            {pending ? "Signing in…" : "Sign in to Otter Drive"}
-          </Button>
-        )}
+        <Button
+          variant="primary"
+          onClick={() => void navigate({ to: "/settings/$pane", params: { pane: "otter" } })}
+        >
+          Sign in to Otter
+        </Button>
       </div>
     </div>
   );
@@ -863,6 +708,7 @@ function DocumentCard({
   onOpen: () => void;
 }) {
   const kind = KINDS[kindOf(artifact)];
+  const KindIcon = KIND_ICONS[kindOf(artifact)];
   const thumb = useThumbnail(artifact);
   const warm = useWarm(artifact);
   const actions = useDocumentActions(artifact, { folderId });
@@ -885,7 +731,7 @@ function DocumentCard({
             />
           ) : (
             <div className="flex size-full items-center justify-center">
-              <kind.Icon className="size-8 text-faint-foreground" />
+              <KindIcon className="size-8 text-faint-foreground" />
             </div>
           )}
         </div>
@@ -895,7 +741,7 @@ function DocumentCard({
             {artifact.shared ? (
               <UsersIcon className="size-3 shrink-0" />
             ) : (
-              <kind.Icon className="size-3 shrink-0" />
+              <KindIcon className="size-3 shrink-0" />
             )}
             <span className="truncate">
               {kind.one}

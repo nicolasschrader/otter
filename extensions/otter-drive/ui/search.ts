@@ -1,7 +1,7 @@
 import { openLink, type BodyLinks, type PaletteSearch } from "@otter/web/extension-kit";
 import { FileTextIcon } from "lucide-react";
 
-import { SHARED, driveApi } from "./api";
+import { SHARED, driveApi } from "../shared/api";
 
 let opener: ((location: string, item: string | null) => void) | null = null;
 export function setDriveOpener(open: typeof opener) {

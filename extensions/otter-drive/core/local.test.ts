@@ -4,6 +4,22 @@ import { setPlatform, utf8Encode } from "@otter/core/extension-kit";
 
 import * as drive from "./drive.ts";
 
+// Drive is the Otter account's: its session comes from the relay for the account signed in.
+let user: string | null = null;
+let exchanged: string[] = [];
+vi.mock("@otter/core/extension-kit", async (original) => ({
+  ...(await original<typeof import("@otter/core/extension-kit")>()),
+  getOtterUser: () => (user ? { id: user } : null),
+  relayRequest: async (method: string, route: string) => {
+    const token = crypto.randomUUID();
+    exchanged.push(`${method} ${route}`);
+    tokens.add(token);
+    return { token, expiresAt: Date.now() + 3_600_000 };
+  },
+}));
+/** The Drive sessions Drive still takes. */
+const tokens = new Set<string>();
+
 const files = new Map<string, Uint8Array>();
 const secrets = new Map<string, string>();
 setPlatform({
@@ -24,6 +40,7 @@ setPlatform({
     set: async (name: string, value: string) => void secrets.set(name, value),
     delete: async (name: string) => void secrets.delete(name),
   },
+  broadcast: () => {},
 } as never);
 
 const folder = {
@@ -62,12 +79,15 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 beforeEach(() => {
   files.clear();
   secrets.clear();
-  // A sign-in each: what's kept in memory is by sign-in.
-  secrets.set("otter-drive", JSON.stringify({ token: crypto.randomUUID() }));
+  // An account each: what's kept in memory is by account.
+  user = crypto.randomUUID();
+  exchanged = [];
   asked = [];
-  vi.stubGlobal("fetch", async (url: string) => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname;
     asked.push(path);
+    const bearer = new Headers(init?.headers).get("authorization")?.slice(7) ?? "";
+    if (!tokens.has(bearer)) return Response.json({ error: { message: "no" } }, { status: 401 });
     if (path === "/api/v1/folders") return Response.json({ data: [folder] });
     if (path === "/api/v1/artifacts")
       return Response.json({ data: [notes], pagination: { nextCursor: null } });
@@ -101,11 +121,32 @@ describe("what this device keeps", () => {
     expect((await drive.saved("folders"))?.data).toEqual([]);
   });
 
-  it("forgets it all on signing out", async () => {
+  it("asks the relay for Drive's session once, and again when Drive turns it away", async () => {
+    await Promise.all([drive.artifacts("f1"), drive.folders()]);
+    expect(exchanged).toEqual(["POST /v1/drive/session"]);
+    tokens.clear();
+    expect(await drive.artifacts("f1")).toMatchObject([{ id: "a1" }]);
+    expect(exchanged).toHaveLength(2);
+  });
+
+  it("shows the lists kept before the relay or Drive answers", async () => {
+    await drive.artifacts("f1");
+    await settle();
+    secrets.delete("otter-drive");
+    exchanged = [];
+    asked = [];
+    expect((await drive.saved("artifacts", "f1"))?.data).toMatchObject([{ id: "a1" }]);
+    expect([...exchanged, ...asked]).toEqual([]);
+  });
+
+  it("forgets it all on signing out of Otter", async () => {
     await drive.artifacts("f1");
     await drive.preview("a1", "f1");
     await settle();
-    await drive.disconnect();
+    user = null;
+    await drive.accountChanged();
     expect(files.size).toBe(0);
+    expect(secrets.has("otter-drive")).toBe(false);
+    expect(await drive.driveStatus()).toMatchObject({ connected: false });
   });
 });

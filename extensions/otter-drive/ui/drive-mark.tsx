@@ -1,7 +1,7 @@
 import { UsersIcon } from "lucide-react";
 import { cn } from "@otter/ui/lib/utils";
 
-import type { DriveFolder } from "./api";
+import type { DriveFolder } from "../shared/api";
 import { DRIVE } from "./glyph";
 
 const COLORS = ["#ff9500", "#34c759", "#00c7be", "#007aff", "#5856d6", "#af52de", "#ff2d55"];
