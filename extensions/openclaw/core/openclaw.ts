@@ -2337,8 +2337,9 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       const agentRun = requestId.startsWith(AGENT_RUN);
       if (agentRun && going.has(turn.runId) && !state.active.includes(turn.runId))
         state.active.push(turn.runId);
-      // A run the agent started may not have written anything yet.
-      if (!state.found && !(agentRun && state.active.includes(turn.runId)))
+      // A run may not have written anything yet: one the agent started, or a message
+      // still queued (behind another run, a compaction), which the gateway lists as active.
+      if (!state.found && !state.active.includes(turn.runId))
         return emit(
           agentRun
             ? { requestId, type: "done", responseId: null }
