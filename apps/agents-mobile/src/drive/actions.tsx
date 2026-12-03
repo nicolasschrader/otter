@@ -273,6 +273,7 @@ export function useFolderActions(
   options: { onCreated?: (id: string) => void; onGone?: () => void } = {},
 ): ActionGroups {
   const run = useRun();
+  const qc = useQueryClient();
   const list = useFolderList();
   const access = folderAccess(folder);
   const destinations = access.own ? folderDestinations(list, folder) : [];
@@ -287,10 +288,16 @@ export function useFolderActions(
               run: () =>
                 askName("New folder", "Create", "", (name) => {
                   let made: { id: string } | null = null;
-                  // Opened once the folders are fetched again: before, its place isn't known.
+                  // Opened once the folders fetched again have it: before, its place isn't known.
                   void run(async () => {
                     made = await driveApi.createFolder(folder.id, name);
-                  }, `Created “${name}”`).then((ok) => ok && made && options.onCreated?.(made.id));
+                  }, `Created “${name}”`).then((ok) => {
+                    const id = ok ? made?.id : undefined;
+                    const listed = qc
+                      .getQueryData<DriveFolder[]>(["otter-drive", "folders"])
+                      ?.some((f) => f.id === id);
+                    if (id && listed) options.onCreated?.(id);
+                  });
                 }),
             },
           ]

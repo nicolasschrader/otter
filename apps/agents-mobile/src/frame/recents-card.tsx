@@ -9,7 +9,12 @@ import { Icon, type IconName } from "@otter/ui-native/components/icon";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
 import { haptics } from "@otter/ui-native/haptics";
-import type { DriveArtifact } from "@otter/extension-otter-drive/shared/api";
+import {
+  SHARED,
+  type DriveArtifact,
+  type DriveFolder,
+} from "@otter/extension-otter-drive/shared/api";
+import { topOf } from "@otter/extension-otter-drive/shared/documents";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
@@ -113,15 +118,26 @@ function useContents(card: Card): Contents {
       };
     }
     case "drive": {
+      // The lists kept, of the drives still on (a drive turned off may keep its list a while).
+      const hidden = new Set(
+        qc.getQueryData<{ hidden: string[] }>(["otter-drive", "status"])?.hidden ?? [],
+      );
+      const folders = qc.getQueryData<DriveFolder[]>(["otter-drive", "folders"]) ?? [];
+      const shown = (where: string) => {
+        if (where === SHARED) return !hidden.has(SHARED);
+        const folder = folders.find((f) => f.id === where);
+        return folder !== undefined && !hidden.has(topOf(folders, folder).id);
+      };
       const seen = new Map<string, { a: DriveArtifact; folderId?: string }>();
-      // The places on screen in Drive's stack: never a drive turned off since.
       for (const [key, list] of qc.getQueriesData<DriveArtifact[]>({
         queryKey: ["otter-drive", "artifacts"],
-        type: "active",
-      }))
+      })) {
+        const where = String(key[2]);
+        if (key[3] === true || !shown(where)) continue;
         for (const a of list ?? [])
           if (!a.archived && !seen.has(a.id))
-            seen.set(a.id, { a, folderId: key[2] === "shared" ? undefined : (key[2] as string) });
+            seen.set(a.id, { a, folderId: where === SHARED ? undefined : where });
+      }
       return {
         items: [...seen.values()]
           .sort((x, y) => y.a.updatedAt.localeCompare(x.a.updatedAt))
