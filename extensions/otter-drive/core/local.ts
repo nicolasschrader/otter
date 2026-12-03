@@ -14,21 +14,21 @@ async function readJson<T>(path: string): Promise<T | null> {
   }
 }
 
-/** A list's file: by the sign-in too, so another account's never shows. */
-const listPath = async (token: string, key: string) =>
-  `${LISTS}/${await sha256Hex(`${token}\n${key}`)}.json`;
+/** A list's file: by the Otter account too, so another account's never shows. */
+const listPath = async (user: string, key: string) =>
+  `${LISTS}/${await sha256Hex(`${user}\n${key}`)}.json`;
 
 export async function savedList<T>(
-  token: string,
+  user: string,
   key: string,
 ): Promise<{ at: number; data: T } | null> {
-  return readJson(await listPath(token, key));
+  return readJson(await listPath(user, key));
 }
 
-export function saveList(token: string, key: string, data: unknown): void {
+export function saveList(user: string, key: string, data: unknown): void {
   void (async () => {
     await platform().files.write(
-      await listPath(token, key),
+      await listPath(user, key),
       JSON.stringify({ at: Date.now(), data }),
     );
   })().catch(() => {});

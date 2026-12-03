@@ -1,15 +1,16 @@
 import { searchableSetting, useOpenWorkspace } from "@otter/web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, IconButton } from "@otter/ui/components/button";
 import { Switch } from "@otter/ui/components/switch";
 
-import { SHARED, driveApi, driveLabel, type DriveFolder } from "./api";
+import { SHARED, driveApi, driveLabel, type DriveFolder } from "../shared/api";
 import { DriveMark, SharedMark } from "./drive-mark";
 import { AgentsSection, DrivePage, NewDriveDialog } from "./drive-settings";
-import { errorText, useDriveSignIn, useDriveStatus, useDrives } from "./hooks";
+import { errorText, useDriveStatus, useDrives } from "../shared/hooks";
 import { SettingsRow, SettingsSection } from "@otter/ui/components/settings";
 
 const KIND_TEXT: Record<DriveFolder["kind"], string> = {
@@ -22,7 +23,7 @@ export function OtterDriveSettingsPane() {
   const status = useDriveStatus();
   const connected = status.data?.connected === true;
   const drives = useDrives(connected);
-  const { code, url, pending, run, signIn, cancel } = useDriveSignIn();
+  const navigate = useNavigate();
   const openWorkspace = useOpenWorkspace();
   const qc = useQueryClient();
   const hidden = new Set(status.data?.hidden ?? []);
@@ -84,58 +85,23 @@ export function OtterDriveSettingsPane() {
               : !status.data
                 ? "Loading…"
                 : connected
-                  ? "Signed in on this device. Your documents are in Drive, beside Mail and Calendar."
-                  : "Your drives' documents in a Drive workspace, and attachments saved from mail."
+                  ? "Your Otter account's documents, in Drive beside Mail and Calendar."
+                  : "Sign in to Otter to use Otter Drive: it's your Otter account's."
           }
           control={
             connected ? (
               <Button size="sm" onClick={() => openWorkspace("drive")}>
                 Open Drive
               </Button>
+            ) : status.data ? (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => void navigate({ to: "/settings/$pane", params: { pane: "otter" } })}
+              >
+                Sign in to Otter
+              </Button>
             ) : undefined
-          }
-        />
-        <SettingsRow
-          title={connected ? "Connection" : "Sign in to Otter Drive"}
-          description={
-            code ? (
-              <span>
-                Confirm the code <span className="font-mono font-medium">{code}</span> in your
-                browser.
-              </span>
-            ) : (
-              "Sign in in your browser. Your sign-in stays on this device."
-            )
-          }
-          control={
-            <div className="flex gap-2">
-              {code ? (
-                <>
-                  {url ? (
-                    <Button size="sm" onClick={() => void window.desktopBridge.openExternal(url)}>
-                      Open sign-in page
-                    </Button>
-                  ) : null}
-                  <Button size="sm" onClick={cancel}>
-                    Cancel
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  size="sm"
-                  variant={connected ? "outline" : "primary"}
-                  disabled={pending || !status.data}
-                  onClick={() => void signIn()}
-                >
-                  {pending ? "Signing in…" : connected ? "Sign in again" : "Sign in"}
-                </Button>
-              )}
-              {connected && !code ? (
-                <Button size="sm" disabled={pending} onClick={() => void run(driveApi.disconnect)}>
-                  Sign out
-                </Button>
-              ) : null}
-            </div>
           }
         />
       </SettingsSection>

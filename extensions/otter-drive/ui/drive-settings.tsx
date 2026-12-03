@@ -22,10 +22,10 @@ import {
   type StorageBackend,
   type StorageChange,
   type StorageLocation,
-} from "./api";
-import { when } from "./document";
+} from "../shared/api";
 import { DriveMark } from "./drive-mark";
-import { errorText, useRefresh } from "./hooks";
+import { errorText, useRefresh } from "../shared/hooks";
+import { when } from "../shared/documents";
 import { share } from "./share";
 import { SettingsRow, SettingsSection } from "@otter/ui/components/settings";
 

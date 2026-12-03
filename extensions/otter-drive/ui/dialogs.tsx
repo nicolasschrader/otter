@@ -18,9 +18,9 @@ import {
 import { DriveActionDialogs } from "./actions";
 import { setDriveConnected, setDriveOpener } from "./search";
 import { ShareDialogHost } from "./share";
-import { driveApi, driveLabel, type DriveFolder } from "./api";
+import { driveApi, driveLabel, type DriveFolder } from "../shared/api";
 import { DriveMark } from "./drive-mark";
-import { errorText, useDriveStatus, useFolders } from "./hooks";
+import { errorText, useDriveStatus, useFolders } from "../shared/hooks";
 
 const EMAIL = "__email__";
 
@@ -70,18 +70,15 @@ function ConnectDrive({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   return (
     <div className="flex items-center justify-between gap-3">
-      <p>Sign in to Otter Drive to get started.</p>
+      <p>Sign in to Otter to save to Otter Drive.</p>
       <Button
         size="sm"
         onClick={() => {
           onClose();
-          void navigate({
-            to: "/settings/$pane/$item",
-            params: { pane: "accounts", item: "otter-drive" },
-          });
+          void navigate({ to: "/settings/$pane", params: { pane: "otter" } });
         }}
       >
-        Open settings
+        Sign in to Otter
       </Button>
     </div>
   );

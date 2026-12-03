@@ -13,7 +13,7 @@ import { openChat } from "./navigation.ts";
 import { cardAlignment, RecentsCard } from "./recents-card.tsx";
 
 /**
- * The app's frame (RootView.swift): three tabs, each its own stack, without the system's tab
+ * The app's frame (RootView.swift): four tabs, each its own stack, without the system's tab
  * bar: each tab's first screen draws the bars (`TabRoot`). Over them, the card a tab or the ask
  * bar opens, and a chat finishing elsewhere.
  */
@@ -23,6 +23,7 @@ export function TabsFrame() {
       <Tabs tabBar={() => null} screenOptions={{ headerShown: false, lazy: false }}>
         <Tabs.Screen name="(chats)" />
         <Tabs.Screen name="(scheduled)" />
+        <Tabs.Screen name="(drive)" />
         <Tabs.Screen name="(settings)" />
       </Tabs>
       <CardOverlay />

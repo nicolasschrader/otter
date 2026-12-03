@@ -26,6 +26,7 @@ let db: DatabaseSync;
 let env: Env;
 const session = {
   id: "phone",
+  token: "phone-token",
   createdAt: 1,
   expiresAt: Date.now() + 100_000,
   user: { id: "owner", email: "owner@example.com", name: null, picture: null },

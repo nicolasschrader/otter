@@ -2,7 +2,7 @@
 
 Otter Agents runs core in the
 app (`@otter/mobile`'s `startMobileCore`, started from `index.ts` before the screens), the frame
-(three tabs, each its own stack, under the ask bar and tab row of `src/frame/`), the components
+(four tabs: Chats, Scheduled, Drive and Settings, each its own stack, under the ask bar and tab row of `src/frame/`), the components
 at `/gallery` and a development self-test at `/self-test`.
 
 ## Running

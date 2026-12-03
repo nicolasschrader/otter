@@ -5,8 +5,8 @@ import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button, IconButton } from "@otter/ui/components/button";
 import { cn } from "@otter/ui/lib/utils";
 
-import type { DrivePreview } from "./api";
-import { parseDelimited } from "./table";
+import type { DrivePreview } from "../shared/api";
+import { parseDelimited } from "../shared/table";
 
 export type Edit = { text: string } | { sheets: { name: string; rows: string[][] }[] };
 

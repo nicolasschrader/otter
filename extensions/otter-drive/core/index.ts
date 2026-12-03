@@ -1,4 +1,4 @@
-import { runAsTask } from "@otter/core/extension-kit";
+import { onOtterAccountChange, runAsTask } from "@otter/core/extension-kit";
 import type { CoreExtension } from "@otter/core/extension-kit";
 
 import { manifest } from "../manifest.ts";
@@ -11,6 +11,7 @@ const text = (value: unknown, max = 500) =>
 export default {
   manifest,
   activate({ handle }) {
+    onOtterAccountChange(() => void drive.accountChanged());
     const slow = (channel: string, work: (p: Params) => Promise<unknown>) =>
       handle(channel, (params: unknown) => {
         const p = params as Params;
@@ -39,17 +40,6 @@ export default {
     };
 
     handle("otterDrive:status", () => drive.driveStatus());
-    handle("otterDrive:startSignIn", () => drive.startSignIn());
-    handle("otterDrive:finishSignIn", (params: unknown) => {
-      const p = params as Params;
-      const deviceCode = text(p?.deviceCode);
-      const attempt = p?.attempt;
-      if (!deviceCode || typeof attempt !== "number")
-        throw new Error("Invalid Otter Drive sign-in.");
-      return runAsTask(text(p?.taskId), () => drive.finishSignIn(deviceCode, attempt));
-    });
-    handle("otterDrive:cancelSignIn", () => drive.cancelSignIn());
-    handle("otterDrive:disconnect", () => drive.disconnect());
 
     slow("otterDrive:drives", () => drive.drives());
     slow("otterDrive:folders", () => drive.folders());

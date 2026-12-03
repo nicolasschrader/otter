@@ -285,7 +285,15 @@ function Document({ name, size, onOpen }: { name: string; size: number; onOpen: 
 const MONO_WIDTH = 7.6;
 
 /** A text file as it is: a line each, numbered, the one a link named marked. */
-function SourceText({ text, wrap, line }: { text: string; wrap: boolean; line: number | null }) {
+export function SourceText({
+  text,
+  wrap,
+  line,
+}: {
+  text: string;
+  wrap: boolean;
+  line: number | null;
+}) {
   const theme = useTheme();
   const screen = useWindowDimensions();
   const lines = useMemo(() => text.split("\n"), [text]);

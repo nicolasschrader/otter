@@ -39,8 +39,9 @@ import {
   SelectValue,
 } from "@otter/ui/components/select";
 
-import { driveApi, driveLabel, type DriveArtifact, type DriveFolder } from "./api";
-import { errorText, useDriveStatus, useFolders, useRefresh } from "./hooks";
+import { driveApi, driveLabel, type DriveArtifact, type DriveFolder } from "../shared/api";
+import { agentPrompt, documentAccess, folderDestinations } from "../shared/documents";
+import { errorText, useDriveStatus, useFolders, useRefresh } from "../shared/hooks";
 import { share } from "./share";
 
 type Icon = ComponentType<{ className?: string }>;
@@ -116,17 +117,6 @@ const copy = (text: string, done: string) =>
     () => toast.error("Couldn't copy it."),
   );
 
-export function folderPath(list: DriveFolder[], folder: DriveFolder): string {
-  const byId = new Map(list.map((f) => [f.id, f]));
-  const names: string[] = [];
-  let current: DriveFolder | undefined = folder;
-  for (let i = 0; current && i < 50; i++) {
-    names.unshift(current.parentId ? current.name : driveLabel(current));
-    current = current.parentId ? byId.get(current.parentId) : undefined;
-  }
-  return names.join(" › ");
-}
-
 function useFolderList() {
   const status = useDriveStatus();
   return useFolders(status.data?.connected === true).data ?? [];
@@ -144,10 +134,8 @@ export function useDocumentActions(
   const qc = useQueryClient();
   const list = useFolderList();
   const { folderId, version, onGone } = options;
-  const canEdit = a.role !== "viewer" && a.role !== null;
-  const owner = a.role === "owner";
   // Drive moves a document only for its owner, into folders they own.
-  const destinations = owner ? list.filter((f) => f.role === "owner" && f.id !== a.folderId) : [];
+  const { canEdit, owner, destinations } = documentAccess(a, list);
   return [
     {
       id: "share",
@@ -173,11 +161,7 @@ export function useDocumentActions(
       id: "prompt",
       label: "Copy prompt for an agent",
       Icon: SparklesIcon,
-      run: () =>
-        copy(
-          `Edit my Otter Drive document at ${a.url}. Read the current version first and publish a new immutable version with the Otter Drive CLI.`,
-          "Prompt copied: paste it into your agent",
-        ),
+      run: () => copy(agentPrompt(a), "Prompt copied: paste it into your agent"),
     },
     {
       id: "download",
@@ -214,18 +198,15 @@ export function useDocumentActions(
             id: "move",
             label: "Move to",
             Icon: FolderInputIcon,
-            items: destinations
-              .map((f) => ({ f, path: folderPath(list, f) }))
-              .sort((x, y) => x.path.localeCompare(y.path))
-              .map(({ f, path }) => ({
-                id: f.id,
-                label: path,
-                Icon: FolderOpenIcon,
-                run: () =>
-                  void run(() => driveApi.move(a.id, folderId, f.id), `Moved to ${path}`).then(
-                    (ok) => ok && onGone?.(),
-                  ),
-              })),
+            items: destinations.map(({ folder: f, path }) => ({
+              id: f.id,
+              label: path,
+              Icon: FolderOpenIcon,
+              run: () =>
+                void run(() => driveApi.move(a.id, folderId, f.id), `Moved to ${path}`).then(
+                  (ok) => ok && onGone?.(),
+                ),
+            })),
           },
         ]
       : []),
@@ -474,27 +455,7 @@ function MoveFolderDialog({
   const { pending, submit } = usePending(close);
   const list = useFolderList();
   const { folder } = request;
-  const inside = (f: DriveFolder): boolean => {
-    for (let c: DriveFolder | undefined = f, i = 0; c && i < 50; i++) {
-      if (c.id === folder.id) return true;
-      c = c.parentId ? list.find((x) => x.id === c!.parentId) : undefined;
-    }
-    return false;
-  };
-  const top = (f: DriveFolder) => {
-    let c = f;
-    for (let i = 0; c.parentId && i < 50; i++) {
-      const up = list.find((x) => x.id === c.parentId);
-      if (!up) break;
-      c = up;
-    }
-    return c.id;
-  };
-  const drive = top(folder);
-  const options = list
-    .filter((f) => f.role === "owner" && f.id !== folder.parentId && !inside(f) && top(f) === drive)
-    .map((f) => ({ id: f.id, path: folderPath(list, f) }))
-    .sort((x, y) => x.path.localeCompare(y.path));
+  const options = folderDestinations(list, folder);
   const [to, setTo] = useState<string | null>(null);
   const picked = options.find((o) => o.id === to);
   return (

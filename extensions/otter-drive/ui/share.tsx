@@ -22,8 +22,8 @@ import {
   type ShareRole,
   type ShareTarget,
   type Sharing,
-} from "./api";
-import { errorText, useRefresh } from "./hooks";
+} from "../shared/api";
+import { errorText, useRefresh } from "../shared/hooks";
 
 const BASE = "https://drive.otterware.app";
 

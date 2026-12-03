@@ -62,6 +62,12 @@ export interface MeResponse {
   outlook?: boolean;
 }
 
+/** An Otter Drive session for the Otter session that asked (`POST /v1/drive/session`), until `expiresAt` (ms). */
+export interface DriveSessionResponse {
+  token: string;
+  expiresAt: number;
+}
+
 /** Microsoft rotates refresh tokens; replace the saved sealed token with each response's sealed value. */
 export interface OutlookSignInResult {
   email: string;

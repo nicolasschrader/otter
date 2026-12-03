@@ -1,4 +1,4 @@
-import { ipc, task } from "@otter/web/extension-kit";
+import { ipc, task } from "@otter/client/bridge";
 
 export type DriveRole = "owner" | "editor" | "viewer";
 export type DriveFolder = {
@@ -120,16 +120,6 @@ export const SHARED = "shared";
 
 export const driveApi = {
   status: (): Promise<{ connected: boolean; hidden: string[] }> => ipc("otterDrive:status"),
-  startSignIn: (): Promise<{
-    attempt: number;
-    userCode: string;
-    verificationUrl: string;
-    deviceCode: string;
-  }> => ipc("otterDrive:startSignIn"),
-  finishSignIn: (deviceCode: string, attempt: number): Promise<void> =>
-    task("otterDrive:finishSignIn", { deviceCode, attempt }),
-  cancelSignIn: (): Promise<void> => ipc("otterDrive:cancelSignIn"),
-  disconnect: (): Promise<void> => ipc("otterDrive:disconnect"),
   drives: (): Promise<DriveFolder[]> => task("otterDrive:drives", {}),
   folders: (): Promise<DriveFolder[]> => task("otterDrive:folders", {}),
   setDriveHidden: (id: string, hidden: boolean): Promise<void> =>

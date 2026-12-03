@@ -14,6 +14,7 @@ import {
   isAliasPictures,
   isMailboxPicture,
   type ListAccountsResponse,
+  type DriveSessionResponse,
   type MeResponse,
   type CalendarWatchResponse,
   type OutlookWatchResponse,
@@ -134,7 +135,14 @@ export interface Env {
   LOCAL?: string;
 }
 
-type Session = { id: string; user: RelayUser; expiresAt: number; createdAt: number };
+type Session = {
+  id: string;
+  /** The Otter session's own token: what Drive checks with Otter Accounts (`/v1/drive/session`). */
+  token: string;
+  user: RelayUser;
+  expiresAt: number;
+  createdAt: number;
+};
 
 export type App = { Bindings: Env; Variables: { db: store.Db; auth: Auth; session: Session } };
 
@@ -311,6 +319,7 @@ authed.use(async (c, next) => {
   Sentry.setUser({ id: user.id, email: user.email, username: user.name || undefined });
   c.set("session", {
     id: session.id,
+    token: session.token,
     expiresAt: session.expiresAt.getTime(),
     createdAt: session.createdAt.getTime(),
     user: {
@@ -470,6 +479,28 @@ authed.get("/me", (c) => {
     pushTopic: env.PUSH_TOPIC,
     outlook: outlook.configured(env),
   } satisfies MeResponse);
+});
+
+/**
+ * Otter Drive's session for this Otter session, from Drive's `suite-session`: Drive checks the
+ * token with Otter Accounts, so the apps reach Drive as the account they're signed in to, with
+ * no sign-in of its own. Drive refusing isn't a 401: that would sign the app out of Otter.
+ */
+authed.post("/drive/session", async (c) => {
+  const response = await fetch(`${c.env.DRIVE_ORIGIN}/api/auth/suite-session`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${c.var.session.token}` },
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => {
+    throw new HTTPException(502, { message: "Otter Drive is unavailable. Try again." });
+  });
+  if (!response.ok)
+    throw new HTTPException(502, {
+      message: `Otter Drive didn't accept this Otter session (${response.status}).`,
+    });
+  const { token, expiresAt } = (await response.json()) as DriveSessionResponse;
+  return c.json({ token, expiresAt } satisfies DriveSessionResponse);
 });
 
 authed.put(

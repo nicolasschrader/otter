@@ -2,7 +2,7 @@ import type { UiExtension } from "@otter/web/extension-kit";
 import { HardDriveUploadIcon } from "lucide-react";
 
 import { manifest } from "../manifest";
-import { driveApi } from "./api";
+import { driveApi } from "../shared/api";
 import { OtterDriveDialogs, saveToOtterDrive } from "./dialogs";
 import { DriveGlyph } from "./glyph";
 import { OtterDriveIcon } from "./icon";
