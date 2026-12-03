@@ -10,7 +10,7 @@ export function UsageCard() {
   const choice = useUsageChoice();
   if (!usageAvailable || choice !== null) return null;
   const choose = (yes: boolean) =>
-    void chooseUsage(yes).catch((error: unknown) =>
+    void chooseUsage(yes, "prompt").catch((error: unknown) =>
       toast.error(`Could not save: ${String(error)}`),
     );
   return (

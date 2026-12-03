@@ -268,7 +268,7 @@ function SupportSection() {
           title="Share anonymous usage"
           description="Anonymous counts of what you use, under a random id made on this iPhone. Never your mail, nothing tied to your Otter account. Applies on all your devices signed in to Otter."
           value={usage === true}
-          onValueChange={(value) => void chooseUsage(value).catch(mailFailure)}
+          onValueChange={(value) => void chooseUsage(value, "settings").catch(mailFailure)}
         />
       )}
       {errorReportsAvailable && (

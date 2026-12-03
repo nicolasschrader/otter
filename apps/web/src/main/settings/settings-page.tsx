@@ -403,7 +403,7 @@ function GeneralPane() {
                 checked={usage === true}
                 disabled={usage === undefined}
                 onCheckedChange={(checked) =>
-                  void chooseUsage(checked).catch((error: unknown) =>
+                  void chooseUsage(checked, "settings").catch((error: unknown) =>
                     toast.error(`Failed to change usage sharing: ${String(error)}`),
                   )
                 }

@@ -1,3 +1,4 @@
+import { track } from "@otter/client/usage";
 import { ipc, task } from "@otter/web/extension-kit";
 import type {
   TodoistPage,
@@ -18,8 +19,10 @@ export const todoistApi = {
   todoistProjects: (): Promise<TodoistProject[]> => task("todoist:projects", {}),
   todoistTasks: (projectId?: string, cursor?: string, filter?: string): Promise<TodoistPage> =>
     task("todoist:tasks", { projectId, cursor, filter }),
-  createTodoistTask: (input: TodoistTaskInput): Promise<void> =>
-    task("todoist:create", { ...input }),
+  createTodoistTask: async (input: TodoistTaskInput): Promise<void> => {
+    await task("todoist:create", { ...input });
+    track("plugin_used", { plugin: "todoist", action: "task_created" });
+  },
   updateTodoistTask: (input: TodoistTaskUpdate): Promise<void> =>
     task("todoist:update", { ...input }),
   todoistLabels: (): Promise<{ id: string; name: string }[]> => task("todoist:labels", {}),

@@ -1,3 +1,4 @@
+import { track } from "@otter/client/usage";
 import { Icon } from "@otter/ui-native/components/icon";
 import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
@@ -38,6 +39,10 @@ export function CodeCard({ code, onTrash }: { code: string; onTrash?: () => void
         style={[styles.copy, { backgroundColor: alpha(theme.colors.foreground, 0.08) }]}
         onPress={() => {
           Clipboard.setString(code);
+          track("plugin_used", {
+            plugin: "sign-in-codes",
+            action: onTrash ? "copy_trash" : "copy",
+          });
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setCopied(true);
           onTrash?.();

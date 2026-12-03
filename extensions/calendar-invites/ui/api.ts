@@ -1,3 +1,4 @@
+import { track } from "@otter/client/usage";
 import { task } from "@otter/web/extension-kit";
 
 export type RsvpResponse = "accepted" | "declined" | "tentative";
@@ -28,7 +29,10 @@ export const invitesApi = {
     accountId: string,
     messageId: string,
     response: RsvpResponse,
-  ): Promise<CalendarInvite | null> => task("calendar:respond", { accountId, messageId, response }),
+  ): Promise<CalendarInvite | null> => {
+    track("plugin_used", { plugin: "calendar-invites", action: response });
+    return task("calendar:respond", { accountId, messageId, response });
+  },
 
   addInvite: (
     accountId: string,

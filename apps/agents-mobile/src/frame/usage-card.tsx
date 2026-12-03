@@ -20,7 +20,7 @@ export function UsageCard() {
   const choice = useUsageChoice();
   if (!usageAvailable || choice !== null) return null;
   const choose = (yes: boolean) =>
-    void chooseUsage(yes).then(
+    void chooseUsage(yes, "prompt").then(
       () => {
         if (yes && firstRun) track("first_launch");
       },
