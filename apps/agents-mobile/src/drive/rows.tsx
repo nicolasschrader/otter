@@ -32,7 +32,7 @@ import {
   type ActionGroups,
 } from "./actions.tsx";
 
-export const KIND_ICONS: Record<Kind, IconName> = {
+const KIND_ICONS: Record<Kind, IconName> = {
   documents: "doc.text",
   spreadsheets: "tablecells",
   pages: "globe",
@@ -153,7 +153,7 @@ const thumbnailKey = (a: DriveArtifact) =>
  * A document's picture: its thumbnail, else its kind's symbol. Drive serves thumbnails same-site
  * only: one that won't load comes through core instead, as the web's cards do.
  */
-export function Thumbnail({ artifact: a, size }: { artifact: DriveArtifact; size: number }) {
+function Thumbnail({ artifact: a, size }: { artifact: DriveArtifact; size: number }) {
   const [direct, setDirect] = useState(true);
   const fetched = useQuery({
     queryKey: ["otter-drive", "thumbnail", a.id],

@@ -6,19 +6,13 @@ import {
   type DriveArtifact,
   type DrivePreview,
 } from "@otter/extension-otter-drive/shared/api";
-import {
-  KINDS,
-  kindOf,
-  listed,
-  previewQuery,
-  type Kind,
-} from "@otter/extension-otter-drive/shared/documents";
+import { listed, previewQuery } from "@otter/extension-otter-drive/shared/documents";
 import { errorText } from "@otter/extension-otter-drive/shared/hooks";
 import { parseDelimited } from "@otter/extension-otter-drive/shared/table";
+import { WebView } from "@expo/dom-webview";
 import { Button } from "@otter/ui-native/components/button";
 import { Chip } from "@otter/ui-native/components/chip";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
-import { Icon } from "@otter/ui-native/components/icon";
 import { Markdown } from "@otter/ui-native/components/markdown";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
@@ -28,12 +22,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useMemo, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SourceText } from "../chat/file-screen.tsx";
 import { toolbarMenuItems, openShare, useDocumentActions } from "./actions.tsx";
-import { KIND_ICONS, Thumbnail } from "./rows.tsx";
 
 /** A document (the web's `DocumentView`): its version as Drive previews it, and what to do with it. */
 export function DocumentScreen() {
@@ -79,14 +73,6 @@ export function DocumentScreen() {
     }
   };
   const canEdit = a !== undefined && a.role !== "viewer" && a.role !== null;
-  // Drive's link to a page or video lasts minutes: one older than that is asked for again.
-  const openPreview = async () => {
-    const data = preview.isStale ? (await preview.refetch()).data : preview.data;
-    if (data && "url" in data)
-      await WebBrowser.openBrowserAsync(data.url).catch(() =>
-        host().notice({ tone: "error", title: "Couldn't open it. Try Open in Otter Drive." }),
-      );
-  };
 
   return (
     <>
@@ -128,7 +114,9 @@ export function DocumentScreen() {
           a={a}
           preview={preview.data}
           version={version ?? current}
-          open={() => void openPreview()}
+          // Drive's links last minutes: one older than that is waited on while it's asked for again.
+          fresh={!(preview.isStale && preview.isFetching)}
+          retry={() => void qc.resetQueries({ queryKey: ["otter-drive", "preview", id] })}
         />
       ) : (
         <Centered>
@@ -247,13 +235,15 @@ function Preview({
   a,
   preview,
   version,
-  open,
+  fresh,
+  retry,
 }: {
   a: DriveArtifact;
   preview: DrivePreview;
   /** The version shown: an image is kept on disk by it, as its link changes each time it's asked for. */
   version: number | null;
-  open: () => void;
+  fresh: boolean;
+  retry: () => void;
 }) {
   switch (preview.kind) {
     case "markdown":
@@ -303,83 +293,110 @@ function Preview({
       );
     case "video":
     case "frame":
-      return <Opener a={a} video={preview.kind === "video"} open={open} />;
+      return (
+        <Web
+          key={version}
+          a={a}
+          url={preview.url}
+          fresh={fresh}
+          video={preview.kind === "video"}
+          retry={retry}
+        />
+      );
   }
 }
 
-/** A page, a site, a PDF or a video: its picture, opened in the app's browser, which draws them as Drive serves them. */
-const OPEN: Partial<Record<Kind, string>> = {
-  pages: "Open page",
-  pdfs: "Open PDF",
-  videos: "Play",
-};
+const READY = "otter-drive:ready";
 
-function Opener({ a, video, open }: { a: DriveArtifact; video: boolean; open: () => void }) {
+const loaded = `window.ReactNativeWebView.postMessage("${READY}");`;
+
+/**
+ * A video as Safari plays one in a page: inline, where WebKit's own page for a video plays it at
+ * once, full screen. Drawn in that page, on Drive's host, as Drive serves its videos only there.
+ */
+const INLINE_VIDEO = `
+  if (window === window.top) {
+    document.documentElement.innerHTML = '<head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#000}video{display:block;width:100%;height:100%;object-fit:contain}</style></head><body><video controls playsinline preload="metadata"></video></body>';
+    const video = document.querySelector("video");
+    video.onloadedmetadata = () => { ${loaded} };
+    video.src = location.href;
+  }
+  true;`;
+
+/**
+ * A page, a site, a PDF or a video, drawn here as Drive serves it: on Drive's host, with nothing
+ * of the app's within its reach but a message that it has loaded. Drive's link lasts minutes: the
+ * first fresh one stays, so asking for a new one later doesn't reload what's being read.
+ */
+function Web({
+  a,
+  url,
+  fresh,
+  video,
+  retry,
+}: {
+  a: DriveArtifact;
+  url: string;
+  fresh: boolean;
+  video: boolean;
+  retry: () => void;
+}) {
   const theme = useTheme();
-  const kind = kindOf(a);
-  const pictured = a.thumbnailUrl !== null;
+  const { bottom } = useSafeAreaInsets();
+  const [src, setSrc] = useState(fresh ? url : null);
+  if (src === null && fresh) setSrc(url);
+  const [ready, setReady] = useState(false);
+  // A link that fails to load draws nothing to say so.
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    if (!src || ready) return;
+    const timer = setTimeout(() => setStuck(true), 20_000);
+    return () => clearTimeout(timer);
+  }, [src, ready]);
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={{
-        flexGrow: 1,
-        justifyContent: "center",
-        alignItems: "center",
-        padding: 24,
-        gap: 18,
+    <View
+      style={{
+        flex: 1,
+        paddingBottom: video ? bottom : 0,
+        backgroundColor: theme.colors.canvas,
       }}
     >
-      <Pressable
-        onPress={open}
-        accessibilityRole="button"
-        accessibilityLabel={video ? `Play ${a.title}` : `Open ${a.title}`}
-        style={({ pressed }) => ({
-          width: pictured ? 260 : 120,
-          height: pictured ? 320 : 120,
-          borderRadius: pictured ? 22 : 28,
-          borderCurve: "continuous",
-          overflow: "hidden",
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: theme.colors.card,
-          borderWidth: 1,
-          borderColor: theme.colors.border,
-          opacity: pressed ? 0.7 : 1,
-        })}
-      >
-        {pictured ? (
-          <>
-            <Thumbnail artifact={a} size={260} />
-            <View
-              style={{
-                position: "absolute",
-                width: 56,
-                height: 56,
-                borderRadius: 28,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: alpha(theme.colors.foreground, 0.72),
-              }}
-            >
-              <Icon name={video ? "play.fill" : "arrow.up.forward"} size={22} color="canvas" />
-            </View>
-          </>
-        ) : (
-          <Icon name={KIND_ICONS[kind]} size={48} color="mutedForeground" />
-        )}
-      </Pressable>
-      <Text size="sm" color="mutedForeground" style={{ textAlign: "center" }}>
-        {[KINDS[kind].one, a.current?.entryPath].filter(Boolean).join(" · ")}
-      </Text>
-      <Button
-        title={OPEN[kind] ?? "Open"}
-        icon={video ? "play.fill" : "arrow.up.forward"}
-        variant="primary"
-        size="lg"
-        style={{ alignSelf: "center" }}
-        onPress={open}
-      />
-    </ScrollView>
+      {src ? (
+        <WebView
+          source={{ uri: src }}
+          accessibilityLabel={a.title}
+          injectedJavaScript={video ? INLINE_VIDEO : `window === window.top && ${loaded} true;`}
+          mediaPlaybackRequiresUserAction={video}
+          onMessage={(event) => {
+            if (event.nativeEvent.data === READY) setReady(true);
+          }}
+          scrollEnabled={!video}
+          contentInsetAdjustmentBehavior={video ? "never" : "automatic"}
+          style={{ flex: 1, backgroundColor: video ? "#000" : "#fff" }}
+        />
+      ) : null}
+      {ready ? null : (
+        <View
+          style={{
+            ...StyleSheet.absoluteFill,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: theme.colors.canvas,
+          }}
+        >
+          {stuck ? (
+            <EmptyState
+              icon="doc.questionmark"
+              title="Couldn't open this document"
+              description="Check your connection and try again."
+              actions={<Button title="Retry" variant="secondary" onPress={retry} />}
+            />
+          ) : (
+            <Spinner />
+          )}
+        </View>
+      )}
+    </View>
   );
 }
 
