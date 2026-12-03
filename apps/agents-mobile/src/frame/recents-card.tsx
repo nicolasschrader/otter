@@ -134,9 +134,13 @@ function useContents(card: Card): Contents {
       })) {
         const where = String(key[2]);
         if (key[3] === true || !shown(where)) continue;
-        for (const a of list ?? [])
-          if (!a.archived && !seen.has(a.id))
-            seen.set(a.id, { a, folderId: where === SHARED ? undefined : where });
+        for (const a of list ?? []) {
+          // Shared with me lists documents in folders you reach too: those follow their drive.
+          const home = folders.find((f) => f.id === a.folderId);
+          if (a.archived || seen.has(a.id) || (home && hidden.has(topOf(folders, home).id)))
+            continue;
+          seen.set(a.id, { a, folderId: where === SHARED ? undefined : where });
+        }
       }
       return {
         items: [...seen.values()]
