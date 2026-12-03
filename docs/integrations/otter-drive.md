@@ -76,8 +76,9 @@ half). Nothing else in the app imports it; it reaches the app only through its s
 
 Otter Agents for iPhone runs its core half (`apps/agents-mobile/src/core.ts`) and draws Drive
 itself from `shared/`: the Drive tab (`src/drive/`, routes in `src/app/(tabs)/(drive)/`) and its
-Settings page (`settings/drive`). Previews from Drive's content host open in the app's browser
-(SFSafariViewController); thumbnails load directly, else through core.
+Settings page (`settings/drive`). Pages, PDFs and videos from Drive's content host draw in the
+document's screen, in a web view on Drive's own host (videos too: they're served same-site only,
+so their link is loaded and played inline there); thumbnails load directly, else through core.
 
 ## Removing Otter Drive
 

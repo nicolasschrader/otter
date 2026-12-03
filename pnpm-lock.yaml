@@ -110,6 +110,9 @@ importers:
       '@bacons/apple-targets':
         specifier: 5.0.0
         version: 5.0.0(expo@58.0.26)(typescript@5.9.3)
+      '@expo/dom-webview':
+        specifier: ~58.0.2
+        version: 58.0.2(patch_hash=dbf0b7e4048757ca727f9536e375480d95eeb186cb418e2eee01dc92ad06a437)(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
       '@expo/log-box':
         specifier: ^58.0.15
         version: 58.0.15(@expo/dom-webview@58.0.2)(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
