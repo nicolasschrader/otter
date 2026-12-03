@@ -120,6 +120,7 @@ export function SetupFlow() {
   // Stays up once started, so adding the first mailbox doesn't end it.
   useEffect(() => {
     if (getSetupStage() !== "setup") startSetup(step);
+    track("setup_step", { step });
   }, [step]);
 
   const go = (next: Step) => {
@@ -366,12 +367,11 @@ function UsageStep({ firstLaunch, onChosen }: { firstLaunch: boolean; onChosen: 
   const choice = useUsageChoice();
   const choose = (yes: boolean) => {
     console.log("[Setup:usage]", { yes });
-    void chooseUsage(yes).then(
-      () => {
-        if (yes && firstLaunch) track("first_launch");
-      },
-      (error: unknown) => toast.error(`Could not save: ${String(error)}`),
+    void chooseUsage(yes, "setup").catch((error: unknown) =>
+      toast.error(`Could not save: ${String(error)}`),
     );
+    // A yes holds at once: counted before the next step's, so the funnel stays in order.
+    if (yes && firstLaunch) track("first_launch");
     onChosen();
   };
   return (

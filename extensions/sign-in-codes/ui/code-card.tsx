@@ -1,5 +1,6 @@
 import { toast } from "@otter/ui/components/toast";
 import { useEffect, useState } from "react";
+import { track } from "@otter/client/usage";
 import { CheckIcon, CopyIcon, KeyRoundIcon } from "lucide-react";
 import { Button } from "@otter/ui/components/button";
 
@@ -15,6 +16,7 @@ export function CodeCard({ code, onTrash }: { code: string; onTrash?: () => void
     void navigator.clipboard.writeText(code).then(
       () => {
         setCopied(true);
+        track("plugin_used", { plugin: "sign-in-codes", action: onTrash ? "copy_trash" : "copy" });
         onTrash?.();
       },
       () => toast.error("Couldn't copy"),

@@ -10,6 +10,68 @@ export function bucket(count: number): Bucket {
   return count <= 0 ? "0" : count === 1 ? "1" : count <= 3 ? "2-3" : "4+";
 }
 
+/** The range a count falls in, between `edges`: [1, 5] gives "0", "1-4", "5+". */
+export function range(count: number, edges: readonly number[]): string {
+  const i = edges.findIndex((edge) => count < edge);
+  if (i === -1) return `${edges.at(-1)}+`;
+  const low = i === 0 ? 0 : edges[i - 1];
+  return low === edges[i] - 1 ? String(low) : `${low}-${edges[i] - 1}`;
+}
+
+const COUNTS = [1, 5, 20, 50, 100];
+const MINUTES = [5, 30, 120, 300];
+
+/** What's tallied through a day, sent as `day_summary` when the next day begins. */
+export const ACTIVITIES = [
+  "conversations_opened",
+  "archived",
+  "trashed",
+  "starred",
+  "labelled",
+  "agent_chats_opened",
+] as const;
+export type Activity = (typeof ACTIVITIES)[number];
+
+/** Settings counted (changes, and each day's values): switches and choices, never text or lists. */
+const TRACKED_SETTINGS = [
+  "notificationsMode",
+  "agentNotificationsMode",
+  "calendarReminders",
+  "calendarMenuBar",
+  "calendarMenuBarHours",
+  "syncIntervalSeconds",
+  "launchAtLogin",
+  "dockBadgeEnabled",
+  "autoTranslate",
+  "errorReports",
+  "otter:theme-source",
+  "otter:contrast",
+  "otter:glass-opacity",
+  "otter:interface-font-size",
+  "otter:reading-width",
+  "otter:group-messages-by-day",
+  "otter:full-width-rows",
+  "otter:full-width-messages",
+  "otter:mail-layout",
+  "otter:open-messages-with-arrows",
+  "otter:mark-read-delay",
+  "gmail:panel-animation-duration",
+  "gmail:advance-direction",
+  "assistant:follow-up-behavior",
+  "assistant:auto-settle-days",
+  "calendar:week-start",
+  "calendar:show-weekends",
+  "calendar:show-declined",
+  "calendar:time-format",
+  "calendar:meetings-by-default",
+  "browser:solve-captchas",
+] as const;
+type TrackedSetting = (typeof TRACKED_SETTINGS)[number];
+
+export type MailProvider = "gmail" | "outlook" | "imap";
+/** Why adding a mailbox didn't finish, from its error: never the error's text. */
+export type ConnectFailure = "cancelled" | "auth" | "network" | "duplicate" | "invalid" | "other";
+
 /** Every event Otter sends and what each may say (docs/analytics.md). Nothing else leaves. */
 export type UsageEvents = {
   app_opened: {
@@ -24,11 +86,18 @@ export type UsageEvents = {
     plugins?: string[];
   };
   first_launch: {};
-  mailbox_added: { provider: "gmail" | "outlook" | "imap" };
+  setup_step: { step: string };
+  mailbox_added: { provider: MailProvider };
+  mailbox_connect_failed: { provider: MailProvider; reason: ConnectFailure };
+  mailbox_removed: { provider: MailProvider };
   first_sync_done: {};
   first_conversation_opened: {};
   agent_added: { agent_kind: string };
+  agent_removed: { agent_kind: string };
   setup_finished: {};
+  usage_enabled: { from: UsageSource };
+  day_summary: { [A in Activity]?: string } & { active_minutes?: string; spaces?: string[] };
+  settings_snapshot: { [S in TrackedSetting]?: string | boolean };
   search: {};
   compose_opened: {};
   reply_opened: { kind: "reply" | "reply_all" | "forward" };
@@ -42,6 +111,10 @@ export type UsageEvents = {
   calendar_opened: {};
   event_created: {};
   agent_turn_started: { agent_kind: string };
+  approval_answered: { decision: "once" | "session" | "always" | "deny" };
+  question_answered: {};
+  call_started: {};
+  plugin_used: { plugin: string; action: string };
   scheduled_task_created: {};
   alias_mailbox_created: {};
   custom_mailbox_created: {};
@@ -65,11 +138,18 @@ const ALLOWED: { [E in UsageEvent]: readonly (keyof UsageEvents[E])[] } = {
     "plugins",
   ],
   first_launch: [],
+  setup_step: ["step"],
   mailbox_added: ["provider"],
+  mailbox_connect_failed: ["provider", "reason"],
+  mailbox_removed: ["provider"],
   first_sync_done: [],
   first_conversation_opened: [],
   agent_added: ["agent_kind"],
+  agent_removed: ["agent_kind"],
   setup_finished: [],
+  usage_enabled: ["from"],
+  day_summary: [...ACTIVITIES, "active_minutes", "spaces"],
+  settings_snapshot: TRACKED_SETTINGS,
   search: [],
   compose_opened: [],
   reply_opened: ["kind"],
@@ -83,6 +163,10 @@ const ALLOWED: { [E in UsageEvent]: readonly (keyof UsageEvents[E])[] } = {
   calendar_opened: [],
   event_created: [],
   agent_turn_started: ["agent_kind"],
+  approval_answered: ["decision"],
+  question_answered: [],
+  call_started: [],
+  plugin_used: ["plugin", "action"],
   scheduled_task_created: [],
   alias_mailbox_created: [],
   custom_mailbox_created: [],
@@ -93,12 +177,16 @@ const ALLOWED: { [E in UsageEvent]: readonly (keyof UsageEvents[E])[] } = {
 const ONCE: Partial<Record<UsageEvent, "day" | "ever">> = {
   app_opened: "day",
   first_launch: "ever",
+  setup_step: "ever",
   mailbox_added: "ever",
   first_sync_done: "ever",
   first_conversation_opened: "ever",
   agent_added: "ever",
   setup_finished: "ever",
 };
+
+/** Where a yes came from: the setup step, the card that asks, or Settings. */
+export type UsageSource = "setup" | "prompt" | "settings";
 
 /** What the app is, on every event: the transport's `app`. */
 export type UsageApp = {
@@ -107,32 +195,6 @@ export type UsageApp = {
   version: string;
   channel: "stable" | "nightly" | "development";
 };
-
-/** Settings whose changes are counted: enums and switches, never text, numbers or lists. */
-const TRACKED_SETTINGS: ReadonlySet<string> = new Set([
-  "notificationsMode",
-  "agentNotificationsMode",
-  "calendarReminders",
-  "launchAtLogin",
-  "dockBadgeEnabled",
-  "autoTranslate",
-  "errorReports",
-  "otter:theme-source",
-  "otter:reading-width",
-  "otter:group-messages-by-day",
-  "otter:full-width-rows",
-  "otter:full-width-messages",
-  "otter:mail-layout",
-  "otter:open-messages-with-arrows",
-  "gmail:advance-direction",
-  "assistant:follow-up-behavior",
-  "calendar:week-start",
-  "calendar:show-weekends",
-  "calendar:show-declined",
-  "calendar:time-format",
-  "calendar:meetings-by-default",
-  "browser:solve-captchas",
-]);
 
 /**
  * Where events go, set by each app on its host (PostHog in a release build, the console in
@@ -148,6 +210,7 @@ export type UsageTransport = {
 /** A word, never text: no spaces, no `@` or `/`, so no address, name, path or URL fits. */
 const ID = /^[\w.:+-]{1,48}$/;
 const KEY = "otter:usage";
+const DAY_KEY = "otter:usage-day";
 const MAX_HELD = 20;
 /** A guard against a bug sending in a loop: no one uses Otter 300 times in a day. */
 const MAX_PER_DAY = 300;
@@ -186,10 +249,91 @@ export function track<E extends UsageEvent>(event: E, ...[properties]: Args<E>):
 
 /** A setting the user changed, when it's one of the counted ones. */
 export function trackSetting(setting: string, value: unknown): void {
-  if (!TRACKED_SETTINGS.has(setting)) return;
-  const v = value === "true" ? true : value === "false" ? false : value;
-  if (typeof v === "boolean" || typeof v === "string")
+  const v = settingValue(value);
+  if ((TRACKED_SETTINGS as readonly string[]).includes(setting) && v !== undefined)
     track("setting_changed", { setting, value: v });
+}
+
+function settingValue(value: unknown): string | boolean | undefined {
+  if (value === "true" || value === "false") return value === "true";
+  if (typeof value === "number") return String(value);
+  return typeof value === "boolean" || typeof value === "string" ? value : undefined;
+}
+
+/** Each counted setting's value on this device; "default" where it was never set. */
+async function settingsSnapshot(): Promise<UsageEvents["settings_snapshot"]> {
+  const core: Record<string, unknown> = await ipc<Record<string, unknown>>("settings:get").catch(
+    () => ({}),
+  );
+  const snapshot: Record<string, string | boolean> = {};
+  for (const key of TRACKED_SETTINGS) {
+    const value = Object.hasOwn(core, key) ? core[key] : host().storage.get(key);
+    snapshot[key] = settingValue(value) ?? "default";
+  }
+  return snapshot;
+}
+
+/** One more of something done today, for the next day's `day_summary`. */
+export function count(activity: Activity): void {
+  tally((day) => {
+    day.counts[activity] = (day.counts[activity] ?? 0) + 1;
+  });
+}
+
+/**
+ * A space used today (`mail`, `calendar`, `agents`, a plugin's workspace…); `beside` for a panel
+ * beside it (the browser), which isn't where a new day starts.
+ */
+export function countSpace(space: string, beside = false): void {
+  if (!ID.test(space)) return;
+  if (!beside) shownSpace = space;
+  tally((day) => {
+    if (!day.spaces.includes(space) && day.spaces.length < 16) day.spaces.push(space);
+  });
+}
+
+/** The space last shown: where a new day starts, until the app moves. */
+let shownSpace: string | null = null;
+
+type Day = {
+  day: string;
+  counts: Partial<Record<Activity, number>>;
+  minutes: number;
+  spaces: string[];
+};
+
+/** Changes today's tally, once an earlier day's is sent. */
+function tally(change: (day: Day) => void): void {
+  if (choice !== true || !transport()) return;
+  try {
+    const now = today();
+    let day = loadDay();
+    if (day && day.day !== now) {
+      summarize(day);
+      day = null;
+    }
+    day ??= { day: now, counts: {}, minutes: 0, spaces: shownSpace ? [shownSpace] : [] };
+    change(day);
+    host().storage.set(DAY_KEY, JSON.stringify(day));
+  } catch {}
+}
+
+function summarize(day: Day): void {
+  const summary: Record<string, string | string[]> = {
+    active_minutes: range(day.minutes, MINUTES),
+    spaces: day.spaces,
+  };
+  for (const activity of ACTIVITIES) summary[activity] = range(day.counts[activity] ?? 0, COUNTS);
+  track("day_summary", summary);
+}
+
+function loadDay(): Day | null {
+  try {
+    const day = JSON.parse(host().storage.get(DAY_KEY) || "null") as Day | null;
+    return typeof day?.day === "string" ? day : null;
+  } catch {
+    return null;
+  }
 }
 
 function allowed(event: UsageEvent, properties: object): UsageProperties {
@@ -256,6 +400,7 @@ function follow(next: boolean | null): void {
     return;
   }
   if (load()) host().storage.set(KEY, "");
+  if (loadDay()) host().storage.set(DAY_KEY, "");
   if (was) transport()?.stop();
 }
 
@@ -274,15 +419,20 @@ export function useUsageChoice(): boolean | null | undefined {
 
 /**
  * The day's heartbeat: at launch, on a yes, and when the app comes back to the front, the first
- * of each day asks `collect` what this device has set up.
+ * of each day sends the last day's summary, what this device has set up (`collect`) and the
+ * settings' values. Each minute in front is tallied for the summary.
  */
 export function startHeartbeat(collect: () => Promise<UsageEvents["app_opened"]>): void {
   let collecting = false;
   const beat = () => {
     if (choice !== true || collecting || load()?.day === today()) return;
     collecting = true;
+    tally(() => {});
     collect()
-      .then((properties) => track("app_opened", properties))
+      .then(async (properties) => {
+        track("app_opened", properties);
+        track("settings_snapshot", await settingsSnapshot());
+      })
       .catch(() => {})
       .finally(() => {
         collecting = false;
@@ -291,6 +441,14 @@ export function startHeartbeat(collect: () => Promise<UsageEvents["app_opened"]>
   listeners.add(beat);
   host().onFocusChange(beat);
   beat();
+  // In front past midnight, the new day's heartbeat goes without waiting for a focus change.
+  setInterval(() => {
+    if (!host().focused()) return;
+    tally((day) => {
+      day.minutes += 1;
+    });
+    beat();
+  }, 60_000);
 }
 
 /** Follows the choice core keeps (settings' `usageAnalytics`, synced with the Otter account). */
@@ -304,8 +462,10 @@ export function startUsage(): void {
 }
 
 /** Yes or no, from setup, the prompt or Settings: it holds from now, before core echoes it. */
-export async function chooseUsage(yes: boolean): Promise<void> {
+export async function chooseUsage(yes: boolean, from: UsageSource): Promise<void> {
+  const was = choice;
   follow(yes);
+  if (yes && !was) track("usage_enabled", { from });
   await ipc("settings:set", { usageAnalytics: yes });
 }
 

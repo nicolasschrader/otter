@@ -1,3 +1,4 @@
+import { track } from "@otter/client/usage";
 import { ipc, task } from "@otter/web/extension-kit";
 
 export type TranslationSettings = {
@@ -25,6 +26,8 @@ export const translationApi = {
     segments: string[];
     source: string;
     target: string;
-  }): Promise<{ status: TranslationStatus; texts: string[] }> =>
-    task("translation:translate", params),
+  }): Promise<{ status: TranslationStatus; texts: string[] }> => {
+    track("plugin_used", { plugin: "translation", action: "translate" });
+    return task("translation:translate", params);
+  },
 };

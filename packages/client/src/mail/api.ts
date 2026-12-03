@@ -1,5 +1,5 @@
 import { ipc, task } from "../bridge.ts";
-import { track, trackSetting } from "../usage.ts";
+import { count, track, trackSetting, type ConnectFailure, type MailProvider } from "../usage.ts";
 import type { AliasMailbox, ImapSettings } from "@otter/contracts";
 import type { NotificationConnection } from "@otter/contracts/relay";
 import type { AgentNotificationsMode } from "../agents/api.ts";
@@ -182,10 +182,63 @@ export type AddImapAccountParams = {
 
 const syncing = new Set<string>();
 
-async function added<T>(provider: "gmail" | "outlook" | "imap", adding: Promise<T>): Promise<T> {
-  const account = await adding;
-  if (account) track("mailbox_added", { provider });
-  return account;
+async function added<T>(provider: MailProvider, adding: Promise<T>): Promise<T> {
+  try {
+    const account = await adding;
+    if (account) track("mailbox_added", { provider });
+    else track("mailbox_connect_failed", { provider, reason: "cancelled" });
+    return account;
+  } catch (error) {
+    track("mailbox_connect_failed", { provider, reason: connectFailure(error) });
+    throw error;
+  }
+}
+
+// In order: an OAuth wrapper's "sign-in failed: access_denied" is a cancel, and a network error
+// it wraps is the network's.
+const FAILURES: [ConnectFailure, RegExp][] = [
+  ["duplicate", /already added/i],
+  ["invalid", /isn't an email address|is required/i],
+  ["cancelled", /access_denied|cancel/i],
+  ["network", /network|timed? ?out|ECONN|ENOTFOUND|EAI_AGAIN|fetch|offline|certificate|TLS|SSL/i],
+  ["auth", /auth|password|credential|log ?in|invalid_grant|denied|consent/i],
+];
+
+function connectFailure(error: unknown): ConnectFailure {
+  const message = error instanceof Error ? error.message : String(error);
+  return FAILURES.find(([, pattern]) => pattern.test(message))?.[0] ?? "other";
+}
+
+/** Labels the mail service keeps, beside the user's own. */
+const SYSTEM_LABELS = new Set([
+  "INBOX",
+  "UNREAD",
+  "STARRED",
+  "IMPORTANT",
+  "SPAM",
+  "TRASH",
+  "SENT",
+  "DRAFT",
+  "ARCHIVE",
+  "SNOOZED",
+]);
+
+function countModify({
+  addLabelIds = [],
+  removeLabelIds = [],
+}: {
+  addLabelIds?: string[];
+  removeLabelIds?: string[];
+}): void {
+  // Archive takes mail out of the inbox without putting it anywhere (core lands it in the
+  // Archive folder where there is one); a move or Junk adds where it goes.
+  if (
+    (removeLabelIds.includes("INBOX") && addLabelIds.length === 0) ||
+    addLabelIds.includes("ARCHIVE")
+  )
+    count("archived");
+  if (addLabelIds.includes("STARRED")) count("starred");
+  if (addLabelIds.some((id) => !SYSTEM_LABELS.has(id))) count("labelled");
 }
 
 export const mailApi = {
@@ -214,8 +267,13 @@ export const mailApi = {
   signInImap: (accountId: string, password: string): Promise<void> =>
     ipc("gmail:signInImap", { accountId, password }),
 
-  removeAccount: (accountId: string): Promise<{ ok: boolean }> =>
-    ipc("gmail:removeAccount", { accountId }),
+  removeAccount: async (accountId: string): Promise<{ ok: boolean }> => {
+    const accounts = await mailApi.listAccounts().catch(() => []);
+    const removed = await ipc<{ ok: boolean }>("gmail:removeAccount", { accountId });
+    const account = accounts.find((a) => a.id === accountId);
+    if (removed.ok && account) track("mailbox_removed", { provider: account.provider ?? "gmail" });
+    return removed;
+  },
 
   updateAccount: (params: UpdateAccountParams): Promise<MailAccount> =>
     ipc("gmail:updateAccount", params),
@@ -261,8 +319,10 @@ export const mailApi = {
   getMessage: (accountId: string, messageId: string): Promise<MessageDetail | null> =>
     ipc("gmail:getMessage", { accountId, messageId }),
 
-  modifyMessage: (params: ModifyMessageParams): Promise<{ ok: boolean }> =>
-    ipc("gmail:modifyMessage", params),
+  modifyMessage: (params: ModifyMessageParams): Promise<{ ok: boolean }> => {
+    countModify(params);
+    return ipc("gmail:modifyMessage", params);
+  },
 
   trashMessage: (accountId: string, messageId: string): Promise<{ ok: boolean }> =>
     ipc("gmail:trashMessage", { accountId, messageId }),
@@ -270,11 +330,15 @@ export const mailApi = {
   getThread: (accountId: string, threadId: string, alias?: string): Promise<MessageSummary[]> =>
     ipc("gmail:getThread", { accountId, threadId, alias }),
 
-  modifyThread: (params: ModifyThreadParams): Promise<{ ok: boolean }> =>
-    ipc("gmail:modifyThread", params),
+  modifyThread: (params: ModifyThreadParams): Promise<{ ok: boolean }> => {
+    countModify(params);
+    return ipc("gmail:modifyThread", params);
+  },
 
-  trashThread: (accountId: string, threadId: string, from?: string): Promise<{ ok: boolean }> =>
-    ipc("gmail:trashThread", { accountId, threadId, from }),
+  trashThread: (accountId: string, threadId: string, from?: string): Promise<{ ok: boolean }> => {
+    count("trashed");
+    return ipc("gmail:trashThread", { accountId, threadId, from });
+  },
 
   discardThreadDrafts: (accountId: string, threadId: string): Promise<{ ok: boolean }> =>
     ipc("gmail:discardThreadDrafts", { accountId, threadId }),

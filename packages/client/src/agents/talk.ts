@@ -1,6 +1,7 @@
 import type { ChatTurn } from "@otter/contracts/chats";
 import { create } from "zustand";
 import { listen } from "../bridge.ts";
+import { track } from "../usage.ts";
 import { host } from "../host.ts";
 import { agentApi, type ProviderKind, type TalkEvent } from "./api.ts";
 import { endSpoken, hearSpoken, setChatSession } from "./chat-store.ts";
@@ -236,7 +237,10 @@ function onTalkEvent(event: TalkEvent): void {
   }
   if (event.talkId !== call.talkId) return;
   // The voice is there once it says anything: its "ready" can come before the call is known.
-  if (!call.liveAt && event.type !== "closed") set({ call: { ...call, liveAt: Date.now() } });
+  if (!call.liveAt && event.type !== "closed") {
+    set({ call: { ...call, liveAt: Date.now() } });
+    track("call_started");
+  }
   switch (event.type) {
     case "ready":
       return;

@@ -1,3 +1,4 @@
+import { track } from "@otter/client/usage";
 import { mailApi } from "@otter/client/mail/api";
 import { parseAddressEntry, splitAddressList } from "@otter/client/mail/address";
 import { formatFullDate } from "@otter/client/mail/format";
@@ -200,7 +201,13 @@ function MessageBody({
       run: () => setShowAddress(!showAddress),
     });
     if (sourceText.trim())
-      options.push({ title: "Translate", run: () => setTranslationOpen(true) });
+      options.push({
+        title: "Translate",
+        run: () => {
+          track("plugin_used", { plugin: "translation", action: "translate" });
+          setTranslationOpen(true);
+        },
+      });
     if (agents)
       options.push({
         title: selection ? "Send selection to agent" : "Send to agent",
@@ -358,7 +365,10 @@ function MessageBody({
             automatic={Boolean(translationSettings?.autoTranslate && !body.bodyHtml)}
             languages={translationSettings?.readLanguages ?? []}
             onDismiss={() => setTranslationOpen(false)}
-            onTranslated={({ nativeEvent }) => setTranslated(nativeEvent)}
+            onTranslated={({ nativeEvent }) => {
+              track("plugin_used", { plugin: "translation", action: "translate" });
+              setTranslated(nativeEvent);
+            }}
           />
         )}
         {!body.bodyHtml && quote ? (

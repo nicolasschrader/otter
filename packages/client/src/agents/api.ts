@@ -209,7 +209,14 @@ export const agentApi = {
     return added;
   },
 
-  remove: (id: AgentId): Promise<ProvidersState> => ipc("agent:remove", { provider: id }),
+  remove: async (id: AgentId): Promise<ProvidersState> => {
+    const kind = (await agentApi.providers().catch(() => null))?.providers.find(
+      (p) => p.id === id,
+    )?.kind;
+    const state = await ipc<ProvidersState>("agent:remove", { provider: id });
+    if (kind) track("agent_removed", { agent_kind: kind });
+    return state;
+  },
 
   /**
    * Starts a turn and returns at once; it streams as `agent:chatEvent`.

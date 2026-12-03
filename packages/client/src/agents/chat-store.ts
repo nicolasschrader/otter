@@ -45,7 +45,7 @@ import { placeDelivered } from "./chat-order.ts";
 import type { Citation } from "./chat-cite.ts";
 import { isChatFileLink } from "./chat-links.ts";
 import type { FollowUpBehavior } from "./chat-queue.ts";
-import { track } from "../usage.ts";
+import { count, track } from "../usage.ts";
 
 export type { ChatTab, ChatTurn };
 
@@ -881,6 +881,7 @@ export async function respondApproval(
   console.log("[AgentChat:approval]", { provider, decision });
   try {
     await agentApi.respondApproval({ provider, requestId, approvalId, decision });
+    track("approval_answered", { decision });
     set((s) => ({ approvals: s.approvals.filter((a) => a.approval.id !== approvalId) }));
     dismissAgentNotices({ id: `${provider}:${requestId}:approval:${approvalId}` });
     const session = get().conversations.find((c) => c.id === owner.convoId)?.sessionId;
@@ -906,6 +907,7 @@ export async function answerQuestion(
       questionId,
       answers,
     });
+    if (answers) track("question_answered");
     set((s) => ({ questions: s.questions.filter((q) => q.question.id !== questionId) }));
     dismissAgentNotices({ id: `${owner.provider}:${owner.requestId}:question:${questionId}` });
     const session = get().conversations.find((c) => c.id === owner.convoId)?.sessionId;
@@ -1065,6 +1067,7 @@ export function showChat(id: string): void {
 
 export function watchChat(id: string | null): void {
   if (id) dismissAgentNotices({ chat: id });
+  if (id && get().watched !== id) count("agent_chats_opened");
   set((s) => {
     if (!id || !s.unseen.has(id)) return s.watched === id ? s : { watched: id };
     const unseen = new Set(s.unseen);

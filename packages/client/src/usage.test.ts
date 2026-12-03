@@ -97,11 +97,15 @@ it("counts only the settings that are switches or choices", async () => {
   trackSetting("otter:themes:v1", "{}");
   trackSetting("readLanguages", ["en"]);
   trackSetting("otter:interface-font-size", "16");
+  trackSetting("syncIntervalSeconds", 300);
+  trackSetting("calendar:default-calendar", "someone@example.com");
 
   expect(send.mock.calls.map(([, , p]) => [p.setting, p.value])).toEqual([
     ["otter:mail-layout", "split"],
     ["otter:full-width-rows", true],
     ["calendarReminders", false],
+    ["otter:interface-font-size", "16"],
+    ["syncIntervalSeconds", "300"],
   ]);
 });
 
@@ -118,7 +122,7 @@ it("sends nothing after the user says no, and forgets the install", async () => 
   track("search");
   expect(storage.get("otter:usage")).toContain('"id"');
 
-  await chooseUsage(false);
+  await chooseUsage(false, "settings");
   track("search");
 
   expect(sentEvents()).toEqual(["search"]);
@@ -221,4 +225,140 @@ it("never fails the action it counts", async () => {
   });
   expect(() => track("message_sent")).not.toThrow();
   full.mockRestore();
+});
+
+it("says where a yes came from, once", async () => {
+  const { chooseUsage } = await load(null);
+  await chooseUsage(true, "prompt");
+  await chooseUsage(true, "settings");
+  expect(send.mock.calls.map(([, event, p]) => [event, p.from])).toEqual([
+    ["usage_enabled", "prompt"],
+  ]);
+});
+
+it("tallies the day in ranges and sends it when the next day begins", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 2, 9));
+  const { count, countSpace } = await load();
+  for (let i = 0; i < 6; i++) count("archived");
+  count("conversations_opened");
+  countSpace("mail");
+  countSpace("mail");
+  countSpace("a space with words");
+  expect(send).not.toHaveBeenCalled();
+
+  vi.setSystemTime(new Date(2026, 11, 3, 8));
+  count("trashed");
+
+  expect(send.mock.calls).toEqual([
+    [
+      expect.any(String),
+      "day_summary",
+      {
+        ...app,
+        active_minutes: "0-4",
+        spaces: ["mail"],
+        conversations_opened: "1-4",
+        archived: "5-19",
+        trashed: "0",
+        starred: "0",
+        labelled: "0",
+        agent_chats_opened: "0",
+      },
+    ],
+  ]);
+  expect(JSON.parse(storage.get("otter:usage-day") ?? "")).toMatchObject({
+    counts: { trashed: 1 },
+  });
+});
+
+it("tallies nothing before a yes, and forgets the day on a no", async () => {
+  const { count, chooseUsage } = await load(null);
+  count("archived");
+  expect(storage.get("otter:usage-day")).toBeUndefined();
+  await chooseUsage(true, "setup");
+  count("archived");
+  expect(storage.get("otter:usage-day")).toContain("archived");
+  await chooseUsage(false, "settings");
+  expect(storage.get("otter:usage-day")).toBe("");
+});
+
+it("sends the settings' values with the day's heartbeat, and counts minutes in front", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+  vi.setSystemTime(new Date(2026, 11, 2, 9));
+  const { startHeartbeat } = await load();
+  invoke.mockImplementation(() =>
+    Promise.resolve({ usageAnalytics: true, notificationsMode: "inbox", syncIntervalSeconds: 60 }),
+  );
+  storage.set("otter:mail-layout", "split");
+  storage.set("otter:full-width-rows", "true");
+  startHeartbeat(async () => ({ gmail: "1" }));
+  await vi.waitFor(() => expect(sentEvents()).toEqual(["app_opened", "settings_snapshot"]));
+
+  const snapshot = send.mock.calls[1][2] as Record<string, unknown>;
+  expect(snapshot).toMatchObject({
+    notificationsMode: "inbox",
+    syncIntervalSeconds: "60",
+    "otter:mail-layout": "split",
+    "otter:full-width-rows": true,
+    "calendar:week-start": "default",
+  });
+  expect(Object.keys(snapshot)).not.toContain("usageAnalytics");
+
+  vi.advanceTimersByTime(3 * 60_000);
+  expect(JSON.parse(storage.get("otter:usage-day") ?? "")).toMatchObject({ minutes: 3 });
+});
+
+it("gives ranges between edges", async () => {
+  const { range } = await load();
+  expect([0, 1, 4, 5, 99, 100, 5000].map((n) => range(n, [1, 5, 100]))).toEqual([
+    "0",
+    "1-4",
+    "1-4",
+    "5-99",
+    "5-99",
+    "100+",
+    "100+",
+  ]);
+});
+
+it("says why adding a mailbox didn't finish, never the error's text", async () => {
+  await load();
+  const { mailApi } = await import("./mail/api.ts");
+  invoke.mockImplementation((channel: string, params?: { email?: string }) =>
+    channel === "gmail:addAccount" && !params?.email
+      ? Promise.resolve(null)
+      : channel === "gmail:addImapAccount"
+        ? Promise.reject(new Error("you@example.com: AUTHENTICATIONFAILED Invalid credentials"))
+        : channel === "gmail:addOutlookAccount"
+          ? Promise.reject(new Error("Something odd at imap.example.com"))
+          : Promise.reject(new Error("Google sign-in failed: access_denied")),
+  );
+  await mailApi.addAccount();
+  await expect(
+    mailApi.addImapAccount({ email: "you@example.com", password: "x", imap: {} as never }),
+  ).rejects.toThrow();
+  await expect(mailApi.addOutlookAccount()).rejects.toThrow();
+  await expect(mailApi.addAccount("you@example.com")).rejects.toThrow();
+
+  expect(send.mock.calls.map(([, event, p]) => [event, p.provider, p.reason])).toEqual([
+    ["mailbox_connect_failed", "gmail", "cancelled"],
+    ["mailbox_connect_failed", "imap", "auth"],
+    ["mailbox_connect_failed", "outlook", "other"],
+    ["mailbox_connect_failed", "gmail", "cancelled"],
+  ]);
+});
+
+it("counts an archive, not a move or Junk", async () => {
+  await load();
+  const { mailApi } = await import("./mail/api.ts");
+  invoke.mockResolvedValue({ ok: true });
+  const thread = { accountId: "a", threadId: "t" };
+  await mailApi.modifyThread({ ...thread, removeLabelIds: ["INBOX"] });
+  await mailApi.modifyThread({ ...thread, addLabelIds: ["SPAM"], removeLabelIds: ["INBOX"] });
+  await mailApi.modifyThread({ ...thread, addLabelIds: ["Label_7"], removeLabelIds: ["INBOX"] });
+  await mailApi.modifyMessage({ accountId: "a", messageId: "m", addLabelIds: ["STARRED"] });
+  expect(JSON.parse(storage.get("otter:usage-day") ?? "")).toMatchObject({
+    counts: { archived: 1, labelled: 1, starred: 1 },
+  });
 });

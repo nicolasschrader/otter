@@ -137,7 +137,7 @@ function UsageSection() {
         description="Anonymous counts of what you use, under a random id made on this iPhone. Never your chats, nothing tied to your Otter account. Applies on all your devices signed in to Otter."
         value={usage === true}
         onValueChange={(value) =>
-          void chooseUsage(value).catch((error: unknown) =>
+          void chooseUsage(value, "settings").catch((error: unknown) =>
             Alert.alert("Couldn't save", error instanceof Error ? error.message : String(error)),
           )
         }

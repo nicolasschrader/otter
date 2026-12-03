@@ -1,5 +1,5 @@
 import { useHandlers, useLatest } from "@otter/client/use-latest";
-import { track } from "@otter/client/usage";
+import { count, countSpace, track } from "@otter/client/usage";
 import { ExtensionDialogs } from "./extensions/slots";
 import { useWorkspaces, workspaceOf } from "./extensions/workspaces";
 import { CALENDAR_SPACE, CHATS_SPACE, workspaceSpace } from "@otter/client/places";
@@ -715,10 +715,22 @@ function MailHome() {
   useEffect(() => {
     if (calendarShown) track("calendar_opened");
   }, [calendarShown]);
-  const openedMessage = mailLoc?.messageId != null;
   useEffect(() => {
-    if (openedMessage) track("first_conversation_opened");
-  }, [openedMessage]);
+    if (!selectedMessageId) return;
+    track("first_conversation_opened");
+    count("conversations_opened");
+  }, [selectedMessageId]);
+  const spaceUsed = settingsRoute
+    ? "settings"
+    : isChats
+      ? "agents"
+      : isCalendar
+        ? "calendar"
+        : (workspace?.id ?? "mail");
+  useEffect(() => countSpace(spaceUsed), [spaceUsed]);
+  useEffect(() => {
+    if (browserVisible) countSpace("browser", true);
+  }, [browserVisible]);
   const fullView = browserFull && browserVisible;
   // In full view the mode (Mail…) is a tab beside the pages: shown alone, as they are.
   // Shown until a page is revealed (a link opened): as of which reveal, then.
