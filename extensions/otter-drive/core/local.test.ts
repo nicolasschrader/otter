@@ -7,10 +7,13 @@ import * as drive from "./drive.ts";
 // Drive is the Otter account's: its session comes from the relay for the account signed in.
 let user: string | null = null;
 let exchanged: string[] = [];
+/** Holds the relay's answer back while set. */
+let relayAnswers: Promise<void> | null = null;
 vi.mock("@otter/core/extension-kit", async (original) => ({
   ...(await original<typeof import("@otter/core/extension-kit")>()),
   getOtterUser: () => (user ? { id: user } : null),
   relayRequest: async (method: string, route: string) => {
+    await relayAnswers;
     const token = crypto.randomUUID();
     exchanged.push(`${method} ${route}`);
     tokens.add(token);
@@ -127,6 +130,17 @@ describe("what this device keeps", () => {
     tokens.clear();
     expect(await drive.artifacts("f1")).toMatchObject([{ id: "a1" }]);
     expect(exchanged).toHaveLength(2);
+  });
+
+  it("keeps no Drive session for an account signed out of while it was asked for", async () => {
+    let answer = () => {};
+    relayAnswers = new Promise((resolve) => (answer = resolve));
+    const asking = drive.folders();
+    user = crypto.randomUUID();
+    answer();
+    relayAnswers = null;
+    await expect(asking).rejects.toThrow("Sign in to Otter");
+    expect(secrets.has("otter-drive")).toBe(false);
   });
 
   it("shows the lists kept before the relay or Drive answers", async () => {

@@ -91,7 +91,7 @@ async function savedSession(): Promise<Saved | null> {
   }
 }
 
-let exchanging: Promise<Saved> | null = null;
+let exchanging: { user: string; session: Promise<Saved> } | null = null;
 
 /**
  * Drive's session for the Otter account signed in here: kept until it lapses (or Drive turns
@@ -103,13 +103,21 @@ async function driveSession(stale?: string): Promise<Saved | null> {
   const saved = await savedSession();
   if (saved?.user === user && saved.token !== stale && saved.expiresAt > Date.now() + 60_000)
     return saved;
-  exchanging ??= (async () => {
-    const fresh = await relayRequest<DriveSessionResponse>("POST", "/v1/drive/session");
-    const next = { token: fresh.token, expiresAt: fresh.expiresAt, user };
-    await serially(() => platform().secrets.set(SECRET, JSON.stringify(next)));
-    return next;
-  })().finally(() => (exchanging = null));
-  return exchanging;
+  if (exchanging?.user !== user) {
+    const mine = {
+      user,
+      session: (async () => {
+        const fresh = await relayRequest<DriveSessionResponse>("POST", "/v1/drive/session");
+        const next = { token: fresh.token, expiresAt: fresh.expiresAt, user };
+        // Signed out or into another account meanwhile: this one's session isn't kept.
+        if (getOtterUser()?.id !== user) throw new Error("Sign in to Otter to use Otter Drive.");
+        await serially(() => platform().secrets.set(SECRET, JSON.stringify(next)));
+        return next;
+      })().finally(() => exchanging === mine && (exchanging = null)),
+    };
+    exchanging = mine;
+  }
+  return exchanging.session;
 }
 
 async function session(): Promise<Session | null> {
@@ -180,9 +188,10 @@ async function call(
     clearTimeout(timer);
     await response.body?.cancel();
     const fresh = await driveSession(auth.token);
-    if (fresh) return call(path, init, { ...auth, token: fresh.token }, folderId, true);
+    if (fresh?.user === auth.user)
+      return call(path, init, { ...auth, token: fresh.token }, folderId, true);
   }
-  if (!response.body) clearTimeout(timer);
+  if (!response.body || !(await responsesTakeStreams())) clearTimeout(timer);
   else {
     waitForMore();
     response = new Response(
@@ -210,6 +219,29 @@ async function call(
     );
   }
   return response;
+}
+
+let streams: Promise<boolean> | null = null;
+
+/**
+ * Whether this runtime's Response holds a stream: the iPhone's (React Native's polyfill, beside
+ * expo/fetch's streamed answers) makes one into the text "[object ReadableStream]". There, the
+ * answer is read as it came, with no limit on silence once it has started.
+ */
+function responsesTakeStreams(): Promise<boolean> {
+  return (streams ??= (async () => {
+    try {
+      const one = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(utf8Encode("1"));
+          controller.close();
+        },
+      });
+      return (await new Response(one).text()) === "1";
+    } catch {
+      return false;
+    }
+  })());
 }
 
 async function request<T>(

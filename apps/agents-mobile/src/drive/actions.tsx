@@ -285,16 +285,13 @@ export function useFolderActions(
               title: "New folder…",
               icon: "folder.badge.plus" as const,
               run: () =>
-                askName(
-                  "New folder",
-                  "Create",
-                  "",
-                  (name) =>
-                    void run(async () => {
-                      const made = await driveApi.createFolder(folder.id, name);
-                      options.onCreated?.(made.id);
-                    }, `Created “${name}”`),
-                ),
+                askName("New folder", "Create", "", (name) => {
+                  let made: { id: string } | null = null;
+                  // Opened once the folders are fetched again: before, its place isn't known.
+                  void run(async () => {
+                    made = await driveApi.createFolder(folder.id, name);
+                  }, `Created “${name}”`).then((ok) => ok && made && options.onCreated?.(made.id));
+                }),
             },
           ]
         : []),

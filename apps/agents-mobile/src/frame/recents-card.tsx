@@ -114,8 +114,10 @@ function useContents(card: Card): Contents {
     }
     case "drive": {
       const seen = new Map<string, { a: DriveArtifact; folderId?: string }>();
+      // The places on screen in Drive's stack: never a drive turned off since.
       for (const [key, list] of qc.getQueriesData<DriveArtifact[]>({
         queryKey: ["otter-drive", "artifacts"],
+        type: "active",
       }))
         for (const a of list ?? [])
           if (!a.archived && !seen.has(a.id))
