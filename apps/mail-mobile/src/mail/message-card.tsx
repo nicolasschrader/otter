@@ -319,7 +319,10 @@ function MessageBody({
         <TranslationBanner
           translation={translation}
           showOriginal={showOriginal}
-          onToggle={() => setShowOriginal((value) => !value)}
+          onToggle={() => {
+            setSelection("");
+            setShowOriginal((value) => !value);
+          }}
         />
       )}
       <View style={{ marginTop: 12, paddingHorizontal: fullWidth ? 0 : 20 }}>
