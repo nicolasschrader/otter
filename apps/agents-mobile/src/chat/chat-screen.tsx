@@ -81,6 +81,7 @@ import { AgentAvatar } from "../agents/agent-avatar.tsx";
 import { useChatAgent } from "./chat-agent.ts";
 import { ChatHeader, leaveChat } from "./chat-header.tsx";
 import { FindBar } from "./find-bar.tsx";
+import { openInMail } from "./open-in-mail.ts";
 import { ComposerPanelContext } from "./composer-panel.ts";
 import { ChatFooter } from "./footer.tsx";
 import { ChatTextContext } from "./markdown.tsx";
@@ -327,8 +328,11 @@ function Chat({ chat }: { chat: Conversation }) {
     (href: string) => {
       if (/^https?:/i.test(href)) {
         openChatTab(id, { kind: "page", url: href }, hostOf(href));
-        void WebBrowser.openBrowserAsync(href, {
-          presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
+        void openInMail(href).then((opened) => {
+          if (opened) return;
+          void WebBrowser.openBrowserAsync(href, {
+            presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
+          });
         });
       } else if (isChatFileLink(href)) {
         const path = decodeURI(href);

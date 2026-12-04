@@ -22,6 +22,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Linking, Pressable, View } from "react-native";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
+import { openInMail } from "./open-in-mail.ts";
 
 const TAB_ICONS: Record<ChatTab["ref"]["kind"], IconName> = {
   thread: "envelope",
@@ -58,7 +59,9 @@ function Details({ convo }: { convo: Conversation }) {
   const open = (tab: ChatTab) => {
     const { ref } = tab;
     if (ref.kind === "page") {
-      void WebBrowser.openBrowserAsync(ref.url);
+      void openInMail(ref.url).then((opened) => {
+        if (!opened) void WebBrowser.openBrowserAsync(ref.url);
+      });
     } else if (ref.kind === "file") {
       router.replace({ pathname: "/agents/[id]/file", params: { id: convo.id, path: ref.href } });
     } else {

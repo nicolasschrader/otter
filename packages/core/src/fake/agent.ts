@@ -327,6 +327,11 @@ export function scriptedAgent(id: string, kind: string): ChatProvider<AgentSetti
           : "\n\nSent. Priya has the new time, and I moved it on the team calendar.",
       );
     }
+    // The first conversation in the first made-up Gmail mailbox, linked as agents link Gmail's.
+    if (text.includes("where is the email"))
+      return say(
+        "Found it in your inbox. [Open the email](https://mail.google.com/mail/u/0/#inbox/190000000000001)",
+      );
     if (
       !(await step(
         "s3",

@@ -1,6 +1,12 @@
+import { closeModals } from "../frame/navigation.ts";
 import { composeHref } from "../mail/mailto.ts";
 
-/** A mailto: link from another app opens a new message, from the first mailbox. */
-export function redirectSystemPath({ path }: { path: string }) {
-  return /^mailto:/i.test(path) ? composeHref(path) : path;
+/**
+ * A mailto: link from another app opens a new message, from the first mailbox. A link to a
+ * message (`/open`) opens in front of Search, Compose and Settings.
+ */
+export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {
+  if (/^mailto:/i.test(path)) return composeHref(path);
+  if (!initial && /^[\w.+-]+:\/\/open\b/i.test(path)) closeModals();
+  return path;
 }
