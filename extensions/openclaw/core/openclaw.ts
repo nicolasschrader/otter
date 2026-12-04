@@ -801,7 +801,7 @@ export function agentRunsSince(
  * Sends through the Otter channel when the gateway has it and lists it as an owner, so the run
  * is a channel owner's; else `chat.send`. Neither run may change an automation another chat
  * made: OpenClaw allows that only to channels it ships or installs from its catalog
- * (`update_automation` does it instead). The plugin refuses (`otter_not_owner`) before
+ * (`update_scheduled_task` does it instead). The plugin refuses (`otter_not_owner`) before
  * anything runs, so falling back never sends twice. A steer goes the same way as its turn: the
  * gateway refuses to steer a run with another sender's authority, and queues it as a turn of
  * its own, without the owner's.
@@ -1839,39 +1839,43 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
   const toolCallers = new Map<string, ToolCaller>();
 
   /**
-   * What the agent's own turn can't change: OpenClaw keeps an automation's prompt to the chat
+   * What the agent's own turn can't change: OpenClaw keeps a scheduled task's prompt to the chat
    * that made it, or to a channel owner it vouches for, and it vouches only for channels it ships
-   * or installs from its catalog. This device, the user's, changes it instead, once they allow it in the chat.
+   * or installs from its catalog. This device, the user's, changes it instead, once they allow it
+   * in the chat.
    */
-  const updateAutomation: AgentTool = {
-    name: "update_automation",
+  const updateScheduledTask = (sessionKey: string): AgentTool => ({
+    name: "update_scheduled_task",
     title: "Change a scheduled task",
     description:
-      "Replaces the prompt of one of the gateway's automations (scheduled tasks), as the user, once they allow it. Use it when the cron tool refuses to change an automation's prompt because it has no recorded owner or belongs to another conversation. The cron tool still enables, disables, reschedules, runs and removes them.",
+      "Replaces the prompt of one of the gateway's automations (scheduled tasks), as the user, once they allow it. Use it when the cron tool refuses to change an automation's prompt because it has no recorded owner or belongs to another conversation, or can't find it. The cron tool still enables, disables, reschedules, runs and removes them.",
     input: {
       type: "object",
       properties: {
-        automation: { type: "string", description: "The automation's id, or its name." },
+        task: { type: "string", description: "The automation's id, or its name." },
         prompt: {
           type: "string",
           description: "Its whole new prompt, which replaces the one it has.",
         },
       },
-      required: ["automation", "prompt"],
+      required: ["task", "prompt"],
     },
     async run(args, ctx) {
-      // From a chat the user is in: a scheduled run reading mail mustn't rewrite what runs next.
-      if (!ctx.caller.turn()) throw new Error("Automations change only from an Otter chat.");
-      const automation = typeof args.automation === "string" ? args.automation.trim() : "";
+      // From the user's own message in a chat: a scheduled run reading mail mustn't rewrite what
+      // runs next, even in a chat that has a turn open.
+      const run = toolRuns.get(sessionKey);
+      if (![...turns.values()].some((t) => t.sessionKey === sessionKey && ownsRun(t, run)))
+        throw new Error("Scheduled tasks change only from what you send in an Otter chat.");
+      const task = typeof args.task === "string" ? args.task.trim() : "";
       const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
-      if (!automation || !prompt) throw new Error('"automation" and "prompt" are required.');
+      if (!task || !prompt) throw new Error('"task" and "prompt" are required.');
       const g = await cronGateway((await agentSettings(id)) as OpenClawSettings);
-      const task = await promptedTask(g, automation);
-      await ctx.confirm(`Change what “${task.name}” asks to:\n\n${prompt}`);
-      await setTaskPrompt(g, task, prompt);
-      return { ok: true, automation: task.id, name: task.name };
+      const found = await promptedTask(g, task);
+      await ctx.confirm(`Change what “${found.name}” asks to:\n\n${prompt}`);
+      await setTaskPrompt(g, found, prompt);
+      return { ok: true, task: found.id, name: found.name };
     },
-  };
+  });
 
   function toolCaller(sessionKey: string): ToolCaller {
     let caller = toolCallers.get(sessionKey);
@@ -1879,7 +1883,7 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       caller = {
         // A change asks in the chat first unless the agent has full access, as Claude's and Codex's do.
         mode: async () => ((await agentSettings(id)) as OpenClawSettings).runtimeMode,
-        tools: [updateAutomation],
+        tools: [updateScheduledTask(sessionKey)],
         turn: () => {
           const here = [...turns.values()].filter((t) => t.sessionKey === sessionKey);
           const run = toolRuns.get(sessionKey);
@@ -1913,7 +1917,7 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
     const offer = agentTools({
       mode: () => "approval-required",
       turn: () => null,
-      tools: [updateAutomation],
+      tools: [updateScheduledTask("")],
     }).map((t) => ({
       name: t.name,
       title: t.title,

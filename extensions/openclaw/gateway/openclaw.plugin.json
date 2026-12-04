@@ -41,7 +41,7 @@
       "browser_press",
       "browser_screenshot",
       "browser_scroll",
-      "update_automation"
+      "update_scheduled_task"
     ]
   },
   "channels": ["otter"],

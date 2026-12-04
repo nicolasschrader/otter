@@ -556,7 +556,7 @@ plugin can tell the agent, in an Otter chat, about these targets). Scheduled tas
 chat then deliver back to it over the channel. Without the plugin, or before that, sends stay
 `chat.send`. Neither lets the agent change the prompt of a scheduled task another chat made (or
 one with no recorded owner): OpenClaw allows that to a channel owner only on channels it ships or
-installs from its catalog, and to its own apps. The agent asks Otter instead (`update_automation`,
+installs from its catalog, and to its own apps. The agent asks Otter instead (`update_scheduled_task`,
 one of the tools the plugin lends): the app changes it over its own connection, as the user,
 after asking in the chat unless it has full access, and only from a chat, never from a scheduled
 run.

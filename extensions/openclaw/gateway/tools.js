@@ -41,7 +41,7 @@ export const OTTER_TOOLS = [
   "browser_press",
   "browser_screenshot",
   "browser_scroll",
-  "update_automation",
+  "update_scheduled_task",
 ];
 
 /** How long a device's poll stays open; it's alive until a little after it ends. */

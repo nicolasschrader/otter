@@ -306,7 +306,6 @@ export function taskOf(
 }
 
 const CHANGED = "It changed on the gateway while you were editing it. Look again and save.";
-const GONE = "That task is gone from the gateway.";
 
 /** A gateway's refusal, said for people. */
 export function cronError(error: unknown): Error {
@@ -314,7 +313,7 @@ export function cronError(error: unknown): Error {
   const code = (error as { details?: { code?: string } } | null)?.details?.code;
   if (/missing scope|operator\.admin/i.test(message)) return new Error(READ_ONLY);
   if (code === "CRON_JOB_NOT_FOUND" || message.startsWith("Automation not found"))
-    return new Error(GONE);
+    return new Error("That task is gone from the gateway.");
   if (code === "CRON_JOB_CHANGED") return new Error(CHANGED);
   if (/not a known channel: otter/.test(message))
     return new Error(
@@ -592,36 +591,38 @@ export type PromptedTask = {
 };
 
 /** A task by its id, or by its name for an agent that knows it by that. */
-async function findJob(g: CronGateway, automation: string): Promise<Job> {
-  try {
-    return await call<Job>(g, "cron.get", { id: automation });
-  } catch (error) {
-    if (!(error instanceof Error) || error.message !== GONE) throw error;
-  }
-  const wanted = automation.toLowerCase();
-  const known: string[] = [];
+async function findJob(g: CronGateway, task: string): Promise<Job> {
+  const wanted = task.toLowerCase();
+  const jobs: Job[] = [];
   for (let offset = 0; ;) {
     const page = await call<{ jobs: Job[]; hasMore?: boolean; nextOffset?: number | null }>(
       g,
       "cron.list",
       { includeDisabled: true, limit: PAGE, offset },
     );
-    for (const job of page.jobs) {
-      const name = job.displayName || job.name;
-      if (name.toLowerCase() === wanted) return job;
-      known.push(`${name} (${job.id})`);
-    }
+    jobs.push(...page.jobs);
     if (!page.hasMore || typeof page.nextOffset !== "number" || page.nextOffset <= offset) break;
     offset = page.nextOffset;
   }
-  throw new Error(`No automation "${automation}". Automations: ${known.join(", ") || "none"}.`);
+  const named = (job: Job) => `${job.displayName || job.name} (${job.id})`;
+  const byId = jobs.find((job) => job.id === task);
+  if (byId) return byId;
+  const byName = jobs.filter((job) => (job.displayName || job.name).toLowerCase() === wanted);
+  if (byName.length === 1) return byName[0];
+  if (byName.length > 1)
+    throw new Error(
+      `More than one scheduled task is called "${task}": ${byName.map(named).join(", ")}. Say which by its id.`,
+    );
+  throw new Error(
+    `No scheduled task "${task}". There are: ${jobs.map(named).join(", ") || "none"}.`,
+  );
 }
 
-export async function promptedTask(g: CronGateway, automation: string): Promise<PromptedTask> {
-  const job = await findJob(g, automation);
+export async function promptedTask(g: CronGateway, task: string): Promise<PromptedTask> {
+  const job = await findJob(g, task);
   if (job.declarationKey)
     throw new Error("OpenClaw keeps this one itself: it can be paused or run, not changed.");
-  if (promptOf(job) === undefined) throw new Error("This automation has no prompt to change.");
+  if (promptOf(job) === undefined) throw new Error("This scheduled task has no prompt to change.");
   return {
     id: job.id,
     name: job.displayName || job.name,
@@ -632,6 +633,11 @@ export async function promptedTask(g: CronGateway, automation: string): Promise<
 
 /** Replaces what the task asks, unless it changed since it was read. */
 export async function setTaskPrompt(g: CronGateway, task: PromptedTask, prompt: string) {
+  // Without a revision to name, the gateway can't refuse a stale write: look again first.
+  if (!task.revision) {
+    const now = await call<Job>(g, "cron.get", { id: task.id });
+    if (JSON.stringify(now.payload) !== JSON.stringify(task.payload)) throw new Error(CHANGED);
+  }
   const key = task.payload.kind === "agentTurn" ? "message" : "text";
   await call(g, "cron.update", {
     id: task.id,
