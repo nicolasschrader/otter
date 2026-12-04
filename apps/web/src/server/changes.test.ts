@@ -1,7 +1,14 @@
-import { createLocalJWKSet, jwtVerify } from 'jose'
+import { createLocalJWKSet, decodeJwt, jwtVerify } from 'jose'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAuth } from './auth'
-import { audience, tellOtter, touchedBy, touchedByAnswer } from './changes'
+import { waitUntil } from 'cloudflare:workers'
+import {
+  audience,
+  notifying,
+  tellOtter,
+  touchedBy,
+  touchedByAnswer,
+} from './changes'
 import { Database } from './test-database'
 import type { AuthenticatedActor, Env } from './types'
 
@@ -94,14 +101,34 @@ afterEach(() => {
 
 const actor = { folderId: 'q4' } as AuthenticatedActor
 const sorted = (list: string[]) => [...list].sort()
+const run = (sql: string) => db.sqlite.exec(sql)
+
+/** What the write tells the relay, once it's done. */
+async function told(segments: string[], write: () => void, method = 'PATCH') {
+  const auth = createAuth(env)
+  const users: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo, init?: RequestInit) => {
+    const request = new Request(input, init)
+    if (request.url.startsWith('http://relay.test')) {
+      const token = request.headers
+        .get('authorization')!
+        .slice('Bearer '.length)
+      users.push(...(decodeJwt(token).users as string[]))
+    }
+    return new Response(null, { status: 204 })
+  })
+  vi.mocked(waitUntil).mockClear()
+  await notifying(env, auth, actor, method, segments, async () => {
+    write()
+    return Response.json({ data: {} })
+  })
+  for (const [promise] of vi.mocked(waitUntil).mock.calls) await promise
+  return sorted(users)
+}
 
 describe('who hears of a change', () => {
   it('everyone who sees a document: its drive, the folders above it, and its own sharing', async () => {
-    const touched = await touchedBy(env, actor, 'PATCH', [
-      'artifacts',
-      'roadmap',
-    ])
-    expect(sorted(await audience(env, touched))).toEqual([
+    expect(await told(['artifacts', 'roadmap'], () => {})).toEqual([
       'otter-doc-guest',
       'otter-folder-guest',
       'otter-member',
@@ -109,16 +136,52 @@ describe('who hears of a change', () => {
     ])
   })
 
+  it('who could see it before: a share taken away', async () => {
+    expect(
+      await told(['folders', 'plans', 'sharing'], () =>
+        run("DELETE FROM share WHERE id = 's1'"),
+      ),
+    ).toContain('otter-folder-guest')
+  })
+
+  it("who can see it after: a document moved by its slug, in the folder it's moved to", async () => {
+    run(
+      "INSERT INTO drive_member(id,drive_id,email,user_id,role,created_at) VALUES('m3','other','stranger@example.com','stranger','viewer','x')",
+    )
+    expect(
+      await told(['artifacts', 'roadmap', 'move'], () =>
+        run("UPDATE artifact SET folder_id = 'other' WHERE id = 'doc'"),
+      ),
+    ).toContain('otter-stranger')
+  })
+
   it('a folder made, by the answer that names it; nothing for a read', async () => {
-    const touched = await touchedBy(env, actor, 'POST', ['folders'])
+    const touched = await touchedBy(env, actor, ['folders'])
     await touchedByAnswer(Response.json({ data: { id: 'other' } }), touched)
     expect(await audience(env, touched)).toEqual(['otter-owner'])
+    expect(await told(['artifacts', 'roadmap'], () => {}, 'GET')).toEqual([])
+  })
+
+  it('what a share link opens, for the one accepting it', async () => {
+    run(
+      "INSERT INTO share_link(id,folder_id,token,role,created_at) VALUES('l1','plans','link-token','viewer','x')",
+    )
     expect(
-      await audience(
-        env,
-        await touchedBy(env, actor, 'GET', ['artifacts', 'doc']),
-      ),
-    ).toEqual([])
+      sorted([
+        ...(await touchedBy(env, actor, ['links', 'link-token'])).folders,
+      ]),
+    ).toEqual(['plans'])
+  })
+
+  it('as many people as a drive has', async () => {
+    for (let i = 0; i < 150; i++) {
+      run(
+        `INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES('u${i}','u','u${i}@example.com',1,'x','x');
+         INSERT INTO account(id,accountId,providerId,userId,createdAt,updatedAt) VALUES('a${i}','otter-u${i}','otter','u${i}','x','x');
+         INSERT INTO share(id,folder_id,email,user_id,role,created_at,updated_at) VALUES('s-u${i}','team','u${i}@example.com','u${i}','viewer','x','x');`,
+      )
+    }
+    expect(await told(['folders', 'team'], () => {})).toHaveLength(152)
   })
 })
 

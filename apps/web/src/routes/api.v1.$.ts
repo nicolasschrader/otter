@@ -1,4 +1,4 @@
-import { env, waitUntil } from 'cloudflare:workers'
+import { env } from 'cloudflare:workers'
 import { createFileRoute } from '@tanstack/react-router'
 import {
   createFolder,
@@ -9,12 +9,7 @@ import {
   transferDrive,
 } from '#/server/folders'
 import { authenticate } from '#/server/actor'
-import {
-  audience,
-  tellOtter,
-  touchedBy,
-  touchedByAnswer,
-} from '#/server/changes'
+import { notifying } from '#/server/changes'
 import {
   archiveArtifact,
   bootstrapArtifact,
@@ -95,29 +90,9 @@ async function route(request: Request): Promise<Response> {
   const auth = createAuth(env)
   const actor = await authenticate(request, env, auth)
 
-  // A file of an upload changes nothing anyone sees until the upload completes.
-  if (segments[0] === 'uploads' && segments[2] === 'files')
-    return answer(request, segments, actor)
-  const touched = await touchedBy(env, actor, request.method, segments)
-  const response = await answer(request, segments, actor)
-  if (response.ok && !['GET', 'HEAD'].includes(request.method)) {
-    const named =
-      (segments[0] === 'folders' && !segments[1]) ||
-      (segments[0] === 'uploads' && segments[2] === 'complete')
-        ? response.clone()
-        : null
-    // Everyone who sees it hears of it, now that it's done: their apps refresh.
-    waitUntil(
-      (async () => {
-        await touchedBy(env, actor, request.method, segments, touched)
-        if (named) await touchedByAnswer(named, touched)
-        await tellOtter(env, auth, await audience(env, touched))
-      })().catch((error: unknown) =>
-        console.error('Could not tell Otter of a change', error),
-      ),
-    )
-  }
-  return response
+  return notifying(env, auth, actor, request.method, segments, () =>
+    answer(request, segments, actor),
+  )
 }
 
 async function answer(
