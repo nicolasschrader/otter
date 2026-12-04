@@ -51,6 +51,7 @@ const TRACKED_SETTINGS = [
   "otter:reading-width",
   "otter:group-messages-by-day",
   "otter:full-width-rows",
+  "otter:unread-style",
   "otter:full-width-messages",
   "otter:mail-layout",
   "otter:open-messages-with-arrows",

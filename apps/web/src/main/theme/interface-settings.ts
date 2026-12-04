@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { setSyncedPreference, type SyncedKey } from "@otter/client/preferences";
+import { UNREAD_STYLE_KEY, unreadStyle, type UnreadStyle } from "@otter/client/mail/unread-style";
 
 export type InterfaceSetting = Readonly<{
   key: SyncedKey;
@@ -99,6 +100,15 @@ export function setMailLayout(layout: MailLayout): void {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
+export function getUnreadStyle(): UnreadStyle {
+  return unreadStyle(localStorage.getItem(UNREAD_STYLE_KEY));
+}
+
+export function setUnreadStyle(style: UnreadStyle): void {
+  setSyncedPreference(UNREAD_STYLE_KEY, style);
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
 function isReadingWidth(value: string | null): value is ReadingWidth {
   return value !== null && Object.hasOwn(READING_WIDTHS, value);
 }
@@ -144,6 +154,7 @@ function subscribe(onChange: () => void): () => void {
     if (
       e.key === READING_WIDTH_KEY ||
       e.key === MAIL_LAYOUT_KEY ||
+      e.key === UNREAD_STYLE_KEY ||
       TOGGLES.some((setting) => setting.key === e.key) ||
       SETTINGS.some((setting) => setting.key === e.key)
     ) {
@@ -172,6 +183,10 @@ export function useReadingWidth(): ReadingWidth {
 
 export function useMailLayout(): MailLayout {
   return useSyncExternalStore(subscribe, getMailLayout);
+}
+
+export function useUnreadStyle(): UnreadStyle {
+  return useSyncExternalStore(subscribe, getUnreadStyle);
 }
 
 export function applyInterfaceSettings(): void {

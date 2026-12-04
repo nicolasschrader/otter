@@ -309,10 +309,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "full-width-rows",
-    title: "Full-width rows",
+    id: "unread-style",
+    title: "Unread mail",
     pane: "appearance",
-    searchTerms: ["dividers lines separators cards edge to edge gmail compact list rows"],
+    searchTerms: ["unread new mail bold dot bar color blue shade gray read highlight stand out"],
+  },
+  {
+    id: "full-width-rows",
+    title: "Message rows",
+    pane: "appearance",
+    searchTerms: ["full-width rows dividers lines separators cards edge to edge compact list"],
   },
   {
     id: "open-messages-with-arrows",

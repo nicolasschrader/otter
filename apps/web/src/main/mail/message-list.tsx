@@ -19,7 +19,9 @@ import {
   GROUP_MESSAGES_BY_DAY,
   FULL_WIDTH_ROWS,
   useInterfaceToggle,
+  useUnreadStyle,
 } from "../theme/interface-settings";
+import type { UnreadStyle } from "@otter/client/mail/unread-style";
 import { Dialog } from "@otter/ui/components/dialog";
 import { EmptyState } from "@otter/ui/components/empty-state";
 import { ScrollArea } from "@otter/ui/components/scroll-area";
@@ -460,6 +462,7 @@ function MessageRow({
 }: MessageRowProps) {
   const actionParams = { message, selected, accountId, archiveFrom, viewLabelIds, onDeselect };
   const { ownerAccountId, labelIds, unread, flagged } = rowState(actionParams);
+  const look = UNREAD_LOOKS[useUnreadStyle()];
   // The hover actions mount with the pointer on the row: they're hidden until then anyway.
   const [hovered, setHovered] = useState(false);
   const [snoozeOpen, setSnoozeOpen] = useState(false);
@@ -538,7 +541,10 @@ function MessageRow({
                   ? "bg-sidebar-row-active"
                   : checked
                     ? "bg-sidebar-row-hover"
-                    : "group-hover/row:bg-sidebar-row-hover",
+                    : !unread && look.shadeRead
+                      ? "bg-accent-surface group-hover/row:bg-sidebar-row-selected"
+                      : "group-hover/row:bg-sidebar-row-hover",
+                unread && look.marker === "bar" ? UNREAD_BAR : "",
               ].join(" ")}
             />
           }
@@ -549,9 +555,9 @@ function MessageRow({
                   name's line. New mail's dot sits centered in the gutter before
                   it, clear of the card's edge, so pictures stay aligned. */}
               <span className="relative flex shrink-0">
-                {unread && !selected ? (
+                {unread && !selected && look.marker === "dot" ? (
                   <span
-                    className="absolute -left-[13px] top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-primary"
+                    className="absolute -left-3.5 top-1/2 size-2 -translate-y-1/2 rounded-full bg-primary"
                     aria-hidden
                   />
                 ) : null}
@@ -590,7 +596,7 @@ function MessageRow({
               <span
                 className={cn(
                   "message-list-sender-name min-w-0 truncate text-xs",
-                  !draftRow && unread ? "font-medium text-foreground" : "text-muted-foreground",
+                  !draftRow && unread ? look.sender : look.readSender,
                 )}
               >
                 {draftRow
@@ -636,7 +642,9 @@ function MessageRow({
                   aria-label={combinedMeta.accountName}
                 />
               ) : null}
-              <span className="text-xs tabular-nums text-muted-foreground">
+              <span
+                className={cn("text-xs tabular-nums", unread ? look.time : "text-muted-foreground")}
+              >
                 {formatRelativeDate(message.date)}
               </span>
             </div>
@@ -645,7 +653,7 @@ function MessageRow({
             <span
               className={cn(
                 "message-list-subject truncate text-sm font-reading",
-                unread ? "font-medium text-foreground" : "text-foreground/75",
+                unread ? look.subject : look.readSubject,
               )}
             >
               {message.subject || "(no subject)"}
@@ -699,6 +707,57 @@ function MessageRow({
     </div>
   );
 }
+
+/** How unread mail stands out in the list (Settings → Appearance → Unread mail). */
+const UNREAD_LOOKS: Record<
+  UnreadStyle,
+  {
+    marker: "dot" | "bar" | null;
+    sender: string;
+    subject: string;
+    time: string;
+    readSender: string;
+    readSubject: string;
+    shadeRead?: true;
+  }
+> = {
+  dot: {
+    marker: "dot",
+    sender: "font-semibold text-foreground",
+    subject: "font-semibold text-foreground",
+    time: "font-medium text-primary",
+    readSender: "text-muted-foreground",
+    readSubject: "text-foreground/70",
+  },
+  bar: {
+    marker: "bar",
+    sender: "font-semibold text-foreground",
+    subject: "font-semibold text-foreground",
+    time: "font-medium text-foreground",
+    readSender: "text-muted-foreground",
+    readSubject: "text-foreground/70",
+  },
+  color: {
+    marker: "dot",
+    sender: "font-semibold text-foreground",
+    subject: "font-semibold text-primary",
+    time: "font-semibold text-primary",
+    readSender: "text-foreground",
+    readSubject: "text-foreground",
+  },
+  shade: {
+    marker: null,
+    sender: "font-bold text-foreground",
+    subject: "font-bold text-foreground",
+    time: "font-bold text-foreground",
+    readSender: "text-foreground",
+    readSubject: "text-foreground",
+    shadeRead: true,
+  },
+};
+
+const UNREAD_BAR =
+  "before:absolute before:inset-y-2 before:left-1.5 before:w-[3px] before:rounded-full before:bg-primary";
 
 function RowFlag(params: RowActionsParams) {
   const { toggleStar } = useRowActions(params);
@@ -855,6 +914,7 @@ function ThreadMessageRow({
       row.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [selected]);
   const isDraft = message.labelIds.includes("DRAFT");
+  const look = UNREAD_LOOKS[useUnreadStyle()];
   return (
     <button
       ref={ref}
@@ -864,15 +924,20 @@ function ThreadMessageRow({
       data-read={!message.unread || undefined}
       data-selected={selected || undefined}
       className={cn(
-        "message-list-thread-row group flex w-full cursor-pointer select-none flex-col gap-0.5 rounded-lg py-2 pr-3 pl-8.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-        selected ? "bg-sidebar-row-active" : "hover:bg-sidebar-row-hover",
+        "message-list-thread-row group relative flex w-full cursor-pointer select-none flex-col gap-0.5 rounded-lg py-2 pr-3 pl-8.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+        selected
+          ? "bg-sidebar-row-active"
+          : !message.unread && look.shadeRead
+            ? "bg-accent-surface hover:bg-sidebar-row-selected"
+            : "hover:bg-sidebar-row-hover",
+        message.unread && look.marker === "bar" && UNREAD_BAR,
       )}
     >
       <span className="flex items-center justify-between gap-2">
         <span className="relative flex min-w-0 items-center gap-1.5">
-          {message.unread && !selected ? (
+          {message.unread && !selected && look.marker === "dot" ? (
             <span
-              className="absolute -left-3 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-primary"
+              className="absolute -left-3.5 top-1/2 size-2 -translate-y-1/2 rounded-full bg-primary"
               aria-hidden
             />
           ) : null}
@@ -881,14 +946,19 @@ function ThreadMessageRow({
           ) : null}
           <span
             className={cn(
-              "message-list-sender-name min-w-0 truncate text-xs text-foreground",
-              message.unread && "font-medium",
+              "message-list-sender-name min-w-0 truncate text-xs",
+              message.unread ? look.sender : "text-foreground",
             )}
           >
             {senderLabel(message.fromName, message.fromEmail, message.accountId)}
           </span>
         </span>
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+        <span
+          className={cn(
+            "shrink-0 text-xs tabular-nums",
+            message.unread ? look.time : "text-muted-foreground",
+          )}
+        >
           {formatRelativeDate(message.date)}
         </span>
       </span>

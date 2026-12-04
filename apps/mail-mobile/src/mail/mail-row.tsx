@@ -1,5 +1,6 @@
 import { senderFirstName, senderLabel } from "@otter/client/mail/address";
 import type { MessageSummary } from "@otter/client/mail/types";
+import { UNREAD_STYLE_KEY, unreadStyle } from "@otter/client/mail/unread-style";
 import { Icon } from "@otter/ui-native/components/icon";
 import { SwipeRow, type SwipeAction } from "@otter/ui-native/components/swipe-row";
 import { Text } from "@otter/ui-native/components/text";
@@ -10,6 +11,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { HeldRow } from "../frame/held-row.tsx";
 import { mailHref, opensInCompose, type ThreadRoute } from "../frame/navigation.ts";
+import { usePreference } from "../settings/preferences.ts";
 import { CodeCard } from "./code-card.tsx";
 import { decodeEntities } from "./compose-text.ts";
 import { shortMailDate } from "./format-date.ts";
@@ -77,6 +79,12 @@ function Row({
   const router = useRouter();
   const unread = message.threadUnread ?? message.unread;
   const draft = message.labelIds.includes("DRAFT") && label === "DRAFT";
+  // How unread mail stands out (Settings → Message list → Unread mail), as on the Mac and web.
+  const style = unreadStyle(usePreference(UNREAD_STYLE_KEY));
+  const marked = unread && !draft;
+  const bold = style === "shade" ? "bold" : "semibold";
+  const quiet = style === "dot" || style === "bar";
+  const blue = marked && (style === "dot" || style === "color");
   const senders = message.threadSenders;
   const mine = (email: string) =>
     own?.some((address) => address.toLowerCase() === email.toLowerCase());
@@ -109,28 +117,31 @@ function Row({
           />
         </View>
       )}
-      <View style={styles.avatar}>
-        {unread && !draft && (
-          <View style={[styles.dot, { backgroundColor: theme.colors.primary }]} />
-        )}
-        {draft ? (
-          <View style={[styles.draft, { backgroundColor: alpha(theme.colors.foreground, 0.06) }]}>
-            <Icon name="square.and.pencil" size={14} color="mutedForeground" />
-          </View>
-        ) : (
-          <SenderAvatar
-            account={message.accountId ?? account}
-            email={lastSender.email}
-            name={lastSender.name}
-          />
-        )}
-      </View>
       <View style={styles.lines}>
+        {/* The Mac and web app's row: who it's from is a small picture on the name's line. */}
         <View style={styles.top}>
+          <View style={styles.avatar}>
+            {blue && <View style={[styles.dot, { backgroundColor: theme.colors.primary }]} />}
+            {draft ? (
+              <View
+                style={[styles.draft, { backgroundColor: alpha(theme.colors.foreground, 0.06) }]}
+              >
+                <Icon name="square.and.pencil" size={11} color="mutedForeground" />
+              </View>
+            ) : (
+              <SenderAvatar
+                account={message.accountId ?? account}
+                email={lastSender.email}
+                name={lastSender.name}
+                size={AVATAR}
+              />
+            )}
+          </View>
           <Text
-            style={[styles.sender, !unread && { color: alpha(theme.colors.foreground, 0.7) }]}
-            size="md"
-            weight={unread ? "medium" : "regular"}
+            style={styles.sender}
+            size="sm"
+            weight={unread ? bold : "regular"}
+            color={unread || !quiet ? "foreground" : "mutedForeground"}
             numberOfLines={1}
           >
             {from}
@@ -150,19 +161,26 @@ function Row({
               style={[styles.mailbox, { backgroundColor: mailbox.color }]}
             />
           ) : null}
-          <Text size="body" color="mutedForeground" tabular>
+          <Text
+            size="body"
+            color={blue ? "primary" : marked ? "foreground" : "mutedForeground"}
+            weight={marked ? (style === "dot" ? "medium" : bold) : "regular"}
+            tabular
+          >
             {shortMailDate(message.date)}
           </Text>
         </View>
         <Text
-          size="md"
-          style={!unread && { color: alpha(theme.colors.foreground, 0.6) }}
+          size="base"
+          weight={marked ? bold : "regular"}
+          color={marked && style === "color" ? "primary" : undefined}
+          style={!unread && quiet && { color: alpha(theme.colors.foreground, 0.7) }}
           numberOfLines={1}
         >
           {subject}
         </Text>
         {snippet && !code ? (
-          <Text size="md" color="mutedForeground" numberOfLines={1}>
+          <Text size="sm" color="mutedForeground" numberOfLines={1}>
             {draft ? "Draft · " : ""}
             {snippet}
           </Text>
@@ -192,11 +210,17 @@ function Row({
             {
               backgroundColor: alpha(
                 theme.colors.foreground,
-                selected ? 0.14 : unread && !draft ? 0.1 : 0,
+                selected ? 0.14 : !unread && style === "shade" ? 0.05 : 0,
               ),
             },
           ]}
         />
+        {marked && style === "bar" && (
+          <View
+            pointerEvents="none"
+            style={[styles.bar, { backgroundColor: theme.colors.primary }]}
+          />
+        )}
         {selecting ? (
           <RowButton label={spoken} selected={selected} onPress={onSelect}>
             {content}
@@ -213,7 +237,7 @@ function Row({
           </HeldRow>
         )}
         {code ? (
-          <View style={styles.code}>
+          <View style={[styles.code, selecting && styles.codeSelecting]}>
             <CodeCard key={code} code={code} onTrash={trashCode} />
           </View>
         ) : null}
@@ -247,17 +271,34 @@ function RowButton({
   );
 }
 
+const AVATAR = 20;
+
 const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: 12, paddingLeft: 24, paddingRight: 16, paddingVertical: 10 },
-  code: { marginLeft: 72, marginRight: 16, marginBottom: 10 },
+  code: { marginLeft: 24, marginRight: 16, marginBottom: 10 },
+  codeSelecting: { marginLeft: 60 },
   fullWidth: { borderBottomWidth: StyleSheet.hairlineWidth },
   rowShade: { position: "absolute", left: 4, right: 4, top: 1, bottom: 1, borderRadius: 8 },
   fullShade: { ...StyleSheet.absoluteFill, borderRadius: 0 },
-  avatar: { paddingTop: 2, width: 36, alignItems: "center" },
-  dot: { position: "absolute", top: 17, left: -13, width: 6, height: 6, borderRadius: 3 },
-  draft: { width: 36, height: 36, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  avatar: { width: AVATAR, height: AVATAR },
+  dot: {
+    position: "absolute",
+    top: AVATAR / 2 - 4,
+    left: -16,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  bar: { position: "absolute", left: 10, top: 12, bottom: 12, width: 3, borderRadius: 1.5 },
+  draft: {
+    width: AVATAR,
+    height: AVATAR,
+    borderRadius: 5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   select: { width: 24, alignItems: "center", justifyContent: "center" },
-  lines: { flex: 1, gap: 2 },
+  lines: { flex: 1, gap: 3 },
   top: { flexDirection: "row", alignItems: "center", gap: 6 },
   sender: { flex: 1 },
   mailbox: { width: 7, height: 7, borderRadius: 4 },

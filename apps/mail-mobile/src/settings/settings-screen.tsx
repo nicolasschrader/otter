@@ -5,6 +5,7 @@ import {
 } from "@otter/client/mail/advance-direction";
 import { ipc } from "@otter/client/bridge";
 import { mailApi, type NotificationsMode } from "@otter/client/mail/api";
+import { UNREAD_STYLE_KEY, UNREAD_STYLES, unreadStyle } from "@otter/client/mail/unread-style";
 import { useOtterAccount } from "@otter/client/otter-account";
 import { setSyncedPreference } from "@otter/client/preferences";
 import { chooseUsage, useUsageChoice } from "@otter/client/usage";
@@ -56,6 +57,10 @@ const notifications: Record<NotificationsMode, string> = {
 
 const appearances = { system: "System", light: "Light", dark: "Dark" };
 
+const unreadStyles = Object.fromEntries(
+  Object.entries(UNREAD_STYLES).map(([style, { label }]) => [style, label]),
+) as Record<keyof typeof UNREAD_STYLES, string>;
+
 export function SettingsScreen() {
   const { mailboxes } = useMailboxes();
   const otter = useOtterAccount();
@@ -66,6 +71,7 @@ export function SettingsScreen() {
   const themeSource = usePreference("otter:theme-source");
   const grouped = usePreference("otter:group-messages-by-day") !== "false";
   const fullRows = usePreference("otter:full-width-rows") === "true";
+  const unread = unreadStyle(usePreference(UNREAD_STYLE_KEY));
   const fullMessages = useFullWidthMessages();
   usePreference("gmail:advance-direction");
   const settings = useQuery({ queryKey: mailSettingsKey, queryFn: mailApi.getSyncSettings });
@@ -200,6 +206,13 @@ export function SettingsScreen() {
           description="Run each message edge to edge with a line between them, instead of cards."
           value={fullRows}
           onValueChange={(value) => setSyncedPreference("otter:full-width-rows", String(value))}
+        />
+        <PickerRow
+          icon="envelope.badge"
+          title="Unread mail"
+          value={unread}
+          options={unreadStyles}
+          onChange={(style) => setSyncedPreference(UNREAD_STYLE_KEY, style)}
         />
       </SettingsSection>
       {(errorReportsAvailable || usageAvailable) && <SupportSection />}
