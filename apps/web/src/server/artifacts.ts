@@ -210,7 +210,7 @@ export function mapArtifactRecord(
     thumbnailUrl?: string | null
     role?: AccessRole
     shared?: boolean
-    preview?: PreviewLink
+    preview?: PreviewLink & { contentType: string }
   } = {},
 ): Artifact {
   return {
@@ -538,7 +538,10 @@ export async function listArtifacts(
               AS share_role,
             (EXISTS(SELECT 1 FROM share s WHERE s.artifact_id = a.id)
               OR EXISTS(SELECT 1 FROM share_link l WHERE l.artifact_id = a.id))
-              AS is_shared
+              AS is_shared,
+            (SELECT f.content_type FROM artifact_file f
+              WHERE f.version_id = v.id AND f.path = v.entry_path)
+              AS entry_content_type
        FROM artifact a
        LEFT JOIN artifact_version v ON v.id = a.current_version_id
       WHERE ${conditions.join(' AND ')}
@@ -550,6 +553,7 @@ export async function listArtifacts(
       ArtifactListRow & {
         share_role: 'editor' | 'viewer' | null
         is_shared: number
+        entry_content_type: string | null
       }
     >()
   const hasMore = result.results.length > limit
@@ -564,10 +568,13 @@ export async function listArtifacts(
         shared: Boolean(row.is_shared),
         ...(withPreview && row.cv_id
           ? {
-              preview: await previewLink(env, actor, row.id, {
-                id: row.cv_id,
-                entry_path: row.cv_entry_path!,
-              }),
+              preview: {
+                ...(await previewLink(env, actor, row.id, {
+                  id: row.cv_id,
+                  entry_path: row.cv_entry_path!,
+                })),
+                contentType: row.entry_content_type ?? '',
+              },
             }
           : {}),
       }),

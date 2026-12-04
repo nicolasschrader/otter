@@ -530,6 +530,7 @@ describe('an app reading documents in place', () => {
     expect(preview?.url).toMatch(
       /^https:\/\/usercontent\.otterware\.app\/raw\/session\//,
     )
+    expect(preview?.contentType).toBe('text/markdown')
     const token = new URL(preview!.url).pathname.split('/').pop()!
     const session = await startContentSession(
       new Request(preview!.url),
