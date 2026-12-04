@@ -367,4 +367,24 @@ describe("opening a document in place", () => {
     await expect(opening).rejects.toThrow("Sign in to Otter");
     expect([...files.keys()].filter((path) => path.startsWith("otter-drive/files/"))).toEqual([]);
   });
+
+  it("leaves the copy a later download kept when an earlier one finishes", async () => {
+    await drive.artifacts("f1");
+    let answer = () => {};
+    contentAnswers = new Promise((resolve) => (answer = resolve));
+    const earlier = drive.preview("a2", "f1", 3);
+    await settle();
+    const signedIn = user;
+    user = null;
+    await drive.accountChanged();
+    user = signedIn;
+    contentAnswers = null;
+    const later = await drive.preview("a2", "f1", 3);
+    answer();
+    await expect(earlier).rejects.toThrow("Sign in to Otter");
+    expect([...files.keys()].filter((path) => path.startsWith("otter-drive/files/"))).toHaveLength(
+      1,
+    );
+    expect(await drive.preview("a2", "f1", 3)).toEqual(later);
+  });
 });

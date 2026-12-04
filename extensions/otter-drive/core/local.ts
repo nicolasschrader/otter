@@ -92,11 +92,18 @@ export async function keepFile(
   return path;
 }
 
-/** Signed out (or into another account) while it was fetched: it goes with the rest. */
+/**
+ * Signed out (or into another account) since it was asked for: it isn't kept, and what's there
+ * (kept since, by a download asked for after) stays.
+ */
 async function writeKept(kept: Kept, path: string, bytes: Uint8Array, since: number) {
-  await platform().files.write(path, bytes);
-  if (generation === since && getOtterUser()?.id === kept.user) return;
-  await platform().files.remove(path);
+  const current = () => generation === since && getOtterUser()?.id === kept.user;
+  if (current()) {
+    await platform().files.write(path, bytes);
+    if (current()) return;
+    // Cleared while it was written.
+    await platform().files.remove(path);
+  }
   throw new Error("Sign in to Otter to use Otter Drive.");
 }
 
