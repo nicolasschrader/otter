@@ -72,13 +72,17 @@ lets frames load there rather than opening them in the browser. The app's CSP al
 
 `apps/desktop/src/extensions.ts` and `apps/web/src/web/extensions.ts` (core half) and `apps/web/src/main/extensions/registry.ts` (UI
 half). Nothing else in the app imports it; it reaches the app only through its slots
-(`workspaces`, `messageActions`, `paletteSearch`, `bodyLinks`, `Dialogs`, `Settings`). Its one relay endpoint is `/v1/drive/session` (`infra/relay/src/worker.ts`); it adds no platform methods or OAuth secrets in the build.
+(`workspaces`, `messageActions`, `paletteSearch`, `bodyLinks`, `Dialogs`, `Settings`). Its one relay endpoint is `/v1/drive/session` (`infra/relay/src/worker.ts`); its one platform method is the optional `files.uri` (the iPhone's, for the files it keeps), and it adds no OAuth secrets in the build.
 
 Otter Agents for iPhone runs its core half (`apps/agents-mobile/src/core.ts`) and draws Drive
 itself from `shared/`: the Drive tab (`src/drive/`, routes in `src/app/(tabs)/(drive)/`) and its
-Settings page (`settings/drive`). Pages, PDFs and videos from Drive's content host draw in the
-document's screen, in a web view on Drive's own host (videos too: they're served same-site only,
-so their link is loaded and played inline there); thumbnails load directly, else through core.
+Settings page (`settings/drive`). Each draws in the document's screen. Images and PDFs (up to
+50 MB) are downloaded once per version and kept (`otter-drive/files`, 500 MB at most), by account
+and folder: reopened while that drive is on, they show with nothing asked of Drive. Pages and sites load in a web view on Drive's content host,
+from the link their list came with while it's good (`preview=true`), else Drive's. Videos play in
+the system's player (`expo-video`), streamed in ranges from Drive's `/content` with the Drive
+session (`otterDrive:stream`); not cached, as the player's cache would keep the session on disk. Thumbnails load directly, else through
+core.
 
 ## Removing Otter Drive
 

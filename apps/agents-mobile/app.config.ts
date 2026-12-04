@@ -82,6 +82,8 @@ const config: ExpoConfig = {
       { photosPermission: false, cameraPermission: camera, microphonePermission: microphone },
     ],
     "expo-image",
+    // Drive's videos keep playing in a corner when you leave the app.
+    ["expo-video", { supportsPictureInPicture: true }],
     "expo-web-browser",
     "expo-sharing",
     "expo-status-bar",

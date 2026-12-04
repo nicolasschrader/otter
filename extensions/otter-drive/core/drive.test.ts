@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as XLSX from "@e965/xlsx";
 
 import { delimited, documentKind, emailPage, patchWorkbook, slugFor } from "./drive.ts";
+import { previewQuery } from "../shared/documents.ts";
 import { parseDelimited } from "../shared/table.ts";
 
 describe("slugFor", () => {
@@ -41,6 +42,7 @@ describe("documentKind", () => {
     expect(documentKind("video/mp4", "CleanShot.mp4")).toBe("video");
     expect(documentKind("application/octet-stream", "clip.mov")).toBe("video");
     expect(documentKind("image/png", "chart.png")).toBe("image");
+    expect(documentKind("", "Photo.HEIC")).toBe("image");
   });
 
   it("frames the rest: pages, sites, PDFs, audio", () => {
@@ -94,5 +96,20 @@ describe("patchWorkbook", () => {
     expect(saved.B2).toMatchObject({ t: "n", v: 1234.5, z: "#,##0.00" });
     expect(saved.C2).toMatchObject({ t: "s", v: "new" });
     expect(saved.B3).toMatchObject({ t: "n", v: 42 });
+  });
+});
+
+describe("previewQuery", () => {
+  const staleTime = (data: object, dataUpdatedAt = 1_000_000) =>
+    previewQuery("a1", undefined, 3).staleTime({ state: { data: data as never, dataUpdatedAt } });
+
+  it("asks again a minute before Drive's link lapses, and never for what's kept", () => {
+    const expiresAt = new Date(1_000_000 + 90_000).toISOString();
+    expect(staleTime({ kind: "frame", url: "https://x/raw/session/g", expiresAt })).toBe(30_000);
+    expect(staleTime({ kind: "frame", url: "https://x/raw/session/g", expiresAt }, 1_100_000)).toBe(
+      0,
+    );
+    expect(staleTime({ kind: "frame", url: "file:///app/otter-drive/files/x.pdf" })).toBe(Infinity);
+    expect(staleTime({ kind: "markdown", text: "", truncated: false })).toBe(Infinity);
   });
 });

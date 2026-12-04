@@ -113,6 +113,8 @@ export interface Platform {
     write(path: string, data: Uint8Array | string): Promise<void>;
     remove(path: string): Promise<void>;
     list(dir: string): Promise<FileInfo[]>;
+    /** Where a file is for the app's own views to load it from (the iPhone's): a `file:` URL. */
+    uri?(path: string): string;
   };
   secrets: {
     get(name: string): Promise<string | null>;

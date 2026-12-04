@@ -6,7 +6,12 @@ import {
   type DriveArtifact,
   type DrivePreview,
 } from "@otter/extension-otter-drive/shared/api";
-import { listed, previewQuery } from "@otter/extension-otter-drive/shared/documents";
+import {
+  kindOf,
+  listed,
+  previewQuery,
+  streamQuery,
+} from "@otter/extension-otter-drive/shared/documents";
 import { errorText } from "@otter/extension-otter-drive/shared/hooks";
 import { parseDelimited } from "@otter/extension-otter-drive/shared/table";
 import { WebView } from "@expo/dom-webview";
@@ -19,8 +24,10 @@ import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
 import { FlashList } from "@shopify/flash-list";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEvent } from "expo";
 import { Image } from "expo-image";
 import { Stack, router, useLocalSearchParams } from "expo-router";
+import { useVideoPlayer, VideoView } from "expo-video";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -48,9 +55,11 @@ export function DocumentScreen() {
   });
   const [version, setVersion] = useState<number | null>(null);
   const current = a?.current?.number ?? null;
+  // A video plays in the system's player, from Drive's file: it needs no preview.
+  const video = a !== undefined && kindOf(a) === "videos" && version === null;
   const preview = useQuery({
     ...previewQuery(id, folder, version ?? current),
-    enabled: a !== undefined,
+    enabled: a !== undefined && !video,
   });
 
   const reload = async () => {
@@ -109,9 +118,12 @@ export function DocumentScreen() {
             }
           />
         </Centered>
+      ) : a && video ? (
+        <Player a={a} folderId={folder} version={current} />
       ) : a && preview.data ? (
         <Preview
           a={a}
+          folderId={folder}
           preview={preview.data}
           version={version ?? current}
           // Drive's links last minutes: one older than that is waited on while it's asked for again.
@@ -233,14 +245,15 @@ const openLink = (href: string) => {
 
 function Preview({
   a,
+  folderId,
   preview,
   version,
   fresh,
   retry,
 }: {
   a: DriveArtifact;
+  folderId: string | undefined;
   preview: DrivePreview;
-  /** The version shown: an image is kept on disk by it, as its link changes each time it's asked for. */
   version: number | null;
   fresh: boolean;
   retry: () => void;
@@ -284,7 +297,8 @@ function Preview({
           contentContainerStyle={{ flexGrow: 1 }}
         >
           <Image
-            source={{ uri: preview.url, cacheKey: `otter-drive:image:${a.id}:${version}` }}
+            source={{ uri: preview.url }}
+            cachePolicy="none"
             contentFit="contain"
             accessibilityLabel={a.title}
             style={{ flex: 1, minHeight: 300 }}
@@ -292,57 +306,101 @@ function Preview({
         </ScrollView>
       );
     case "video":
+      return <Player a={a} folderId={folderId} version={version} />;
     case "frame":
-      return (
-        <Web
-          key={version}
-          a={a}
-          url={preview.url}
-          fresh={fresh}
-          video={preview.kind === "video"}
-          retry={retry}
-        />
-      );
+      return <Web key={version} a={a} url={preview.url} fresh={fresh} retry={retry} />;
   }
+}
+
+/**
+ * A video in the system's player, streamed from Drive a part at a time. Not cached: the player's
+ * cache would keep the Drive session it's sent with on disk, past signing out.
+ */
+function Player({
+  a,
+  folderId,
+  version,
+}: {
+  a: DriveArtifact;
+  folderId: string | undefined;
+  version: number | null;
+}) {
+  const qc = useQueryClient();
+  const query = streamQuery(a.id, folderId, version);
+  const source = useQuery(query);
+  const retry = () => void qc.resetQueries({ queryKey: query.queryKey });
+  if (source.isError) return <Unplayable description={errorText(source.error)} retry={retry} />;
+  if (!source.data)
+    return (
+      <Centered>
+        <Spinner />
+      </Centered>
+    );
+  return <Video key={source.dataUpdatedAt} a={a} source={source.data} retry={retry} />;
+}
+
+function Video({
+  a,
+  source,
+  retry,
+}: {
+  a: DriveArtifact;
+  source: { url: string; headers: Record<string, string> };
+  retry: () => void;
+}) {
+  const { bottom } = useSafeAreaInsets();
+  const player = useVideoPlayer({ uri: source.url, headers: source.headers });
+  const { status } = useEvent(player, "statusChange", { status: player.status });
+  if (status === "error")
+    return <Unplayable description="Check your connection and try again." retry={retry} />;
+  return (
+    <View style={{ flex: 1, paddingBottom: bottom, backgroundColor: "#000" }}>
+      <VideoView
+        player={player}
+        nativeControls
+        allowsPictureInPicture
+        contentFit="contain"
+        accessibilityLabel={a.title}
+        style={{ flex: 1 }}
+      />
+    </View>
+  );
+}
+
+function Unplayable({ description, retry }: { description: string; retry: () => void }) {
+  return (
+    <Centered>
+      <EmptyState
+        icon="doc.questionmark"
+        title="Couldn't play this video"
+        description={description}
+        actions={<Button title="Retry" variant="secondary" onPress={retry} />}
+      />
+    </Centered>
+  );
 }
 
 const READY = "otter-drive:ready";
 
-const loaded = `window.ReactNativeWebView.postMessage("${READY}");`;
+const LOADED = `window === window.top && window.ReactNativeWebView.postMessage("${READY}"); true;`;
 
 /**
- * A video as Safari plays one in a page: inline, where WebKit's own page for a video plays it at
- * once, full screen. Drawn in that page, on Drive's host, as Drive serves its videos only there.
- */
-const INLINE_VIDEO = `
-  if (window === window.top) {
-    document.documentElement.innerHTML = '<head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#000}video{display:block;width:100%;height:100%;object-fit:contain}</style></head><body><video controls playsinline preload="metadata"></video></body>';
-    const video = document.querySelector("video");
-    video.onloadedmetadata = () => { ${loaded} };
-    video.src = location.href;
-  }
-  true;`;
-
-/**
- * A page, a site, a PDF or a video, drawn here as Drive serves it: on Drive's host, with nothing
- * of the app's within its reach but a message that it has loaded. Drive's link lasts minutes: the
- * first fresh one stays, so asking for a new one later doesn't reload what's being read.
+ * A page, a site or a PDF, drawn here as Drive serves it: on Drive's host, with nothing of the
+ * app's within its reach but a message that it has loaded; or a PDF kept here. Drive's link lasts
+ * minutes: the first fresh one stays, so asking for a new one later doesn't reload what's read.
  */
 function Web({
   a,
   url,
   fresh,
-  video,
   retry,
 }: {
   a: DriveArtifact;
   url: string;
   fresh: boolean;
-  video: boolean;
   retry: () => void;
 }) {
   const theme = useTheme();
-  const { bottom } = useSafeAreaInsets();
   const [src, setSrc] = useState(fresh ? url : null);
   if (src === null && fresh) setSrc(url);
   const [ready, setReady] = useState(false);
@@ -354,25 +412,17 @@ function Web({
     return () => clearTimeout(timer);
   }, [src, ready]);
   return (
-    <View
-      style={{
-        flex: 1,
-        paddingBottom: video ? bottom : 0,
-        backgroundColor: theme.colors.canvas,
-      }}
-    >
+    <View style={{ flex: 1, backgroundColor: theme.colors.canvas }}>
       {src ? (
         <WebView
           source={{ uri: src }}
           accessibilityLabel={a.title}
-          injectedJavaScript={video ? INLINE_VIDEO : `window === window.top && ${loaded} true;`}
-          mediaPlaybackRequiresUserAction={video}
+          injectedJavaScript={LOADED}
           onMessage={(event) => {
             if (event.nativeEvent.data === READY) setReady(true);
           }}
-          scrollEnabled={!video}
-          contentInsetAdjustmentBehavior={video ? "never" : "automatic"}
-          style={{ flex: 1, backgroundColor: video ? "#000" : "#fff" }}
+          contentInsetAdjustmentBehavior="automatic"
+          style={{ flex: 1, backgroundColor: "#fff" }}
         />
       ) : null}
       {ready ? null : (

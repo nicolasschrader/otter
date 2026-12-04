@@ -1,7 +1,14 @@
-import { platform, sha256Hex, utf8Decode, utf8Encode } from "@otter/core/extension-kit";
+import {
+  getOtterUser,
+  platform,
+  sha256Hex,
+  utf8Decode,
+  utf8Encode,
+} from "@otter/core/extension-kit";
 
 const LISTS = "otter-drive/lists";
 const DOCUMENTS = "otter-drive/documents";
+const FILES = "otter-drive/files";
 const MAX_DOCUMENT = 20 * 1024 * 1024;
 const MAX_DOCUMENTS = 500 * 1024 * 1024;
 
@@ -34,38 +41,89 @@ export function saveList(user: string, key: string, data: unknown): void {
   })().catch(() => {});
 }
 
-const documentPath = async (id: string, version: number) =>
-  `${DOCUMENTS}/${await sha256Hex(`${id}\n${version}`)}.json`;
+/**
+ * A version kept here, by the account and the folder it was opened in too: another account's is
+ * never shown, and one is shown before Drive is asked only while its folder's drive is on.
+ */
+export type Kept = { user: string; folder: string | undefined; id: string; version: number };
 
-export async function savedDocument<T>(id: string, version: number): Promise<T | null> {
-  return readJson(await documentPath(id, version));
+const keyOf = (k: Kept) => sha256Hex(`${k.user}\n${k.folder ?? ""}\n${k.id}\n${k.version}`);
+
+export async function savedDocument<T>(kept: Kept): Promise<T | null> {
+  return readJson(`${DOCUMENTS}/${await keyOf(kept)}.json`);
 }
 
-export function saveDocument(id: string, version: number, preview: unknown): void {
+/** Advanced each time what's kept is cleared: a write asked for before then is dropped. */
+let generation = 0;
+export const keeping = () => generation;
+
+export function saveDocument(kept: Kept, preview: unknown, since: number): void {
   void (async () => {
     const bytes = utf8Encode(JSON.stringify(preview));
     if (bytes.length > MAX_DOCUMENT) return;
-    await platform().files.write(await documentPath(id, version), bytes);
-    await prune();
+    await writeKept(kept, `${DOCUMENTS}/${await keyOf(kept)}.json`, bytes, since);
+    await prune(DOCUMENTS);
   })().catch(() => {});
 }
 
-async function prune() {
-  const files = await platform().files.list(DOCUMENTS);
+/** A version's file kept whole, for the app to draw from where it is (an image, a PDF). */
+export async function keptFile(kept: Kept): Promise<string | null> {
+  const name = `${await keyOf(kept)}.`;
+  const found = (
+    await platform()
+      .files.list(FILES)
+      .catch(() => [])
+  )
+    // A write's `.next` is a file not yet whole.
+    .find((f) => f.name.startsWith(name) && !f.name.endsWith(".next"));
+  return found ? `${FILES}/${found.name}` : null;
+}
+
+/** Kept by its extension too: the app's views know a file by it. */
+export async function keepFile(
+  kept: Kept,
+  extension: string,
+  bytes: Uint8Array,
+  since: number,
+): Promise<string> {
+  const path = `${FILES}/${await keyOf(kept)}.${extension}`;
+  await writeKept(kept, path, bytes, since);
+  void prune(FILES).catch(() => {});
+  return path;
+}
+
+/**
+ * Signed out (or into another account) since it was asked for: it isn't kept, and what's there
+ * (kept since, by a download asked for after) stays.
+ */
+async function writeKept(kept: Kept, path: string, bytes: Uint8Array, since: number) {
+  const current = () => generation === since && getOtterUser()?.id === kept.user;
+  if (current()) {
+    await platform().files.write(path, bytes);
+    if (current()) return;
+    // Cleared while it was written.
+    await platform().files.remove(path);
+  }
+  throw new Error("Sign in to Otter to use Otter Drive.");
+}
+
+async function prune(dir: string) {
+  const files = await platform().files.list(dir);
   let total = files.reduce((sum, f) => sum + f.size, 0);
   if (total <= MAX_DOCUMENTS) return;
   files.sort((a, b) => a.modifiedAt - b.modifiedAt);
   for (const f of files) {
     if (total <= MAX_DOCUMENTS) break;
     await platform()
-      .files.remove(`${DOCUMENTS}/${f.name}`)
+      .files.remove(`${dir}/${f.name}`)
       .catch(() => {});
     total -= f.size;
   }
 }
 
 export async function forgetAll(): Promise<void> {
-  for (const dir of [LISTS, DOCUMENTS])
+  generation++;
+  for (const dir of [LISTS, DOCUMENTS, FILES])
     for (const f of await platform()
       .files.list(dir)
       .catch(() => []))

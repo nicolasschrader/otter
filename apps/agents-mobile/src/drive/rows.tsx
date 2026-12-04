@@ -9,6 +9,7 @@ import {
   documentAccess,
   kindOf,
   previewQuery,
+  streamQuery,
   type Kind,
 } from "@otter/extension-otter-drive/shared/documents";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
@@ -223,7 +224,11 @@ export const DocumentRow = memo(function DocumentRow({
         </>
       }
       groups={groups}
-      warm={() => void qc.prefetchQuery(previewQuery(a.id, folderId, a.current?.number ?? null))}
+      warm={() => {
+        const version = a.current?.number ?? null;
+        if (kindOf(a) === "videos") void qc.prefetchQuery(streamQuery(a.id, folderId, version));
+        else void qc.prefetchQuery(previewQuery(a.id, folderId, version));
+      }}
       swipe={
         canEdit
           ? {

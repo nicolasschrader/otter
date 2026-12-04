@@ -201,16 +201,36 @@ const URL_FRESH = 4 * 60_000;
 
 /**
  * A version's preview, the current one's by its number too, so a new version isn't drawn from
- * the last one's. Text and tables are kept. Drive's URL for the rest is good for five minutes,
- * enough to open it: reused within four, else fetched again on opening.
+ * the last one's. Text and tables are kept, and on the iPhone images and PDFs (a `file:` URL).
+ * Drive's URL for the rest is good for minutes, enough to open it: reused until a minute before
+ * it lapses, else fetched again on opening.
  */
 export const previewQuery = (id: string, folderId: string | undefined, version: number | null) =>
   ({
     queryKey: ["otter-drive", "preview", id, version],
     queryFn: () => driveApi.preview(id, folderId, version ?? undefined),
     retry: false,
-    staleTime: (query: { state: { data?: DrivePreview } }) =>
-      query.state.data && "url" in query.state.data ? URL_FRESH : Infinity,
+    staleTime: ({
+      state: { data, dataUpdatedAt },
+    }: {
+      state: { data?: DrivePreview; dataUpdatedAt: number };
+    }) =>
+      !data || !("url" in data) || data.url.startsWith("file:")
+        ? Infinity
+        : data.expiresAt
+          ? Math.max(0, Date.parse(data.expiresAt) - 60_000 - dataUpdatedAt)
+          : URL_FRESH,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  }) as const;
+
+/** Where the iPhone's player streams a version of a video from: Drive's session in it lasts days. */
+export const streamQuery = (id: string, folderId: string | undefined, version: number | null) =>
+  ({
+    queryKey: ["otter-drive", "stream", id, version],
+    queryFn: () => driveApi.stream(id, folderId, version ?? undefined),
+    retry: false,
+    staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   }) as const;
