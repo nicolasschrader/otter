@@ -111,19 +111,28 @@ describe('content ranges', () => {
     expect(requestedRange('bytes=0-', 0)).toBe('unsatisfiable')
   })
 
-  async function serve(range?: string) {
+  async function serve(
+    range?: string,
+    ifNoneMatch?: string,
+    revoked?: 'revoked',
+  ) {
     const env = testEnv()
     const bytes = new TextEncoder().encode('0123456789')
     const gets: unknown[] = []
     env.DB = {
-      prepare: () => ({
+      prepare: (sql: string) => ({
         bind: () => ({
-          first: async () => ({
-            path: 'demo.webm',
-            content_type: 'video/webm',
-            size: bytes.length,
-            r2_key: 'artifacts/demo.webm',
-          }),
+          // A user whose access to the document was removed: the access check finds nothing.
+          first: async () =>
+            sql.includes('JOIN user')
+              ? null
+              : {
+                  path: 'demo.webm',
+                  content_type: 'video/webm',
+                  size: bytes.length,
+                  r2_key: 'artifacts/demo.webm',
+                  sha256: 'abc123',
+                },
         }),
       }),
     } as unknown as D1Database
@@ -138,7 +147,7 @@ describe('content ranges', () => {
       },
     } as unknown as R2Bucket
     const token = await signContentGrant(env, {
-      principal: { service: true },
+      principal: revoked ? { userId: 'user-1' } : { service: true },
       artifactId: 'artifact-1',
       versionId: 'version-1',
       entryPath: 'demo.webm',
@@ -150,6 +159,7 @@ describe('content ranges', () => {
           headers: {
             cookie: `otw_content=${token}`,
             ...(range ? { range } : {}),
+            ...(ifNoneMatch ? { 'if-none-match': ifNoneMatch } : {}),
           },
         },
       ),
@@ -179,6 +189,21 @@ describe('content ranges', () => {
     expect(response.headers.get('accept-ranges')).toBe('bytes')
     expect(response.headers.get('content-length')).toBe('10')
     expect(await response.text()).toBe('0123456789')
+  })
+
+  it('lets the browser keep a version file, checking access before saying it is unchanged', async () => {
+    const { response } = await serve()
+    expect(response.headers.get('cache-control')).toBe('private, no-cache')
+    expect(response.headers.get('etag')).toBe('"abc123"')
+
+    const again = await serve(undefined, '"abc123"')
+    expect(again.response.status).toBe(304)
+    expect(again.gets).toEqual([])
+    await expect(serve(undefined, '"abc123"', 'revoked')).rejects.toMatchObject(
+      {
+        status: 403,
+      },
+    )
   })
 
   it('answers 416 for a range past the end', async () => {
