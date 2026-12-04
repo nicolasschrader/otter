@@ -25,7 +25,7 @@ export type CalendarPreferences = {
 export const CALENDAR_DEFAULTS: CalendarPreferences = {
   weekStart: "auto",
   showWeekends: true,
-  showWeekNumbers: false,
+  showWeekNumbers: true,
   showDeclined: true,
   timeFormat: "auto",
   meetingsByDefault: [],
@@ -115,7 +115,7 @@ function read(): CalendarPreferences {
   return {
     weekStart: WEEK_STARTS.has(weekStart) ? weekStart : CALENDAR_DEFAULTS.weekStart,
     showWeekends: readStorage(KEYS.showWeekends) !== "false",
-    showWeekNumbers: readStorage(KEYS.showWeekNumbers) === "true",
+    showWeekNumbers: readStorage(KEYS.showWeekNumbers) !== "false",
     showDeclined: readStorage(KEYS.showDeclined) !== "false",
     timeFormat: TIME_FORMATS.has(timeFormat) ? timeFormat : CALENDAR_DEFAULTS.timeFormat,
     meetingsByDefault: readList(KEYS.meetingsByDefault),
