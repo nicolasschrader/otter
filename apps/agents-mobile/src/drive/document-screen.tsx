@@ -44,10 +44,10 @@ export function DocumentScreen() {
   const artifact = useQuery({
     queryKey: ["otter-drive", "artifact", id],
     queryFn: () => driveApi.artifact(id, folder),
-    placeholderData: () => listed(qc, id),
     retry: false,
   });
-  const a = artifact.data;
+  // As a list has it while it's fetched, and when that fails (offline): what's kept still opens.
+  const a = artifact.data ?? listed(qc, id);
   const versions = useQuery({
     queryKey: ["otter-drive", "versions", id],
     queryFn: () => driveApi.versions(id, folder),
@@ -113,7 +113,7 @@ export function DocumentScreen() {
           />
         </>
       ) : null}
-      {artifact.isError || preview.isError ? (
+      {(artifact.isError && !a) || (preview.isError && !opened) ? (
         <Centered>
           <EmptyState
             icon="doc.questionmark"
@@ -123,7 +123,9 @@ export function DocumentScreen() {
               <Button
                 title="Retry"
                 variant="secondary"
-                onPress={() => void Promise.all([artifact.refetch(), preview.refetch()])}
+                onPress={() =>
+                  void Promise.all([artifact.refetch(), ...(opened ? [] : [preview.refetch()])])
+                }
               />
             }
           />
