@@ -10,7 +10,7 @@ import { Button } from "@otter/ui-native/components/button";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
-import { typeStyle, useTheme } from "@otter/ui-native/theme";
+import { alpha, typeStyle, useTheme } from "@otter/ui-native/theme";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -21,7 +21,7 @@ import HTMLBody from "./html-body.tsx";
 import { mailFailure } from "./mail-actions.tsx";
 import { mailPointer, sendToAgent } from "./send-to-agent.ts";
 import { SenderAvatar } from "./sender-avatar.tsx";
-import { NativeMailTranslation, useTranslationSettings } from "./translation.ts";
+import { NativeMailTranslation, useTranslationSettings, type Translation } from "./translation.ts";
 import { useEmailLinks } from "./use-email-links.ts";
 
 export type ReplyMode = "reply" | "replyAll" | "forward";
@@ -121,18 +121,14 @@ function MessageBody({
   const attachments = detail.data?.attachments;
   const translationSettings = useTranslationSettings().data;
   const [translationOpen, setTranslationOpen] = useState(false);
-  const [translated, setTranslated] = useState<{
-    text: string;
-    source: string;
-    languages: string[];
-  }>();
+  const [translated, setTranslated] = useState<Translation>();
   const [showOriginal, setShowOriginal] = useState(false);
   const sourceText = detail.data?.bodyText || htmlToPlain(detail.data?.bodyHtml ?? "");
   const changedLanguage =
     translated?.languages.join() !== translationSettings?.readLanguages.join();
   const translation =
     translated?.source === sourceText && !changedLanguage && translationSettings?.autoTranslate
-      ? translated.text
+      ? translated
       : undefined;
   const inline = useQuery({
     queryKey: ["mobile:inlineImages", account, message.id],
@@ -319,9 +315,23 @@ function MessageBody({
           ) : null}
         </View>
       )}
+      {translation && (
+        <TranslationBanner
+          translation={translation}
+          showOriginal={showOriginal}
+          onToggle={() => {
+            setSelection("");
+            setShowOriginal((value) => !value);
+          }}
+        />
+      )}
       <View style={{ marginTop: 12, paddingHorizontal: fullWidth ? 0 : 20 }}>
         {translation && !showOriginal ? (
-          <PlainText text={translation} onSelection={agents ? setSelection : undefined} />
+          <PlainText
+            key="translation"
+            text={translation.text}
+            onSelection={agents ? setSelection : undefined}
+          />
         ) : body.bodyHtml ? (
           <HTMLBody
             html={body.bodyHtml}
@@ -344,16 +354,9 @@ function MessageBody({
           />
         ) : (
           <PlainText
+            key="original"
             text={showQuote ? (body.bodyText ?? text) : text || body.snippet}
             onSelection={agents ? setSelection : undefined}
-          />
-        )}
-        {translation && (
-          <Button
-            title={showOriginal ? "Show translation" : "Translated · Show original"}
-            variant="ghost"
-            size="sm"
-            onPress={() => setShowOriginal((value) => !value)}
           />
         )}
         {(translationOpen || (translationSettings?.autoTranslate && !body.bodyHtml)) && (
@@ -430,6 +433,37 @@ function MessageBody({
 
 const emptyImages: Record<string, string> = {};
 
+/** As on the Mac and the web: what the message was translated from, and the way back. */
+function TranslationBanner({
+  translation: { from, to },
+  showOriginal,
+  onToggle,
+}: {
+  translation: Translation;
+  showOriginal: boolean;
+  onToggle: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      style={[
+        styles.translation,
+        { backgroundColor: theme.colors.card, borderColor: alpha(theme.colors.border, 0.6) },
+      ]}
+    >
+      <Icon name="translate" size={16} color="mutedForeground" />
+      <Text size="sm" color="mutedForeground" style={{ flex: 1 }}>
+        {showOriginal ? `This message is in ${from}.` : `Translated from ${from} to ${to}.`}
+      </Text>
+      <Button
+        title={showOriginal ? `Translate to ${to}` : "Show Original"}
+        size="sm"
+        onPress={onToggle}
+      />
+    </View>
+  );
+}
+
 /** A plain-text body as UIKit draws one: selectable, its links, phone numbers and addresses the system's. */
 function PlainText({ text, onSelection }: { text: string; onSelection?: (text: string) => void }) {
   const theme = useTheme();
@@ -461,12 +495,6 @@ function fileSymbol(mimeType: string): IconName {
   return "doc";
 }
 
-export const replyOptions: { id: ReplyMode; title: string; icon: IconName }[] = [
-  { id: "reply", title: "Reply", icon: "arrowshape.turn.up.left" },
-  { id: "replyAll", title: "Reply all", icon: "arrowshape.turn.up.left.2" },
-  { id: "forward", title: "Forward", icon: "arrowshape.turn.up.right" },
-];
-
 const styles = StyleSheet.create({
   message: { marginBottom: 12 },
   sender: {
@@ -477,6 +505,20 @@ const styles = StyleSheet.create({
   },
   senderTitle: { flexDirection: "row", alignItems: "baseline", gap: 7 },
   translationAnchor: { position: "absolute", width: 1, height: 1 },
+  translation: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 44,
+    marginTop: 12,
+    marginHorizontal: 20,
+    paddingVertical: 6,
+    paddingRight: 6,
+    paddingLeft: 14,
+    borderRadius: 16,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
   files: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 17, marginHorizontal: 20 },
   file: {
     maxWidth: 240,

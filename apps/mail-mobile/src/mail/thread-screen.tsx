@@ -6,7 +6,6 @@ import { queryKeys, useLabels, useModifyThread, useThread } from "@otter/client/
 import type { MessageSummary } from "@otter/client/mail/types";
 import { Button } from "@otter/ui-native/components/button";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
-import { Glass } from "@otter/ui-native/components/glass";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
@@ -14,11 +13,9 @@ import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter, useSegments } from "expo-router";
 import { count, track } from "@otter/client/usage";
 import { useEffect, useRef, useState } from "react";
-import { ActionSheetIOS, LayoutAnimation, ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LayoutAnimation, ScrollView, StyleSheet, View } from "react-native";
 
 import { CodeCard } from "./code-card.tsx";
-import { MailButton } from "../frame/mail-bar.tsx";
 import { useFullWidthMessages } from "../settings/preferences.ts";
 import {
   confirmDelete,
@@ -30,7 +27,7 @@ import {
   type MailAction,
 } from "./mail-actions.tsx";
 import { useMailboxes } from "./mailboxes.ts";
-import { MessageCard, replyOptions, type ReplyMode } from "./message-card.tsx";
+import { MessageCard, type ReplyMode } from "./message-card.tsx";
 import { mailPointer, sendToAgent, useAgentsInstalled } from "./send-to-agent.ts";
 import { useVerificationCode } from "./verification-code.ts";
 
@@ -61,8 +58,6 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
   const route = useSegments()[0] === "search" ? "/search/thread" : "/thread";
   const queries = useQueryClient();
   const theme = useTheme();
-  const buttonTint = alpha(theme.colors.canvas, 0.75);
-  const insets = useSafeAreaInsets();
   const { mailboxes } = useMailboxes();
   const mailbox = mailboxes.find(({ look }) => look.id === scope);
   const account = mailbox?.account;
@@ -142,20 +137,6 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
     else run();
   }
 
-  function replyMenu() {
-    if (!replyTo) return;
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        options: [...replyOptions.map(({ title }) => title), "Cancel"],
-        cancelButtonIndex: replyOptions.length,
-      },
-      (index) => {
-        const option = replyOptions[index];
-        if (option) compose(option.id, replyTo);
-      },
-    );
-  }
-
   return (
     <View style={styles.fill}>
       <Stack.Screen
@@ -166,7 +147,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
           <Stack.Toolbar placement="right">
             <Stack.Toolbar.Button
               icon={starred ? (caps.stars ? "star.fill" : "flag.fill") : flag}
-              tintColor={theme.colors.primary}
+              tintColor={theme.colors.foreground}
               accessibilityLabel={
                 starred ? (caps.stars ? "Unstar" : "Unflag") : caps.stars ? "Star" : "Flag"
               }
@@ -174,7 +155,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
             />
             <Stack.Toolbar.Menu
               icon="ellipsis"
-              tintColor={theme.colors.primary}
+              tintColor={theme.colors.foreground}
               accessibilityLabel="More"
             >
               <Stack.Toolbar.Menu inline>
@@ -269,10 +250,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
       )}
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[
-          styles.content,
-          { paddingHorizontal: 0, paddingBottom: insets.bottom + 74 },
-        ]}
+        contentContainerStyle={[styles.content, { paddingHorizontal: 0 }]}
       >
         {result.isPending && <Spinner />}
         {result.isError ? (
@@ -364,60 +342,61 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
         )}
       </ScrollView>
       {latest && summary && (
-        <View pointerEvents="box-none" style={[styles.bottom, { bottom: insets.bottom + 6 }]}>
+        <Stack.Toolbar>
           {actions.canArchive(summary) ? (
-            <Glass shape="circle" interactive tint={buttonTint}>
-              <MailButton title="Archive" icon="archivebox" onPress={() => act("archive", true)} />
-            </Glass>
+            <Stack.Toolbar.Button
+              icon="archivebox"
+              tintColor={theme.colors.foreground}
+              onPress={() => act("archive", true)}
+            >
+              Archive
+            </Stack.Toolbar.Button>
           ) : bin || label === "ARCHIVE" ? (
-            <Glass shape="circle" interactive tint={buttonTint}>
-              <MailButton
-                title="Move to Inbox"
-                icon="tray.and.arrow.down"
-                onPress={() => act("restore", true)}
-              />
-            </Glass>
+            <Stack.Toolbar.Button
+              icon="tray.and.arrow.down"
+              tintColor={theme.colors.foreground}
+              onPress={() => act("restore", true)}
+            >
+              Move to Inbox
+            </Stack.Toolbar.Button>
           ) : null}
-          <Glass shape="circle" interactive tint={buttonTint}>
-            <MailButton
-              title={removable ? (label === "DRAFT" ? "Discard draft" : "Delete forever") : "Trash"}
-              icon="trash"
-              onPress={() =>
-                act(removable ? (label === "DRAFT" ? "discard" : "delete") : "trash", true)
-              }
-            />
-          </Glass>
-          <View style={{ flex: 1 }} />
-          {agents && account && (
-            <Glass shape="circle" interactive tint={buttonTint}>
-              <MailButton
-                title="Send to agent"
-                icon="sparkles"
-                onPress={() => sendToAgent([mailPointer(account.email, summary)])}
-              />
-            </Glass>
-          )}
+          <Stack.Toolbar.Button
+            icon="trash"
+            tintColor={theme.colors.foreground}
+            onPress={() =>
+              act(removable ? (label === "DRAFT" ? "discard" : "delete") : "trash", true)
+            }
+          >
+            {removable ? (label === "DRAFT" ? "Discard draft" : "Delete forever") : "Trash"}
+          </Stack.Toolbar.Button>
+          <Stack.Toolbar.Spacer />
+          {agents && account ? (
+            <Stack.Toolbar.Button
+              icon="sparkles"
+              tintColor={theme.colors.foreground}
+              onPress={() => sendToAgent([mailPointer(account.email, summary)])}
+            >
+              Send to agent
+            </Stack.Toolbar.Button>
+          ) : null}
           {latest.labelIds.includes("DRAFT") ? (
-            <Glass shape="circle" interactive tint={buttonTint}>
-              <MailButton
-                title="Edit draft"
-                icon="square.and.pencil"
-                onPress={() => compose("draft", latest)}
-              />
-            </Glass>
-          ) : (
-            replyTo && (
-              <Glass shape="circle" interactive tint={buttonTint}>
-                <MailButton
-                  title="Reply"
-                  icon="arrowshape.turn.up.left"
-                  onPress={() => compose("reply", replyTo)}
-                  onLongPress={replyMenu}
-                />
-              </Glass>
-            )
-          )}
-        </View>
+            <Stack.Toolbar.Button
+              icon="square.and.pencil"
+              tintColor={theme.colors.foreground}
+              onPress={() => compose("draft", latest)}
+            >
+              Edit draft
+            </Stack.Toolbar.Button>
+          ) : replyTo ? (
+            <Stack.Toolbar.Button
+              icon="arrowshape.turn.up.left"
+              tintColor={theme.colors.foreground}
+              onPress={() => compose("reply", replyTo)}
+            >
+              Reply
+            </Stack.Toolbar.Button>
+          ) : null}
+        </Stack.Toolbar>
       )}
       <LabelSheet
         kind={labelPicker}
@@ -450,12 +429,4 @@ const styles = StyleSheet.create({
   },
   mailboxDot: { width: 7, height: 7, borderRadius: 4 },
   label: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 9, overflow: "hidden" },
-  bottom: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
 });

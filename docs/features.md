@@ -284,8 +284,8 @@ chats read the same everywhere and continue on that Mac. On iPhone the chats are
 | Handles mailto: links                  | ✓ (default mail app)                                                                                                              | —        | ✓ (opens Compose, from the first mailbox)                                                                   |
 
 On iPhone, Compose sits at the bottom right, beside Search (hold it for your newest drafts). In a conversation, tap Reply at the
-bottom right to reply to the sender, or hold it for Reply, Reply all and Forward; Archive and Trash sit at the bottom left, and
-Star and the ⋯ menu at the top. Each message's own menu (touch and hold its sender) replies to or forwards that message. The
+bottom right to reply to the sender (Reply all and Forward are in the ⋯ menu); Archive and Trash sit at the bottom left, in
+the system's toolbar, and Star and the ⋯ menu at the top. Each message's own menu (touch and hold its sender) replies to or forwards that message. The
 composer keeps what you type on this iPhone; closing it asks to save to Drafts, keep it on this iPhone or delete it.
 
 Scheduled sends and snoozes work with Gmail, IMAP and Outlook on Mac and web. The queue is local to

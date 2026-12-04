@@ -8,7 +8,14 @@ import type { NativeSyntheticEvent, ViewProps } from "react-native";
 import { mailFailure } from "./mail-actions.tsx";
 
 type TranslationSettings = { readLanguages: string[]; autoTranslate: boolean };
-type Translation = { text: string; source: string; languages: string[] };
+/** The translated text, the text it was made from, and the two languages' names. */
+export type Translation = {
+  text: string;
+  source: string;
+  languages: string[];
+  from: string;
+  to: string;
+};
 const queryKey = ["translation:settings"];
 
 export const NativeMailTranslation = requireNativeView<
