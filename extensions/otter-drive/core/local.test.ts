@@ -102,6 +102,14 @@ const clip = listed("a4", "clip.mp4");
 const fakePdf = listed("a5", "fake.pdf");
 /** Holds a kept file's download back while set. */
 let contentAnswers: Promise<void> | null = null;
+let contentHeld = () => {};
+/** Holds the next download back; `held` settles once it is waiting. */
+function holdContent() {
+  let answer = () => {};
+  contentAnswers = new Promise((resolve) => (answer = resolve));
+  const held = new Promise<void>((resolve) => (contentHeld = resolve));
+  return { answer, held };
+}
 /** A lookup that Drive answers only once the folders are asked for too. */
 let foldersAsked = () => {};
 let foldersWanted = Promise.resolve();
@@ -139,6 +147,7 @@ beforeEach(() => {
     const one = listing.find((a) => path === `/api/v1/artifacts/${(a as { id: string }).id}`);
     if (one) return Response.json({ data: one });
     if (path === "/api/v1/artifacts/a2/content") {
+      contentHeld();
       await contentAnswers;
       return new Response("%PDF-1.4", { headers: { "content-type": "application/pdf" } });
     }
@@ -152,9 +161,11 @@ beforeEach(() => {
       return Response.json({
         data: { url: `${LINK}-asked`, contentType: "text/html", version: page.currentVersion },
       });
-    if (path === "/api/v1/artifacts/a1/content") await contentAnswers;
-    if (path === "/api/v1/artifacts/a1/content")
+    if (path === "/api/v1/artifacts/a1/content") {
+      contentHeld();
+      await contentAnswers;
       return new Response("# Hello", { headers: { "content-type": "text/markdown" } });
+    }
     return new Response(null, { status: 404 });
   });
 });
@@ -295,10 +306,9 @@ describe("opening a document in place", () => {
 
   it("keeps nothing a download finished after signing out", async () => {
     await drive.artifacts("f1");
-    let answer = () => {};
-    contentAnswers = new Promise((resolve) => (answer = resolve));
+    const { answer, held } = holdContent();
     const opening = drive.preview("a2", "f1", 3);
-    await settle();
+    await held;
     user = null;
     answer();
     contentAnswers = null;
@@ -325,10 +335,9 @@ describe("opening a document in place", () => {
 
   it("keeps no text a download finished after signing out", async () => {
     await drive.artifacts("f1");
-    let answer = () => {};
-    contentAnswers = new Promise((resolve) => (answer = resolve));
+    const { answer, held } = holdContent();
     const opening = drive.preview("a1", "f1", 3);
-    await settle();
+    await held;
     user = null;
     answer();
     contentAnswers = null;
@@ -355,10 +364,9 @@ describe("opening a document in place", () => {
 
   it("keeps nothing a download finished after signing out and back in", async () => {
     await drive.artifacts("f1");
-    let answer = () => {};
-    contentAnswers = new Promise((resolve) => (answer = resolve));
+    const { answer, held } = holdContent();
     const opening = drive.preview("a2", "f1", 3);
-    await settle();
+    await held;
     const signedIn = user;
     user = null;
     await drive.accountChanged();
@@ -371,10 +379,9 @@ describe("opening a document in place", () => {
 
   it("leaves the copy a later download kept when an earlier one finishes", async () => {
     await drive.artifacts("f1");
-    let answer = () => {};
-    contentAnswers = new Promise((resolve) => (answer = resolve));
+    const { answer, held } = holdContent();
     const earlier = drive.preview("a2", "f1", 3);
-    await settle();
+    await held;
     const signedIn = user;
     user = null;
     await drive.accountChanged();
