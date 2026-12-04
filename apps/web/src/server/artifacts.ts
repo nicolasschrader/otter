@@ -23,7 +23,7 @@ import {
   assertCanWrite,
   canReadWithKey,
 } from './actor'
-import { signContentGrant, signThumbnailGrant } from './content'
+import { requestedRange, signContentGrant, signThumbnailGrant } from './content'
 import { artifactAccess, strongerRole } from './access'
 import { HttpError, json, parseJson } from './http'
 import { folderAccess, type AccessRole } from './folders'
@@ -210,6 +210,7 @@ export function mapArtifactRecord(
     thumbnailUrl?: string | null
     role?: AccessRole
     shared?: boolean
+    preview?: PreviewLink
   } = {},
 ): Artifact {
   return {
@@ -231,6 +232,31 @@ export function mapArtifactRecord(
       : {}),
     ...(extras.role ? { role: extras.role } : {}),
     ...(extras.shared !== undefined ? { shared: extras.shared } : {}),
+    ...(extras.preview ? { preview: extras.preview } : {}),
+  }
+}
+
+type PreviewLink = { url: string; expiresAt: string }
+
+/** A link that opens a version on the content host, as you: good for five minutes. */
+async function previewLink(
+  env: Env,
+  actor: AuthenticatedActor,
+  artifactId: string,
+  version: { id: string; entry_path: string },
+): Promise<PreviewLink> {
+  const token = await signContentGrant(env, {
+    principal: {
+      userId: actor.userId!,
+      ...(actor.type === 'api_key' ? { keyId: actor.id } : {}),
+    },
+    artifactId,
+    versionId: version.id,
+    entryPath: version.entry_path,
+  })
+  return {
+    url: new URL(`/raw/session/${token}`, env.CONTENT_URL).toString(),
+    expiresAt: new Date(Date.now() + 5 * 60 * 1_000).toISOString(),
   }
 }
 
@@ -488,6 +514,8 @@ export async function listArtifacts(
   )
   const archived = url.searchParams.get('archived')
   const cursor = url.searchParams.get('cursor')
+  // An app that opens documents in place asks for their links with the list.
+  const withPreview = url.searchParams.get('preview') === 'true'
   const conditions = ['a.folder_id = ?', "a.state = 'published'"]
   // The folder's role, raised where a document's own sharing gives you more.
   // Folder-scoped API keys ignore document sharing.
@@ -534,6 +562,14 @@ export async function listArtifacts(
         thumbnailUrl: await thumbnailUrl(env, row),
         role: strongerRole(folderRole, row.share_role) ?? 'viewer',
         shared: Boolean(row.is_shared),
+        ...(withPreview && row.cv_id
+          ? {
+              preview: await previewLink(env, actor, row.id, {
+                id: row.cv_id,
+                entry_path: row.cv_entry_path!,
+              }),
+            }
+          : {}),
       }),
     ),
   )
@@ -874,14 +910,19 @@ export async function readContent(
     env,
     version.id,
     new URL(request.url).searchParams.get('path') ?? version.entry_path,
+    request.headers.get('range'),
   )
 }
 
-/** One of a version's files, served from the app for it to read. */
+/**
+ * One of a version's files, served from the app for it to read. With a
+ * `Range`, the part asked for: an app's own player streams a video from here.
+ */
 export async function versionFile(
   env: Env,
   versionId: string,
   path: string,
+  rangeHeader: string | null = null,
 ): Promise<Response> {
   const file = await env.DB.prepare(
     'SELECT * FROM artifact_file WHERE version_id = ? AND path = ?',
@@ -889,14 +930,25 @@ export async function versionFile(
     .bind(versionId, path)
     .first<FileRow>()
   if (!file) throw new HttpError(404, 'file_not_found', 'File not found.')
+  const range = requestedRange(rangeHeader, file.size)
+  if (range === 'unsatisfiable') {
+    return new Response(null, {
+      status: 416,
+      headers: {
+        'content-range': `bytes */${file.size}`,
+        'accept-ranges': 'bytes',
+      },
+    })
+  }
   const object = await (
     await storageFor(env, file.storage_backend_id)
-  ).get(file.r2_key)
+  ).get(file.r2_key, range ?? undefined)
   if (!object)
     throw new HttpError(404, 'file_not_found', 'File body not found.')
   const headers = new Headers()
   headers.set('content-type', file.content_type)
-  headers.set('content-length', String(file.size))
+  headers.set('content-length', String(range ? range.length : file.size))
+  headers.set('accept-ranges', 'bytes')
   if (object.etag) headers.set('etag', object.etag)
   headers.set('cache-control', 'private, max-age=31536000, immutable')
   headers.set('x-content-type-options', 'nosniff')
@@ -904,7 +956,12 @@ export async function versionFile(
   // its origin (uploaded content runs only on the content origin).
   headers.set('content-security-policy', "default-src 'none'; sandbox")
   headers.set('content-disposition', 'attachment')
-  return new Response(object.body, { headers })
+  if (!range) return new Response(object.body, { headers })
+  headers.set(
+    'content-range',
+    `bytes ${range.offset}-${range.offset + range.length - 1}/${file.size}`,
+  )
+  return new Response(object.body, { status: 206, headers })
 }
 
 export async function downloadArtifact(
@@ -1001,20 +1058,10 @@ export async function previewArtifact(
   if (!entryFile) {
     throw new HttpError(404, 'file_not_found', 'Document entry file not found.')
   }
-  const token = await signContentGrant(env, {
-    principal: {
-      userId: actor.userId!,
-      ...(actor.type === 'api_key' ? { keyId: actor.id } : {}),
-    },
-    artifactId: artifact.id,
-    versionId: version.id,
-    entryPath: version.entry_path,
-  })
   return json(
     artifactPreviewResponseSchema.parse({
       data: {
-        url: new URL(`/raw/session/${token}`, env.CONTENT_URL).toString(),
-        expiresAt: new Date(Date.now() + 5 * 60 * 1_000).toISOString(),
+        ...(await previewLink(env, actor, artifact.id, version)),
         version: mapVersion(version),
         contentType: entryFile.content_type,
         resourceBaseUrl: new URL(
@@ -1059,15 +1106,6 @@ export async function bootstrapArtifact(
   const currentVersion =
     versions.find((version) => version.id === artifact.current_version_id) ??
     null
-  const token = await signContentGrant(env, {
-    principal: {
-      userId: actor.userId!,
-      ...(actor.type === 'api_key' ? { keyId: actor.id } : {}),
-    },
-    artifactId: artifact.id,
-    versionId: selected.id,
-    entryPath: selected.entry_path,
-  })
   return json(
     artifactBootstrapResponseSchema.parse({
       data: {
@@ -1080,8 +1118,7 @@ export async function bootstrapArtifact(
         ),
         versions,
         preview: {
-          url: new URL(`/raw/session/${token}`, env.CONTENT_URL).toString(),
-          expiresAt: new Date(Date.now() + 5 * 60 * 1_000).toISOString(),
+          ...(await previewLink(env, actor, artifact.id, selected)),
           version: mapVersion(selected),
           contentType: entryFile.content_type,
           resourceBaseUrl: new URL(

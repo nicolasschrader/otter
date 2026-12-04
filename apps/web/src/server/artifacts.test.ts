@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { unzipSync } from 'fflate'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  artifactListResponseSchema,
   completeUploadResponseSchema,
   uploadSessionResponseSchema,
   artifactPreviewResponseSchema,
@@ -11,6 +12,7 @@ import {
   completeUpload,
   createUpload,
   downloadArtifact,
+  listArtifacts,
   previewArtifact,
   readContent,
   uploadFile,
@@ -109,16 +111,26 @@ async function fixture() {
       delete: vi.fn(async (keys: string[]) => {
         keys.forEach((key) => objects.delete(key))
       }),
-      get: vi.fn(async (key: string) => {
-        const object = objects.get(key)
-        if (!object) return null
-        return {
-          body: new Response(object.text).body,
-          size: new TextEncoder().encode(object.text).length,
-          httpEtag: 'etag',
-          customMetadata: { sha256: object.sha256 },
-        }
-      }),
+      get: vi.fn(
+        async (
+          key: string,
+          options?: { range?: { offset: number; length: number } },
+        ) => {
+          const object = objects.get(key)
+          if (!object) return null
+          const range = options?.range
+          return {
+            body: new Response(
+              range
+                ? object.text.slice(range.offset, range.offset + range.length)
+                : object.text,
+            ).body,
+            size: new TextEncoder().encode(object.text).length,
+            httpEtag: 'etag',
+            customMetadata: { sha256: object.sha256 },
+          }
+        },
+      ),
       head: vi.fn(async (key: string) => {
         const object = objects.get(key)
         return object
@@ -472,5 +484,60 @@ describe('Markdown content sessions', () => {
         'docs/images/chart.svg',
       ),
     ).rejects.toMatchObject({ code: 'expired_grant' })
+  })
+})
+
+describe('an app reading documents in place', () => {
+  const content = (env: Env, range?: string) =>
+    readContent(
+      new Request(
+        'https://drive.otterware.app/api/v1/artifacts/roadmap/content?version=1&path=files/report.pdf',
+        range ? { headers: { range } } : {},
+      ),
+      env,
+      actor,
+      'roadmap',
+    )
+
+  it('streams the byte ranges a video player asks for', async () => {
+    const { env } = await fixture()
+    const whole = await content(env)
+    expect(whole.status).toBe(200)
+    expect(whole.headers.get('accept-ranges')).toBe('bytes')
+    expect(await whole.text()).toBe('Report from version 1')
+    const part = await content(env, 'bytes=7-10')
+    expect(part.status).toBe(206)
+    expect(part.headers.get('content-range')).toBe('bytes 7-10/21')
+    expect(part.headers.get('content-length')).toBe('4')
+    expect(await part.text()).toBe('from')
+    expect((await content(env, 'bytes=50-')).status).toBe(416)
+  })
+
+  it('lists documents with links that open them, when asked', async () => {
+    const { env } = await fixture()
+    const list = async (query: string) =>
+      artifactListResponseSchema.parse(
+        await (
+          await listArtifacts(
+            new Request(`https://drive.otterware.app/api/v1/artifacts${query}`),
+            env,
+            actor,
+          )
+        ).json(),
+      ).data
+    expect((await list(''))[0]?.preview).toBeUndefined()
+    const preview = (await list('?preview=true'))[0]?.preview
+    expect(preview?.url).toMatch(
+      /^https:\/\/usercontent\.otterware\.app\/raw\/session\//,
+    )
+    const token = new URL(preview!.url).pathname.split('/').pop()!
+    const session = await startContentSession(
+      new Request(preview!.url),
+      env,
+      token,
+    )
+    expect(session.headers.get('location')).toBe(
+      'https://usercontent.otterware.app/raw/a/artifact-1/version-2/docs/README.md',
+    )
   })
 })
