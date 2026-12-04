@@ -74,28 +74,27 @@ export function Chip({
       {variant === "glass" ? (
         <Glass
           interactive
-          shape={{ radius: 14 }}
-          tint={selected ? alpha(theme.colors.foreground, 0.12) : undefined}
-          style={[row, { minHeight: 30, maxWidth: 200, paddingHorizontal: 12 }]}
+          shape="capsule"
+          tint={
+            selected
+              ? alpha(theme.colors.foreground, theme.scheme === "dark" ? 0.1 : 0.06)
+              : undefined
+          }
+          style={[row, { minHeight: 34, maxWidth: 200, paddingHorizontal: 13 }]}
+        >
+          {content}
+        </Glass>
+      ) : selected ? (
+        <Glass
+          interactive
+          shape="capsule"
+          tint={alpha(theme.colors.foreground, theme.scheme === "dark" ? 0.1 : 0.05)}
+          style={[row, { height: 34, paddingHorizontal: 14 }]}
         >
           {content}
         </Glass>
       ) : (
-        <View
-          style={[
-            row,
-            {
-              height: 32,
-              paddingHorizontal: 12,
-              borderRadius: 16,
-              backgroundColor: selected
-                ? alpha(theme.colors.primary, 0.16)
-                : alpha(theme.colors.foreground, 0.06),
-            },
-          ]}
-        >
-          {content}
-        </View>
+        <View style={[row, { height: 34, paddingHorizontal: 11 }]}>{content}</View>
       )}
     </Pressable>
   );

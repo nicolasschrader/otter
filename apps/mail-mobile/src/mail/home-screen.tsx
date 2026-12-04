@@ -1,28 +1,19 @@
-import { capabilitiesOf } from "@otter/client/mail/capabilities";
 import { customFolderRules, type CustomMember } from "@otter/client/mail/custom-mailboxes";
 import {
   useAccountSync,
-  useCombinedCounts,
   useCombinedMessages,
-  useLabels,
   useMessages,
   useSyncAccountLabels,
 } from "@otter/client/mail/hooks";
 import type { MessageSummary } from "@otter/client/mail/types";
 import { Button } from "@otter/ui-native/components/button";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
-import { useRouter } from "expo-router";
+import { TopHeaderFade } from "@otter/ui-native/components/glass";
+import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
 
-import {
-  customStars,
-  MailBar,
-  MailboxesCard,
-  MailPopover,
-  RecentsCard,
-} from "../frame/mail-bar.tsx";
+import { MailBar, MailPopover, RecentsCard } from "../frame/mail-bar.tsx";
 import { mailHref, setPlace, usePlace } from "../frame/navigation.ts";
 import {
   CustomMailboxList,
@@ -31,11 +22,10 @@ import {
   memberOf,
   ownFolder,
 } from "./custom-mailbox-screen.tsx";
-import { barIn, barOut, MailboxList, type HomeFrame } from "./mailbox-screen.tsx";
+import { MailboxList, type HomeFrame } from "./mailbox-screen.tsx";
 import { isCustomBox, useMailboxes, type CustomBox, type Mailbox } from "./mailboxes.ts";
 
 const empty: MessageSummary[] = [];
-const unread = (message: MessageSummary) => message.threadUnread ?? message.unread;
 
 /** Syncs the mailbox and refreshes its lists, apart from the home: its status moves at every poll. */
 function AccountSync({ accountId }: { accountId: string }) {
@@ -62,19 +52,29 @@ export function HomeScreen() {
   const current = chosen ?? switcher[0];
   if (!current) {
     return (
-      <View style={styles.off}>
-        <EmptyState
-          icon="tray"
-          title="Every mailbox is off"
-          description="Turn one on to read its mail here."
-          actions={
-            <Button
-              title="Mailboxes"
-              onPress={() => router.push("/settings/mailboxes", { withAnchor: true })}
-            />
-          }
-        />
-      </View>
+      <>
+        <Stack.Screen options={{ title: "Mail" }} />
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon="gearshape"
+            accessibilityLabel="Settings"
+            onPress={() => router.push("/settings")}
+          />
+        </Stack.Toolbar>
+        <View style={styles.off}>
+          <EmptyState
+            icon="tray"
+            title="Every mailbox is off"
+            description="Turn one on to read its mail here."
+            actions={
+              <Button
+                title="Mailboxes"
+                onPress={() => router.push("/settings/mailboxes", { withAnchor: true })}
+              />
+            }
+          />
+        </View>
+      </>
     );
   }
   const label = chosen ? place.label : "INBOX";
@@ -88,7 +88,7 @@ export function HomeScreen() {
   );
 }
 
-/** A place's list under the bar and its cards, which stay as the place changes. */
+/** A place's list under the native header & floating glass pill, which stay as the place changes. */
 function Home({
   current,
   label,
@@ -105,42 +105,24 @@ function Home({
   const box = isCustomBox(current) ? current : null;
   const mailbox = isCustomBox(current) ? null : current;
   const { look } = current;
-  const [sheet, setSheet] = useState<"mailboxes" | "folders" | null>(null);
-  const [recent, setRecent] = useState<string | null>(null);
-  const [hidden, setHidden] = useState(false);
+  const [draftsOpen, setDraftsOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const place = `${look.id}\n${label}`;
   const [shownPlace, setShownPlace] = useState(place);
   if (shownPlace !== place) {
     setShownPlace(place);
-    setSheet(null);
-    setRecent(null);
-    setHidden(false);
+    setDraftsOpen(false);
     setSelected(null);
   }
   const accountId = mailbox?.account.id ?? null;
   const alias = mailbox?.alias;
-  const labels = useLabels(accountId, alias);
-  const inbox = useMessages(label === "INBOX" ? accountId : null, "INBOX", alias);
-  const [customInbox] = useCombinedCounts([box ? customFolderRules(box.members, "INBOX") : []]);
-  const recentMessages = useMessages(recent ? accountId : null, recent ?? undefined, alias);
-  const recentCustom = useCombinedMessages(
-    customFolderRules(box?.members ?? [], recent ?? "INBOX"),
-    recent !== null,
+  const recentDrafts = useMessages(draftsOpen ? accountId : null, "DRAFT", alias);
+  const recentCustomDrafts = useCombinedMessages(
+    customFolderRules(box?.members ?? [], "DRAFT"),
+    draftsOpen,
   );
   const writer = box ? box.members[0] && lookId(box.members[0]) : look.id;
-  const inboxUnread = box
-    ? Boolean(customInbox?.unread)
-    : Boolean(labels.data?.find(({ id }) => id === "INBOX")?.unread) ||
-      Boolean(inbox.data?.pages.some((page) => page.messages.some(unread)));
   const frame: HomeFrame = {
-    folders: sheet === "folders",
-    showFolders: (shown) => {
-      setRecent(null);
-      setSheet(shown ? "folders" : null);
-    },
-    hidden,
-    setHidden,
     selected,
     setSelected,
   };
@@ -150,12 +132,11 @@ function Home({
   }
 
   function openRecent(message: MessageSummary) {
-    const folder = recent ?? "INBOX";
-    setRecent(null);
-    setPlace(look.id, folder);
-    if (!box) return router.push(mailHref(look.id, folder, message));
+    setDraftsOpen(false);
+    setPlace(look.id, "DRAFT");
+    if (!box) return router.push(mailHref(look.id, "DRAFT", message));
     const member = memberOf(box.members, message);
-    if (member) router.push(mailHref(lookId(member), ownFolder(member, folder), message));
+    if (member) router.push(mailHref(lookId(member), ownFolder(member, "DRAFT"), message));
   }
 
   return (
@@ -166,7 +147,7 @@ function Home({
         <AccountSync accountId={current.account.id} />
       )}
       {isCustomBox(current) ? (
-        <CustomMailboxList key={place} box={current} folder={label} frame={frame} />
+        <CustomMailboxList key={place} box={current} folder={label} />
       ) : (
         <MailboxList
           key={place}
@@ -176,77 +157,37 @@ function Home({
           frame={frame}
         />
       )}
-      <MailPopover
-        visible={recent !== null}
-        reading={hidden}
-        align={recent === "DRAFT" ? "right" : "left"}
-        onClose={() => setRecent(null)}
-      >
+      <TopHeaderFade />
+      <MailPopover visible={draftsOpen} align="right" onClose={() => setDraftsOpen(false)}>
         <RecentsCard
-          folder={recent ?? "INBOX"}
-          messages={(box ? recentCustom : recentMessages).data?.pages[0]?.messages ?? empty}
+          folder="DRAFT"
+          messages={(box ? recentCustomDrafts : recentDrafts).data?.pages[0]?.messages ?? empty}
           onOpen={openRecent}
           onCompose={() => {
-            setRecent(null);
+            setDraftsOpen(false);
             compose();
           }}
         />
       </MailPopover>
-      <MailPopover
-        visible={sheet === "mailboxes"}
-        reading={hidden}
-        align="left"
-        onClose={() => setSheet(null)}
-      >
-        <MailboxesCard
-          mailboxes={switcher}
-          current={look.id}
-          onPick={(id) => {
-            setSheet(null);
-            setPlace(id);
-          }}
-          onManage={() => {
-            setSheet(null);
-            router.push("/settings/mailboxes", { withAnchor: true });
-          }}
-        />
-      </MailPopover>
-      <LayoutAnimationConfig skipEntering>
-        {selected ? null : (
-          <Animated.View
-            entering={barIn}
-            exiting={barOut}
-            pointerEvents="box-none"
-            style={StyleSheet.absoluteFill}
-          >
-            <MailBar
-              look={look}
-              stars={box ? customStars(box) : Boolean(capabilitiesOf(mailbox?.account).stars)}
-              label={label}
-              reading={hidden}
-              unread={inboxUnread}
-              onMailbox={() => {
-                setRecent(null);
-                setSheet(sheet === "mailboxes" ? null : "mailboxes");
-              }}
-              onLabel={(id) => {
-                setSheet(null);
-                setPlace(look.id, id);
-              }}
-              onFolders={() => frame.showFolders(sheet !== "folders")}
-              onSearch={() => {
-                if (writer) router.push({ pathname: "/search", params: { account: writer } });
-              }}
-              onCompose={compose}
-              onSettings={() => router.push("/settings")}
-              onRecents={(folder) => {
-                setSheet(null);
-                setRecent(folder);
-              }}
-            />
-          </Animated.View>
-        )}
-      </LayoutAnimationConfig>
+      <MailBar
+        look={look}
+        mailboxes={switcher}
+        currentId={look.id}
+        hidden={Boolean(selected)}
+        onPickMailbox={(id) => {
+          setDraftsOpen(false);
+          setPlace(id);
+        }}
+        onManageMailboxes={() => {
+          setDraftsOpen(false);
+          router.push("/settings/mailboxes", { withAnchor: true });
+        }}
+        onSearch={() => {
+          if (writer) router.push({ pathname: "/search", params: { account: writer } });
+        }}
+        onCompose={compose}
+        onDrafts={() => setDraftsOpen(true)}
+      />
     </View>
   );
 }

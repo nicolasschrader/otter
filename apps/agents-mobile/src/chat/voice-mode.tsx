@@ -11,7 +11,7 @@ import {
 } from "@otter/client/agents/talk";
 import { useOtterAccount } from "@otter/client/otter-account";
 import { phoneTalkAudio } from "@otter/mobile/talk-audio";
-import { Glass } from "@otter/ui-native/components/glass";
+import { Glass, GlassGroup } from "@otter/ui-native/components/glass";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
 import { Text } from "@otter/ui-native/components/text";
 import { haptics } from "@otter/ui-native/haptics";
@@ -23,8 +23,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
   FadeIn,
-  FadeInDown,
   FadeOut,
+  SlideInDown,
+  SlideOutDown,
   interpolateColor,
   useAnimatedStyle,
   useSharedValue,
@@ -172,15 +173,17 @@ function RoundButton({
         haptics.tap();
         onPress();
       }}
-      style={({ pressed }) => ({ opacity: disabled ? 0.4 : pressed ? 0.7 : 1 })}
+      style={({ pressed }) => ({ opacity: !solid ? 1 : disabled ? 0.4 : pressed ? 0.7 : 1 })}
     >
       {solid ? (
         <View style={[styles.control, { backgroundColor: theme.colors.foreground }]}>
           <Icon name={icon} size={19} weight="semibold" color="canvas" />
         </View>
       ) : (
-        <Glass shape="circle" interactive style={styles.control}>
-          <Icon name={icon} size={19} weight="medium" />
+        <Glass shape="circle" interactive={!disabled} style={styles.control}>
+          <View style={{ opacity: disabled ? 0.35 : 1 }}>
+            <Icon name={icon} size={19} weight="medium" />
+          </View>
         </Glass>
       )}
     </Pressable>
@@ -277,7 +280,7 @@ export function VoiceMode({ chatId }: { chatId: string }) {
         <View style={styles.micRow}>
           <MicButton muted={muted} ready={live} you={youGlow} onPress={() => muteCall(!muted)} />
         </View>
-        <View style={styles.controls}>
+        <GlassGroup spacing={10} style={styles.controls}>
           <ModelChip chatId={chatId} />
           <View style={{ flex: 1 }} />
           <RoundButton
@@ -295,7 +298,7 @@ export function VoiceMode({ chatId }: { chatId: string }) {
               else useVoice.setState({ open: null });
             }}
           />
-        </View>
+        </GlassGroup>
       </View>
     </Animated.View>
   );
@@ -356,8 +359,8 @@ export function VoiceEnded({ chatId }: { chatId: string }) {
   if (!ended) return null;
   return (
     <Animated.View
-      entering={FadeInDown.duration(240).easing(Easing.out(Easing.cubic))}
-      exiting={FadeOut.duration(200)}
+      entering={SlideInDown.duration(240).easing(Easing.out(Easing.cubic))}
+      exiting={SlideOutDown.duration(200)}
       pointerEvents="none"
       style={styles.ended}
     >

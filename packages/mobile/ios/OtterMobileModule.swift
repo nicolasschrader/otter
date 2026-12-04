@@ -16,6 +16,19 @@ public class OtterMobileModule: Module {
 
     ExpoSwiftUI.ViewDefinition(MailTranslationView.self, name: "MailTranslationView", elements: [])
 
+    View(LiquidTabControlView.self) {
+      Events("onSelect", "onLongPress")
+      Prop("items") { (view, items: [LiquidTabItemRecord]) in
+        view.setItems(items)
+      }
+      Prop("selectedIndex") { (view, index: Int) in
+        view.setSelectedIndex(index)
+      }
+      Prop("colorScheme") { (view, scheme: String) in
+        view.setColorScheme(scheme)
+      }
+    }
+
     AsyncFunction("keychainGet") { (service: String, name: String) in
       try Keychain.get(service: service, name: name)
     }

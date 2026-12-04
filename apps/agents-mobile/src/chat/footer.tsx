@@ -1,7 +1,9 @@
 import { useChats } from "@otter/client/agents/chat-store";
 import { runRequests } from "@otter/client/agents/composer";
+import { EdgeFade } from "@otter/ui-native/components/glass";
 import { memo, use, useEffect, type ComponentRef, type RefObject } from "react";
 import { View, type TextInput } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApprovalCard, QuestionCard } from "./ask-cards.tsx";
 import { useChatAgent } from "./chat-agent.ts";
@@ -30,11 +32,18 @@ export const ChatFooter = memo(function ChatFooter({
   const question = asks.questions[0]?.question;
   const asking = Boolean(approval || question);
   const { setOpen } = use(ComposerPanelContext);
+  const insets = useSafeAreaInsets();
   useEffect(() => {
     if (asking) setOpen(false);
   }, [asking, setOpen]);
   return (
     <View>
+      <EdgeFade
+        edge="bottom"
+        height={insets.bottom + 84}
+        strength={0.94}
+        style={{ bottom: -insets.bottom }}
+      />
       <WorkingControl chatId={chatId} />
       {approval ? (
         <ApprovalCard

@@ -11,27 +11,32 @@ import { useCombinedMessages, useLabels } from "@otter/client/mail/hooks";
 import { ALL_MAIL_LABEL_ID, ARCHIVE_LABEL_ID } from "@otter/client/mail/label-names";
 import { groupMessagesByDay } from "@otter/client/mail/rows";
 import type { MessageSummary } from "@otter/client/mail/types";
+import { Chip } from "@otter/ui-native/components/chip";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
+import { GlassGroup } from "@otter/ui-native/components/glass";
+import { Icon } from "@otter/ui-native/components/icon";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
-import { alpha, useTheme } from "@otter/ui-native/theme";
+import { useTheme } from "@otter/ui-native/theme";
 import { FlashList } from "@shopify/flash-list";
+import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ScrollView, StyleSheet, View } from "react-native";
 
 import {
-  CustomPlacesCard,
+  MAIL_BAR_HEIGHT,
   customFolderName,
   customStars,
-  MailPopover,
+  useCustomFolderMenuSections,
 } from "../frame/mail-bar.tsx";
+import { placeIcon } from "../frame/mail-places.tsx";
+import { MenuButton } from "../frame/menu-button.tsx";
 import { setPlace } from "../frame/navigation.ts";
 import { UsageCard } from "../frame/usage-card.tsx";
 import { usePreference } from "../settings/preferences.ts";
 import { confirmDelete, useMailActions, type MailAction } from "./mail-actions.tsx";
 import { MailRow } from "./mail-row.tsx";
-import { DayHeader, type HomeFrame } from "./mailbox-screen.tsx";
+import { DayHeader } from "./mailbox-screen.tsx";
 import type { CustomBox } from "./mailboxes.ts";
 
 type Row = { day: number; count: number; unread: number } | { message: MessageSummary };
@@ -66,18 +71,9 @@ export const customFolder = (label: string) =>
  * it. Each conversation opens, and acts, in the mailbox it's in. The home keys it by place, as
  * a mailbox's list.
  */
-export function CustomMailboxList({
-  box,
-  folder,
-  frame,
-}: {
-  box: CustomBox;
-  folder: string;
-  frame: Pick<HomeFrame, "folders" | "showFolders">;
-}) {
+export function CustomMailboxList({ box, folder }: { box: CustomBox; folder: string }) {
   const { members, look } = box;
-  const insets = useSafeAreaInsets();
-  const theme = useTheme();
+  const router = useRouter();
   const groupByDay = usePreference("otter:group-messages-by-day") !== "false";
   const fullWidth = usePreference("otter:full-width-rows") === "true";
   const stars = customStars(box);
@@ -95,7 +91,6 @@ export function CustomMailboxList({
         ...(collapsed.has(day) ? [] : entries.map((message) => ({ message }))),
       ])
     : all.map((message) => ({ message }));
-  const stickyDays = rows.flatMap((row, index) => ("day" in row ? [index] : []));
 
   async function syncNow() {
     setRefreshing(true);
@@ -108,138 +103,134 @@ export function CustomMailboxList({
     }
   }
 
+  const folderSections = useCustomFolderMenuSections({
+    box,
+    selected: folder,
+    onPick: (id) => setPlace(look.id, id),
+  });
+  const folderIcon = placeIcon(folder, stars);
+
   return (
-    <View style={{ flex: 1, paddingTop: insets.top }}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${title}, ${getAccountDisplayName(look)}, show folders`}
-          onPress={() => frame.showFolders(!frame.folders)}
-          style={styles.heading}
-        >
-          <Text size="xl" numberOfLines={1}>
-            <Text size="xl" weight="semibold">
+    <>
+      <Stack.Screen options={{ title: "" }} />
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.View hidesSharedBackground>
+          <View
+            style={{ flexDirection: "row", gap: 5 }}
+            accessible
+            accessibilityRole="header"
+            accessibilityLabel={`${title}, ${getAccountDisplayName(look)}`}
+          >
+            <Text size="xl" weight="semibold" style={{ letterSpacing: -0.4 }}>
               {title}
-            </Text>{" "}
-            <Text size="xl" color="mutedForeground">
+            </Text>
+            <Text size="xl" weight="medium" color="mutedForeground" style={{ letterSpacing: -0.4 }}>
               {getAccountDisplayName(look)}
             </Text>
-          </Text>
-        </Pressable>
-      </View>
-      <FlashList
-        data={rows}
-        extraData={{ collapsed, fullWidth, folder }}
-        getItemType={(item) => ("day" in item ? "day" : "thread")}
-        keyExtractor={(item) =>
-          "day" in item ? `day:${item.day}` : `${item.message.accountId}:${item.message.threadId}`
-        }
-        stickyHeaderIndices={stickyDays}
-        renderItem={({ item, target }) => {
-          if ("day" in item)
-            return (
-              <DayHeader
-                day={item.day}
-                count={item.count}
-                unread={item.unread}
-                collapsed={collapsed.has(item.day)}
-                sticky={target === "StickyHeader"}
-                canvas={theme.colors.canvas}
-                onToggle={() =>
-                  setCollapsed((current) => {
-                    const next = new Set(current);
-                    if (!next.delete(item.day)) next.add(item.day);
-                    return next;
-                  })
+          </View>
+        </Stack.Toolbar.View>
+      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          icon="gearshape"
+          accessibilityLabel="Settings"
+          onPress={() => router.push("/settings")}
+        />
+      </Stack.Toolbar>
+      <View style={{ flex: 1 }}>
+        <FlashList
+          data={rows}
+          extraData={{ collapsed, fullWidth, folder }}
+          getItemType={(item) => ("day" in item ? "day" : "thread")}
+          keyExtractor={(item) =>
+            "day" in item ? `day:${item.day}` : `${item.message.accountId}:${item.message.threadId}`
+          }
+          renderItem={({ item }) => {
+            if ("day" in item)
+              return (
+                <DayHeader
+                  day={item.day}
+                  count={item.count}
+                  unread={item.unread}
+                  collapsed={collapsed.has(item.day)}
+                  onToggle={() =>
+                    setCollapsed((current) => {
+                      const next = new Set(current);
+                      if (!next.delete(item.day)) next.add(item.day);
+                      return next;
+                    })
+                  }
+                />
+              );
+            const member = memberOf(members, item.message);
+            return member ? (
+              <MemberRow
+                message={item.message}
+                member={member}
+                folder={folder}
+                fullWidth={fullWidth}
+                many={members.length > 1}
+              />
+            ) : null;
+          }}
+          contentInsetAdjustmentBehavior="automatic"
+          contentInset={{ bottom: MAIL_BAR_HEIGHT }}
+          scrollIndicatorInsets={{ bottom: MAIL_BAR_HEIGHT }}
+          contentContainerStyle={{ paddingBottom: 24 }}
+          onEndReached={() => {
+            if (messages.hasNextPage && !messages.isFetchingNextPage) void messages.fetchNextPage();
+          }}
+          onRefresh={() => void syncNow()}
+          refreshing={refreshing}
+          ListHeaderComponent={
+            <View style={styles.listTop}>
+              <UsageCard />
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginHorizontal: -16 }}
+                contentContainerStyle={styles.filters}
+              >
+                <GlassGroup spacing={8} style={styles.filterGroup}>
+                  <MenuButton accessibilityLabel={`Folder, ${title}`} sections={folderSections}>
+                    <Chip
+                      variant="glass"
+                      selected
+                      text={title}
+                      leading={<Icon name={folderIcon} size={13} color="foreground" />}
+                    />
+                  </MenuButton>
+                  <Chip text="All" selected={!unreadOnly} onPress={() => setUnreadOnly(false)} />
+                  <Chip text="Unread" selected={unreadOnly} onPress={() => setUnreadOnly(true)} />
+                </GlassGroup>
+              </ScrollView>
+            </View>
+          }
+          ListEmptyComponent={
+            messages.isLoading ? (
+              <View style={{ paddingTop: 70 }}>
+                <Spinner />
+              </View>
+            ) : (
+              <EmptyState
+                icon="tray"
+                title={
+                  messages.isError
+                    ? "Couldn't load messages"
+                    : unreadOnly
+                      ? "No unread messages"
+                      : `Nothing in ${title}`
+                }
+                description={
+                  members.length === 0 ? "None of its mailboxes is on this iPhone." : undefined
                 }
               />
-            );
-          const member = memberOf(members, item.message);
-          return member ? (
-            <MemberRow
-              message={item.message}
-              member={member}
-              folder={folder}
-              fullWidth={fullWidth}
-              many={members.length > 1}
-            />
-          ) : null;
-        }}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 125 }}
-        onEndReached={() => {
-          if (messages.hasNextPage && !messages.isFetchingNextPage) void messages.fetchNextPage();
-        }}
-        onRefresh={() => void syncNow()}
-        refreshing={refreshing}
-        ListHeaderComponent={
-          <View style={styles.listTop}>
-            <UsageCard />
-            <View style={styles.filters}>
-              {["All", "Unread"].map((filter, index) => {
-                const active = unreadOnly === Boolean(index);
-                return (
-                  <Pressable
-                    key={filter}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => setUnreadOnly(Boolean(index))}
-                    style={[
-                      styles.filter,
-                      active && { backgroundColor: alpha(theme.colors.foreground, 0.08) },
-                    ]}
-                  >
-                    <Text
-                      size="md"
-                      weight="medium"
-                      color={active ? "foreground" : "mutedForeground"}
-                    >
-                      {filter}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        }
-        ListEmptyComponent={
-          messages.isLoading ? (
-            <View style={{ paddingTop: 70 }}>
-              <Spinner />
-            </View>
-          ) : (
-            <EmptyState
-              icon="tray"
-              title={
-                messages.isError
-                  ? "Couldn't load messages"
-                  : unreadOnly
-                    ? "No unread messages"
-                    : `Nothing in ${title}`
-              }
-              description={
-                members.length === 0 ? "None of its mailboxes is on this iPhone." : undefined
-              }
-            />
-          )
-        }
-        ListFooterComponent={messages.isFetchingNextPage ? <Spinner /> : null}
-      />
-      <MailPopover
-        visible={frame.folders}
-        reading={false}
-        align="right"
-        onClose={() => frame.showFolders(false)}
-      >
-        <CustomPlacesCard
-          box={box}
-          selected={folder}
-          onPick={(id) => {
-            frame.showFolders(false);
-            setPlace(look.id, id);
-          }}
+            )
+          }
+          ListFooterComponent={messages.isFetchingNextPage ? <Spinner /> : null}
         />
-      </MailPopover>
-    </View>
+      </View>
+    </>
   );
 }
 
@@ -318,20 +309,7 @@ function MemberRow({
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 50,
-    paddingHorizontal: 16,
-  },
-  heading: { flex: 1, paddingVertical: 3, alignItems: "flex-start" },
   listTop: { gap: 7, paddingHorizontal: 16 },
-  filters: { flexDirection: "row", gap: 3, paddingTop: 10, paddingBottom: 8 },
-  filter: {
-    minHeight: 36,
-    paddingHorizontal: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 18,
-  },
+  filters: { paddingHorizontal: 16 },
+  filterGroup: { flexDirection: "row", alignItems: "center", gap: 6 },
 });

@@ -109,10 +109,9 @@ function WelcomeButton({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled }}
-      style={{ opacity: disabled ? 0.6 : 1 }}
     >
       <Glass
-        interactive
+        interactive={!disabled}
         tint={prominent ? theme.colors.primary : undefined}
         style={{
           minHeight: 50,
@@ -122,10 +121,20 @@ function WelcomeButton({
           gap: 8,
         }}
       >
-        {icon ? <Icon name={icon} size={17} weight="semibold" color={color} /> : null}
-        <Text size="lg" weight="semibold" color={color}>
-          {title}
-        </Text>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            opacity: disabled ? 0.5 : 1,
+          }}
+        >
+          {icon ? <Icon name={icon} size={17} weight="semibold" color={color} /> : null}
+          <Text size="lg" weight="semibold" color={color}>
+            {title}
+          </Text>
+        </View>
       </Glass>
     </Pressable>
   );

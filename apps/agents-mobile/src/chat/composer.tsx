@@ -30,7 +30,7 @@ import {
 } from "@otter/client/agents/composer";
 import { host } from "@otter/client/host";
 import { phoneTalkAudio } from "@otter/mobile/talk-audio";
-import { Glass } from "@otter/ui-native/components/glass";
+import { Glass, GlassGroup } from "@otter/ui-native/components/glass";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
@@ -51,7 +51,7 @@ import {
   type RefObject,
 } from "react";
 import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
 import {
@@ -199,7 +199,7 @@ export function Composer({
         />
       ) : null}
       {carries ? (
-        <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(180)}>
+        <Animated.View entering={SlideInDown.duration(180)} exiting={SlideOutDown.duration(160)}>
           <Glass shape={{ radius: 20 }} style={{ padding: 10, gap: 8 }}>
             {editing ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -279,7 +279,7 @@ export function Composer({
           </Glass>
         </Animated.View>
       ) : null}
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+      <GlassGroup spacing={8} style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={panel ? "Show keyboard" : "Attach and more"}
@@ -397,10 +397,10 @@ export function Composer({
             followUp={followUp}
           />
         )}
-      </View>
+      </GlassGroup>
       {panel ? (
         <Animated.View
-          entering={FadeIn.duration(180)}
+          entering={SlideInDown.duration(180)}
           onLayout={(event) => setPanelHeight(event.nativeEvent.layout.height + COMPOSER_GAP)}
         >
           <Glass
@@ -491,19 +491,26 @@ function Circle({
   dim?: boolean;
 }) {
   return (
-    <View
+    <Glass
+      shape="circle"
+      interactive={!dim}
+      tint={dim ? undefined : fill}
       style={{
         width: SIZE,
         height: SIZE,
-        borderRadius: SIZE / 2,
-        backgroundColor: fill,
         alignItems: "center",
         justifyContent: "center",
-        opacity: dim ? 0.45 : 1,
       }}
     >
-      <Icon name={icon} size={iconSize} weight="semibold" color={color} />
-    </View>
+      <View style={{ opacity: dim ? 0.35 : 1 }}>
+        <Icon
+          name={icon}
+          size={iconSize}
+          weight="semibold"
+          color={dim ? "mutedForeground" : color}
+        />
+      </View>
+    </Glass>
   );
 }
 

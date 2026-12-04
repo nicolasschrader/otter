@@ -4,7 +4,7 @@ import { Badge, BadgeDot } from "@otter/ui-native/components/badge";
 import { Button, IconButton, type ButtonVariant } from "@otter/ui-native/components/button";
 import { Chip } from "@otter/ui-native/components/chip";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
-import { Glass } from "@otter/ui-native/components/glass";
+import { Glass, GlassGroup } from "@otter/ui-native/components/glass";
 import { Icon } from "@otter/ui-native/components/icon";
 import { ListRow } from "@otter/ui-native/components/list-row";
 import { Separator } from "@otter/ui-native/components/separator";
@@ -261,26 +261,28 @@ export function GalleryScreen() {
         </Row>
       </Group>
       <Group title="Glass">
-        <Row>
+        <GlassGroup spacing={10} style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
           <Glass style={{ paddingHorizontal: 18, height: 44, justifyContent: "center" }}>
-            <Text>Capsule</Text>
+            <Text>Regular</Text>
           </Glass>
           <Glass
+            variant="clear"
             interactive
             style={{ paddingHorizontal: 18, height: 44, justifyContent: "center" }}
           >
-            <Text>Interactive</Text>
+            <Text>Clear</Text>
           </Glass>
           <Glass shape={{ radius: 22 }} style={{ padding: 16 }}>
             <Text>Rounded 22</Text>
           </Glass>
           <Glass
             shape="circle"
+            interactive
             style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
           >
             <Icon name="plus" />
           </Glass>
-        </Row>
+        </GlassGroup>
       </Group>
       <Group title="Switch">
         <Row>

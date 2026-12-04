@@ -7,7 +7,7 @@ import { useEffect } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { barHeight } from "./mail-bar.tsx";
+import { MAIL_BAR_HEIGHT } from "./mail-bar.tsx";
 
 export function MailNotices() {
   const { mutateAsync: modify } = useModifyThread();
@@ -51,7 +51,7 @@ export function MailNotices() {
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.notices, { bottom: insets.bottom + barHeight(false) + 20 }]}
+      style={[styles.notices, { bottom: insets.bottom + MAIL_BAR_HEIGHT + 16 }]}
     >
       {notices.map((notice) => (
         <Pressable

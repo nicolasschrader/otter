@@ -73,15 +73,20 @@ export function ScheduledScreen() {
   return (
     <>
       <Stack.Screen options={{ title: "Scheduled" }} />
-      {canCreateTasks(agents) ? (
-        <Stack.Toolbar placement="right">
+      <Stack.Toolbar placement="right">
+        {canCreateTasks(agents) ? (
           <Stack.Toolbar.Button
             icon="plus"
             accessibilityLabel="New task"
             onPress={() => router.push("/scheduled/new")}
           />
-        </Stack.Toolbar>
-      ) : null}
+        ) : null}
+        <Stack.Toolbar.Button
+          icon="gearshape"
+          accessibilityLabel="Settings"
+          onPress={() => router.push("/settings")}
+        />
+      </Stack.Toolbar>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentInset={{ bottom: inset }}

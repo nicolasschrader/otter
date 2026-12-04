@@ -28,7 +28,7 @@ import { Button } from "@otter/ui-native/components/button";
 import { Glass } from "@otter/ui-native/components/glass";
 import { Icon } from "@otter/ui-native/components/icon";
 import { Separator } from "@otter/ui-native/components/separator";
-import { Sheet } from "@otter/ui-native/components/sheet";
+import { Sheet, SHEET_HEADER_HEIGHT } from "@otter/ui-native/components/sheet";
 import { Switch } from "@otter/ui-native/components/switch";
 import { Text } from "@otter/ui-native/components/text";
 import { haptics } from "@otter/ui-native/haptics";
@@ -112,7 +112,8 @@ export function ModelSheet() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         alwaysBounceVertical
-        contentContainerStyle={{ gap: 18 }}
+        scrollIndicatorInsets={{ top: SHEET_HEADER_HEIGHT }}
+        contentContainerStyle={{ paddingTop: SHEET_HEADER_HEIGHT + 8, paddingBottom: 32, gap: 18 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
       >
         <Glass
