@@ -221,7 +221,9 @@ export type RelayEvent =
    */
   | { type: "agent-sync"; email: "" }
   /** An agent's gateway has something for the user: the device reads it from the gateway itself. */
-  | { type: "agent"; email: ""; pointer: AgentPointer };
+  | { type: "agent"; email: ""; pointer: AgentPointer }
+  /** Something the account can see in Otter Drive changed (Drive told the relay): lists refresh. */
+  | { type: "drive"; email: "" };
 
 /**
  * What an agent's gateway tells the relay when it delivers something to Otter

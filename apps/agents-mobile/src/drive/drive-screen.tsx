@@ -4,6 +4,7 @@ import { useNow } from "@otter/client/agents/chat-shelves";
 import { host } from "@otter/client/host";
 import {
   SHARED,
+  driveApi,
   driveLabel,
   type DriveArtifact,
   type DriveFolder,
@@ -32,7 +33,7 @@ import { Spinner } from "@otter/ui-native/components/spinner";
 import { useTheme } from "@otter/ui-native/theme";
 import { FlashList } from "@shopify/flash-list";
 import { Stack, router, useLocalSearchParams } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 
 import { SearchField } from "../chats/search-field.tsx";
@@ -88,6 +89,12 @@ function PlaceScreen({
   const theme = useTheme();
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const place = usePlace(location, filters);
+  // Each time the folder's list comes in: its newest small documents are kept ahead.
+  const listed = place.sharedWithMe ? null : (place.folder?.id ?? null);
+  const { documents } = place;
+  useEffect(() => {
+    if (listed && documents.length) void driveApi.prefetch(listed);
+  }, [listed, documents]);
   const refresh = useRefresh();
   const inset = useBottomBarInset();
   const now = useNow(60_000);
@@ -180,6 +187,8 @@ function PlaceScreen({
             item.kind === "folder" ? `f:${item.folder.id}` : item.artifact.id
           }
           getItemType={(item) => item.kind}
+          // A document changed elsewhere comes in at the top, where it's seen; nothing scrolls.
+          maintainVisibleContentPosition={{ disabled: true }}
           extraData={now}
           contentInsetAdjustmentBehavior="automatic"
           contentInset={{ bottom: inset }}

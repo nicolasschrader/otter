@@ -25,6 +25,7 @@ vi.mock("@otter/core/extension-kit", async (original) => ({
 const tokens = new Set<string>();
 
 const files = new Map<string, Uint8Array>();
+const broadcasts: string[] = [];
 const secrets = new Map<string, string>();
 setPlatform({
   files: {
@@ -45,7 +46,7 @@ setPlatform({
     set: async (name: string, value: string) => void secrets.set(name, value),
     delete: async (name: string) => void secrets.delete(name),
   },
-  broadcast: () => {},
+  broadcast: (channel: string) => void broadcasts.push(channel),
   kind: "mobile",
 } as never);
 
@@ -386,5 +387,35 @@ describe("opening a document in place", () => {
       1,
     );
     expect(await drive.preview("a2", "f1", 3)).toEqual(later);
+  });
+});
+
+describe("keeping up with Drive", () => {
+  it("keeps a folder's newest small documents ahead, but not its pages or videos", async () => {
+    listing = [notes, report, page, clip];
+    await drive.artifacts("f1");
+    await settle();
+    await drive.prefetch("f1");
+    const kept = [...files.keys()].filter(
+      (path) => path.startsWith("otter-drive/files/") || path.startsWith("otter-drive/documents/"),
+    );
+    expect(kept.filter((path) => path.endsWith(".pdf"))).toHaveLength(1);
+    expect(kept.filter((path) => path.endsWith(".json"))).toHaveLength(1);
+    expect(asked).not.toContain("/api/v1/artifacts/a3/preview");
+    expect(asked).not.toContain("/api/v1/artifacts/a4/content");
+    asked = [];
+    expect(await drive.preview("a1", "f1", 3)).toMatchObject({ kind: "markdown" });
+    expect(await drive.preview("a2", "f1", 3)).toMatchObject({ kind: "frame" });
+    expect(asked).toEqual([]);
+  });
+
+  it("tells the screens when Drive changed elsewhere, and looks documents up again", async () => {
+    await drive.artifacts("f1");
+    broadcasts.length = 0;
+    drive.changedElsewhere();
+    expect(broadcasts).toEqual(["otterDrive:changed"]);
+    asked = [];
+    await drive.getArtifact("a1", "f1");
+    expect(asked).toContain("/api/v1/artifacts/a1");
   });
 });

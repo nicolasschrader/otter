@@ -1,4 +1,4 @@
-import { onOtterAccountChange, runAsTask } from "@otter/core/extension-kit";
+import { onDriveChange, onOtterAccountChange, runAsTask } from "@otter/core/extension-kit";
 import type { CoreExtension } from "@otter/core/extension-kit";
 
 import { manifest } from "../manifest.ts";
@@ -12,6 +12,7 @@ export default {
   manifest,
   activate({ handle }) {
     onOtterAccountChange(() => void drive.accountChanged());
+    onDriveChange(() => drive.changedElsewhere());
     const slow = (channel: string, work: (p: Params) => Promise<unknown>) =>
       handle(channel, (params: unknown) => {
         const p = params as Params;
@@ -64,6 +65,11 @@ export default {
     slow("otterDrive:versions", (p) => drive.versions(id(p), folder(p)));
     slow("otterDrive:preview", (p) => drive.preview(id(p), folder(p), versionOf(p)));
     slow("otterDrive:stream", (p) => drive.stream(id(p), folder(p), versionOf(p)));
+    // In the background: answered at once.
+    handle("otterDrive:prefetch", (params: unknown) => {
+      const value = folder(params as Params);
+      if (value) void drive.prefetch(value);
+    });
     slow("otterDrive:rename", (p) => {
       const title = text(p?.title, 200);
       if (!title) throw new Error("Give it a title.");

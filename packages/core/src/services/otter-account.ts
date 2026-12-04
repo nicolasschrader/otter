@@ -18,6 +18,20 @@ export function onOtterAccountChange(listener: () => void): void {
   listeners.add(listener);
 }
 
+const driveListeners = new Set<() => void>();
+
+/**
+ * Otter Drive changed for this account somewhere else (another device, someone sharing, an
+ * agent publishing), as the relay says; or the relay just connected, after a time it couldn't.
+ */
+export function onDriveChange(listener: () => void): void {
+  driveListeners.add(listener);
+}
+
+export function driveChanged(): void {
+  for (const listener of driveListeners) listener();
+}
+
 const usesCookie = () => platform().relaySession === "cookie";
 
 async function setSession(next: typeof session): Promise<void> {

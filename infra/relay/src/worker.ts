@@ -36,6 +36,7 @@ import * as agentChannels from "./agent-channels.ts";
 import { retryingReset } from "./durable-objects.ts";
 import * as gmail from "./gmail.ts";
 import { InvalidTokenError, remoteKeys, verifyGoogleJwt } from "./google-jwt.ts";
+import { errors, jwtVerify, type JWTPayload } from "jose";
 import identity from "./identity.ts";
 import { MICROSOFT_JWKS_URL, provesMailbox, verifyMicrosoftJwt } from "./microsoft-jwt.ts";
 import * as outlook from "./outlook.ts";
@@ -883,6 +884,51 @@ async function fanOut(
       ),
   );
 }
+
+/**
+ * Otter Drive saying it changed for these Otter accounts (a document added, renamed, moved,
+ * shared…), signed with Drive's own key, published at its /api/auth/jwks: each of their devices
+ * hears `drive` and refreshes what it shows. It says nothing of what changed.
+ */
+const driveChange = z.object({
+  event: z.literal("otter.drive.changed"),
+  users: z.array(z.string().min(1).max(200)).min(1).max(1000),
+});
+
+app.post("/push/drive", async (c) => {
+  const token = /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+  if (!token) return c.body(null, 401);
+  let claims: JWTPayload;
+  try {
+    ({ payload: claims } = await jwtVerify(
+      token,
+      remoteKeys(`${c.env.DRIVE_ORIGIN}/api/auth/jwks`),
+      {
+        issuer: c.env.DRIVE_ORIGIN,
+        audience: "otter-relay",
+        algorithms: ["RS256"],
+        requiredClaims: ["exp"],
+        clockTolerance: 60,
+      },
+    ));
+  } catch (err) {
+    if (err instanceof errors.JOSEError) return c.body(null, 401);
+    throw err;
+  }
+  const parsed = driveChange.safeParse(claims);
+  if (!parsed.success) return c.body(null, 400);
+  const event = { type: "drive", email: "" } satisfies RelayEvent;
+  await Promise.all(
+    parsed.data.users.map((userId) =>
+      retryingReset(
+        () => hub(c.env, userId),
+        (target) => target.publish(event),
+      ),
+    ),
+  );
+  log("push.drive", { users: parsed.data.users.length });
+  return c.body(null, 204);
+});
 
 const gmailNotification = z.object({
   emailAddress: mailbox,

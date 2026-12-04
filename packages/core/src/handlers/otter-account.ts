@@ -21,6 +21,7 @@ import { setPushedAccounts, syncAccount, syncAllAccounts } from "../services/mai
 import { calendarPushed, syncDueCalendars } from "../services/calendar-sync.ts";
 import {
   deleteOtterAccount,
+  driveChanged,
   getOtterUser,
   listDevices,
   onOtterAccountChange,
@@ -103,6 +104,10 @@ async function syncPreferences(): Promise<void> {
 }
 
 async function onEvent(event: RelayEvent): Promise<void> {
+  if (event.type === "drive") {
+    driveChanged();
+    return;
+  }
   if (event.type === "agent-sync") {
     await syncAgentData();
     return;
@@ -143,6 +148,7 @@ function start(): void {
       void refresh();
       void syncPreferences();
       void syncAgentData();
+      driveChanged();
       if (runs("mail")) void syncAllAccounts({ force: true, trigger: "push" });
       if (runs("calendar")) void syncDueCalendars("push");
     },

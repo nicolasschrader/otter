@@ -82,7 +82,14 @@ and folder: reopened while that drive is on, they show with nothing asked of Dri
 from the link their list came with while it's good (`preview=true`), else Drive's. Videos play in
 the system's player (`expo-video`), streamed in ranges from Drive's `/content` with the Drive
 session (`otterDrive:stream`); not cached, as the player's cache would keep the session on disk. Thumbnails load directly, else through
-core.
+core. As a folder's list comes in, its newest small documents (text, tables, images, PDFs) are
+kept ahead (`otterDrive:prefetch`), so they open at once, offline too.
+
+Every app keeps up with changes made elsewhere (another device, someone sharing, an agent
+publishing): after a write, Drive tells the relay which Otter accounts can see what changed
+(`/push/drive`, signed with Drive's key), the relay sends `drive` to their devices, and core's
+`onDriveChange` (also called when the relay connects) has the extension forget what it holds in
+memory and the screens fetch what they show again (`otterDrive:changed`).
 
 ## Removing Otter Drive
 
