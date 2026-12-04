@@ -23,6 +23,7 @@ import { memo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { HeldRow } from "../frame/held-row.tsx";
+import { openedPage } from "./pages.ts";
 import {
   linkMenuItems,
   rowActions,
@@ -227,7 +228,8 @@ export const DocumentRow = memo(function DocumentRow({
       warm={() => {
         const version = a.current?.number ?? null;
         if (kindOf(a) === "videos") void qc.prefetchQuery(streamQuery(a.id, folderId, version));
-        else void qc.prefetchQuery(previewQuery(a.id, folderId, version));
+        else if (!openedPage(qc, a.id, version))
+          void qc.prefetchQuery(previewQuery(a.id, folderId, version));
       }}
       swipe={
         canEdit

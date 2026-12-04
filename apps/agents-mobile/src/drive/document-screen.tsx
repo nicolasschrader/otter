@@ -34,6 +34,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SourceText } from "../chat/file-screen.tsx";
+import { forgetPage, openedPage, rememberPage, type Page } from "./pages.ts";
 import { toolbarMenuItems, openShare, useDocumentActions } from "./actions.tsx";
 
 /** A document (the web's `DocumentView`): its version as Drive previews it, and what to do with it. */
@@ -58,30 +59,18 @@ export function DocumentScreen() {
   // A video plays in the system's player, from Drive's file: it needs no preview.
   const video = a !== undefined && kindOf(a) === "videos" && version === null;
   const shown = version ?? current;
-  // Remembered when it loaded; past the cookie's life, stale and not used.
-  const page = useQuery({
-    queryKey: pageKey(id, shown),
-    queryFn: () => null as Page | null,
-    enabled: false,
-    staleTime: OPENED_FOR,
-    gcTime: OPENED_FOR,
-  });
-  const opened = page.isStale ? null : page.data;
+  // Chosen as it opens: where a page loads now is for the next opening.
+  const remembered = useMemo(() => openedPage(qc, id, shown), [qc, id, shown]);
+  const [refused, setRefused] = useState<Page | null>(null);
+  const opened = remembered !== refused ? remembered : null;
   const preview = useQuery({
     ...previewQuery(id, folder, shown),
     enabled: a !== undefined && !video && !opened,
   });
-  /** Where a page loaded from Drive's link: its own address, under this document's on that host. */
-  const remember = (link: string) => (href: string, type: string) => {
-    try {
-      const at = new URL(href);
-      if (at.origin === new URL(link).origin && at.pathname.startsWith(`/raw/a/${id}/`))
-        qc.setQueryData<Page>(pageKey(id, shown), { href, type });
-    } catch {
-      // Not an address: nothing to remember.
-    }
+  const forget = () => {
+    forgetPage(qc, id, shown);
+    setRefused(remembered);
   };
-  const forgetPage = () => qc.setQueryData<Page | null>(pageKey(id, shown), null);
 
   const reload = async () => {
     await qc.resetQueries({ queryKey: ["otter-drive", "preview", id] });
@@ -147,10 +136,10 @@ export function DocumentScreen() {
           a={a}
           url={opened.href}
           fresh
-          retry={forgetPage}
-          loaded={(_, type) => {
+          retry={forget}
+          loaded={(page) => {
             // The cookie it opened with is gone: Drive answers with something else.
-            if (type !== opened.type) forgetPage();
+            if (page.type !== opened.type) forget();
           }}
         />
       ) : a && preview.data ? (
@@ -159,7 +148,10 @@ export function DocumentScreen() {
           folderId={folder}
           preview={preview.data}
           version={shown}
-          remember={"url" in preview.data ? remember(preview.data.url) : () => {}}
+          remember={(page) => {
+            if (preview.data && "url" in preview.data)
+              rememberPage(qc, id, shown, preview.data.url, page);
+          }}
           // Drive's links last minutes: one older than that is waited on while it's asked for again.
           fresh={!(preview.isStale && preview.isFetching)}
           retry={() => void qc.resetQueries({ queryKey: ["otter-drive", "preview", id] })}
@@ -292,7 +284,7 @@ function Preview({
   version: number | null;
   fresh: boolean;
   retry: () => void;
-  remember: (href: string, type: string) => void;
+  remember: (page: Page) => void;
 }) {
   switch (preview.kind) {
     case "markdown":
@@ -422,15 +414,6 @@ const READY = "otter-drive:ready";
 
 const LOADED = `window === window.top && window.ReactNativeWebView.postMessage(["${READY}", location.href, document.contentType].join("\\n")); true;`;
 
-type Page = { href: string; type: string };
-const pageKey = (id: string, version: number | null) => ["otter-drive", "page", id, version];
-
-/**
- * How long a page opened here opens again from its own address, with no link and nothing asked of
- * Drive: the cookie its first opening left on Drive's content host lasts four hours.
- */
-const OPENED_FOR = 3.5 * 60 * 60_000;
-
 /**
  * A page, a site or a PDF, drawn here as Drive serves it: on Drive's host, with nothing of the
  * app's within its reach but a message that it has loaded; or a PDF kept here. Drive's link lasts
@@ -448,7 +431,7 @@ function Web({
   fresh: boolean;
   retry: () => void;
   /** Where it loaded, and what. */
-  loaded: (href: string, type: string) => void;
+  loaded: (page: Page) => void;
 }) {
   const theme = useTheme();
   const [src, setSrc] = useState(fresh ? url : null);
@@ -472,7 +455,7 @@ function Web({
             const [said, href = "", type = ""] = event.nativeEvent.data.split("\n");
             if (said !== READY || ready) return;
             setReady(true);
-            loaded(href, type);
+            loaded({ href, type });
           }}
           contentInsetAdjustmentBehavior="automatic"
           style={{ flex: 1, backgroundColor: "#fff" }}
