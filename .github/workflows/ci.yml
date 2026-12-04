@@ -45,54 +45,66 @@ jobs:
         with:
           script: |
             const isManual = context.eventName !== 'pull_request';
+            let runAll = isManual;
             let files = [];
             if (!isManual) {
-              const prFiles = await github.paginate(github.rest.pulls.listFiles, {
-                ...context.repo,
-                pull_number: context.payload.pull_request.number,
-                per_page: 100,
-              });
-              for (const file of prFiles) {
-                files.push(file.filename);
-                if (file.previous_filename) files.push(file.previous_filename);
+              try {
+                const prFiles = await github.paginate(github.rest.pulls.listFiles, {
+                  ...context.repo,
+                  pull_number: context.payload.pull_request.number,
+                  per_page: 100,
+                });
+                const expectedCount = context.payload.pull_request.changed_files ?? 0;
+                if (prFiles.length < expectedCount) {
+                  core.warning(`PR file list truncated (${prFiles.length}/${expectedCount}); running all checks.`);
+                  runAll = true;
+                } else {
+                  for (const file of prFiles) {
+                    files.push(file.filename);
+                    if (file.previous_filename) files.push(file.previous_filename);
+                  }
+                }
+              } catch (err) {
+                core.warning(`Could not list PR files (${err.message}); running all checks.`);
+                runAll = true;
               }
             }
 
-            const match = (re) => isManual || files.some((f) => re.test(f));
-            const docsOnly = /^(docs\/|changelog\/|\.agents\/|design\/)|(^|\/)README\.md$/;
+            const match = (re) => runAll || files.some((f) => re.test(f));
+            const docsOnly = /^(docs\/|changelog\/|\.agents\/)|(^|\/)README\.md$/;
             const nonWebDesktopOnly =
-              /^(apps\/(mail|agents)-mobile\/|packages\/(mobile|ui-native)\/|infra\/|extensions\/[^/]+\/mobile\/|extensions\/hermes\/gateway\/|native\/|docs\/|changelog\/|\.agents\/|design\/)|(^|\/)README\.md$/;
+              /^(apps\/(mail|agents)-mobile\/|packages\/(mobile|ui-native)\/|infra\/|extensions\/[^/]+\/mobile\/|extensions\/hermes\/gateway\/|native\/|docs\/|changelog\/|\.agents\/)|(^|\/)README\.md$/;
             const rootConfigs =
               /^(package\.json$|pnpm-(lock\.yaml|workspace\.yaml)$|patches\/|tsconfig.*\.json$|vite\.config\.|\.github\/(actions\/setup\/|workflows\/(ci|checks)\.yml$))/;
 
-            const code = isManual || files.some((f) => !docsOnly.test(f));
-            const build = isManual || files.some((f) => !nonWebDesktopOnly.test(f));
-            const core = match(/^(packages\/(core|contracts|shared)\/)/) || match(rootConfigs);
-            const relay =
+            const codeChanged = runAll || files.some((f) => !docsOnly.test(f));
+            const buildChanged = runAll || files.some((f) => !nonWebDesktopOnly.test(f));
+            const coreChanged = match(/^(packages\/(core|contracts|shared)\/)/) || match(rootConfigs);
+            const relayChanged =
               match(/^(infra\/relay\/|packages\/(core|contracts|shared)\/)/) || match(rootConfigs);
-            const mobileLicenses =
+            const mobileLicensesChanged =
               match(
-                /^(apps\/(mail|agents)-mobile\/|packages\/(mobile|ui-native)\/|third-party-licenses|scripts\/(export-mobile-licenses|lib\/third-party-licenses)\.ts$|(.+\/)?package\.json$)/,
+                /^(apps\/(mail|agents)-mobile\/|packages\/(core|client|contracts|mobile|shared|ui-native)\/|extensions\/(translation|hermes|openclaw|varys|claude|codex)\/|third-party-licenses|scripts\/(export-mobile-licenses|lib\/third-party-licenses)\.ts$|(.+\/)?package\.json$)/,
               ) || match(rootConfigs);
-            const translator = match(
+            const translatorChanged = match(
               /^(native\/translator\/|\.github\/actions\/select-xcode\/|\.github\/workflows\/ci\.yml$)/,
             );
-            const hermes = match(/^(extensions\/hermes\/gateway\/|\.github\/workflows\/ci\.yml$)/);
-            const pkg = match(
+            const hermesChanged = match(/^(extensions\/hermes\/gateway\/|\.github\/workflows\/ci\.yml$)/);
+            const packageChanged = match(
               /^(scripts\/(build-desktop-artifact|build-translator|build-notifier|notarize-mac|upload-sourcemaps)\.ts$|native\/|apps\/desktop\/(package\.json$|resources\/)|\.github\/actions\/(select-xcode|setup)\/|\.github\/workflows\/ci\.yml$)/,
             );
-            const ios = isManual && process.env.MANUAL_IOS === 'true';
+            const iosRequested = isManual && process.env.MANUAL_IOS === 'true';
 
             const outputs = {
-              code,
-              build,
-              core,
-              relay,
-              mobile_licenses: mobileLicenses,
-              translator,
-              hermes,
-              package: pkg,
-              ios,
+              code: codeChanged,
+              build: buildChanged,
+              core: coreChanged,
+              relay: relayChanged,
+              mobile_licenses: mobileLicensesChanged,
+              translator: translatorChanged,
+              hermes: hermesChanged,
+              package: packageChanged,
+              ios: iosRequested,
             };
             for (const [k, v] of Object.entries(outputs)) {
               core.info(`${k}=${v}`);
@@ -226,8 +238,8 @@ jobs:
       - name: Setup Expo workspace
         uses: ./.github/actions/setup
 
-      - name: Restore CocoaPods and React Native caches
-        uses: actions/cache/restore@v6
+      - name: Cache CocoaPods and React Native artifacts
+        uses: actions/cache@v6
         with:
           path: |
             ~/Library/Caches/CocoaPods
@@ -236,14 +248,13 @@ jobs:
           restore-keys: |
             ios-pods-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Restore Xcode compilation cache
-        uses: actions/cache/restore@v6
+      - name: Cache Xcode compilation cache
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/otter-${{ matrix.app }}-build/CompilationCache.noindex
           key: xcode-cas-sim-${{ matrix.app }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
             xcode-cas-sim-${{ matrix.app }}-
-            xcode-cas-release-${{ matrix.app }}-
 
       - name: Generate native project
         working-directory: ${{ matrix.dir }}

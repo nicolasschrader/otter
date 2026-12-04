@@ -111,15 +111,12 @@ jobs:
       - id: apps
         name: Choose the apps
         env:
-          EVENT: ${{ github.event_name }}
           CHANNEL: ${{ steps.source.outputs.channel }}
           APPS: ${{ inputs.apps }}
           VERSION: ${{ inputs.version }}
-          BEFORE: ${{ github.event.before }}
         run: >
           node scripts/release-plan.ts --github-output
-          --event "$EVENT" --channel "$CHANNEL" --apps "$APPS" --version "$VERSION"
-          --before "$BEFORE" --after "$GITHUB_SHA"
+          --channel "$CHANNEL" --apps "$APPS" --version "$VERSION"
 
       - id: meta
         name: Resolve release version
@@ -178,11 +175,15 @@ jobs:
         with:
           xcode-app: ${{ vars.XCODE_APP }}
 
+      - id: swift
+        name: Record Swift version
+        run: echo "version=$(swift --version | head -n 1 | shasum -a 256 | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
       - name: Cache native/translator build
         uses: actions/cache@v6
         with:
           path: native/translator/.build
-          key: translator-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/translator/**') }}
+          key: translator-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.version }}-${{ hashFiles('native/translator/**') }}
 
       - name: Cache Electron binaries
         uses: actions/cache@v6
@@ -404,7 +405,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
@@ -485,6 +486,7 @@ jobs:
     env:
       IOS_APP: mail
       APP_DIR: apps/mail-mobile
+      BUILD_TAG_PATTERN: "ios-v*"
       RUNTIME_VERSION: ${{ needs.iphone-plan.outputs.runtime }}
       OTTER_MAIL_RUNTIME_VERSION: ${{ needs.iphone-plan.outputs.runtime }}
       OTTER_MAIL_RELEASE_BUILD: "1"
@@ -517,6 +519,17 @@ jobs:
             echo "mode=build" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          for pattern in "$BUILD_TAG_PATTERN" "$UPDATE_TAG"; do
+            while IFS= read -r tag; do
+              [[ -z "$tag" ]] && continue
+              if target="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" &&
+                git merge-base --is-ancestor "$GITHUB_SHA" "$target"; then
+                echo "::notice::$tag ($target) already ships $GITHUB_SHA: skipping."
+                echo "mode=skip" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done < <(git tag --list "$pattern")
+          done
           node scripts/ios-runtime.ts --app "$IOS_APP" --github-output
 
       - name: Publish OTA update instead
@@ -527,18 +540,13 @@ jobs:
           OTTER_POSTHOG_KEY: ${{ vars.OTTER_POSTHOG_KEY }}
         run: |
           set -euo pipefail
-          if last="$(git rev-parse -q --verify "refs/tags/$UPDATE_TAG^{commit}")" &&
-            git merge-base --is-ancestor "$GITHUB_SHA" "$last"; then
-            echo "::notice::$last already shipped as this runtime's update: not publishing."
-            exit 0
-          fi
+          msg="$(git log -1 --pretty=%s "$GITHUB_SHA")"
+          npx --yes eas-cli@27.11.0 update --channel production --platform ios \
+            --message "$msg" --non-interactive
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -af "$UPDATE_TAG" -m "$UPDATE_TAG" "$GITHUB_SHA"
           git push -f origin "refs/tags/$UPDATE_TAG"
-          msg="$(git log -1 --pretty=%s "$GITHUB_SHA")"
-          npx --yes eas-cli@27.11.0 update --channel production --platform ios \
-            --message "$msg" --non-interactive
 
       - id: meta
         if: steps.recheck.outputs.mode == 'build'
@@ -732,6 +740,7 @@ jobs:
     env:
       IOS_APP: mail
       APP_DIR: apps/mail-mobile
+      BUILD_TAG_PATTERN: "ios-v*"
       RELEASE_APPS: iphone
       UPDATE_TAG: ios-update-${{ needs.iphone-plan.outputs.runtime }}
       OTTER_APP_VARIANT: production
@@ -754,7 +763,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           git fetch --tags --force origin
+          for pattern in "$BUILD_TAG_PATTERN" "$UPDATE_TAG"; do
+            while IFS= read -r tag; do
+              [[ -z "$tag" ]] && continue
+              if target="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" &&
+                git merge-base --is-ancestor "$GITHUB_SHA" "$target"; then
+                echo "::notice::$tag ($target) already ships $GITHUB_SHA: skipping."
+                echo "mode=skip" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done < <(git tag --list "$pattern")
+          done
           node scripts/ios-runtime.ts --app "$IOS_APP" --github-output
           if [[ "$(grep '^mode=' "$GITHUB_OUTPUT" | tail -n 1)" == "mode=build" ]]; then
             echo "::notice::A build with other native code finished meanwhile: building main instead."
@@ -768,18 +789,13 @@ jobs:
           OTTER_POSTHOG_KEY: ${{ vars.OTTER_POSTHOG_KEY }}
         run: |
           set -euo pipefail
-          if last="$(git rev-parse -q --verify "refs/tags/$UPDATE_TAG^{commit}")" &&
-            git merge-base --is-ancestor "$GITHUB_SHA" "$last"; then
-            echo "::notice::$last already shipped as this runtime's update: not publishing."
-            exit 0
-          fi
+          msg="$(git log -1 --pretty=%s "$GITHUB_SHA")"
+          npx --yes eas-cli@27.11.0 update --channel production --platform ios \
+            --message "$msg" --non-interactive
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -af "$UPDATE_TAG" -m "$UPDATE_TAG" "$GITHUB_SHA"
           git push -f origin "refs/tags/$UPDATE_TAG"
-          msg="$(git log -1 --pretty=%s "$GITHUB_SHA")"
-          npx --yes eas-cli@27.11.0 update --channel production --platform ios \
-            --message "$msg" --non-interactive
 
   agents-plan:
     name: Otter Agents, build or update
@@ -809,6 +825,7 @@ jobs:
     env:
       IOS_APP: agents
       APP_DIR: apps/agents-mobile
+      BUILD_TAG_PATTERN: "ios-agents-v*"
       RELEASE_APPS: agents
       UPDATE_TAG: ios-agents-update-${{ needs.agents-plan.outputs.runtime }}
       OTTER_APP_VARIANT: production
@@ -834,6 +851,7 @@ jobs:
     env:
       IOS_APP: agents
       APP_DIR: apps/agents-mobile
+      BUILD_TAG_PATTERN: "ios-agents-v*"
       RUNTIME_VERSION: ${{ needs.agents-plan.outputs.runtime }}
       OTTER_AGENTS_RUNTIME_VERSION: ${{ needs.agents-plan.outputs.runtime }}
       OTTER_AGENTS_RELEASE_BUILD: "1"

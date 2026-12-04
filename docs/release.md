@@ -29,7 +29,7 @@ writes its choice to the run's summary; the other apps' jobs are skipped.
 
 - **Scheduled (every 6 hours) and manual runs** (Actions → Release → Run workflow, or
   `gh workflow run release.yml`) ship each app that `main` has changed since that app's last
-  release or OTA update (its newest release or `ios-*-update-*` tag; the releases' own
+  release or OTA update (its newest release or `ios-update-*` / `ios-agents-update-*` tag; the releases' own
   version-bump commits don't count). When nothing changed, the run is a ~10s no-op. The Mac,
   Linux and web app is built from the whole repository, less what only another part ships:
   `apps/mail-mobile`, `apps/agents-mobile`, `packages/mobile`, `packages/ui-native`, `infra`

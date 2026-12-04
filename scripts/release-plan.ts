@@ -116,20 +116,7 @@ export function plan(request: Request): Record<App, boolean> {
   return { desktop: chosen("desktop"), iphone: chosen("iphone"), agents: chosen("agents") };
 }
 
-function git(args: readonly string[]): string {
-  return NodeChildProcess.execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
-}
-
 const lines = (text: string) => text.split("\n").filter(Boolean);
-
-function pushed(before: string, after: string): string[] | null {
-  if (/^0*$/.test(before)) return null;
-  try {
-    return lines(git(["diff", "--name-only", "--no-renames", before, after]));
-  } catch {
-    return null;
-  }
-}
 
 export const TAGS: Record<App, readonly string[]> = {
   desktop: ["v*-nightly.*", "v[0-9]*"],
@@ -165,12 +152,9 @@ export function unreleased(app: App, cwd = repoRoot): string[] | null {
 function main(): void {
   const { values } = parseArgs({
     options: {
-      event: { type: "string" },
       channel: { type: "string", default: "nightly" },
       apps: { type: "string", default: "auto" },
       version: { type: "string", default: "" },
-      before: { type: "string", default: "" },
-      after: { type: "string", default: "HEAD" },
       "github-output": { type: "boolean", default: false },
     },
   });
@@ -178,12 +162,11 @@ function main(): void {
     throw new Error(`Unknown release channel: ${values.channel}`);
   }
   const apps = values.apps.trim() || "auto";
-  const push = values.event === "push" ? pushed(values.before, values.after) : undefined;
   const release = plan({
     channel: values.channel,
     apps,
     version: values.version.trim(),
-    changed: (app) => (push === undefined ? unreleased(app) : push),
+    changed: (app) => unreleased(app),
   });
 
   const why =
@@ -191,9 +174,7 @@ function main(): void {
       ? "a stable release"
       : apps !== "auto"
         ? `apps=${apps}`
-        : values.event === "push"
-          ? "what this push changed"
-          : "what changed since each app's last release";
+        : "what changed since each app's last release";
   const summary = [
     `Releasing by ${why}:`,
     ...APPS.map((app) => `- ${NAMES[app]}: ${release[app] ? "yes" : "no"}`),
