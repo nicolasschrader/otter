@@ -250,6 +250,18 @@ export function CalendarPane() {
             />
           }
         />
+        <SettingsRow
+          {...searchableSetting("calendar-week-numbers")}
+          resetAction={reset(prefs, "showWeekNumbers", "show week numbers")}
+          description="In the week, day and month views, and the small month."
+          control={
+            <Switch
+              checked={prefs.showWeekNumbers}
+              onCheckedChange={(checked) => setCalendarPreference("showWeekNumbers", checked)}
+              aria-label="Show week numbers"
+            />
+          }
+        />
       </SettingsSection>
 
       <SettingsSection title="Events">

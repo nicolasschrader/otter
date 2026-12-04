@@ -1,4 +1,4 @@
-import { calendarPreferences } from "./preferences";
+import { calendarPreferences, type WeekStart } from "./preferences";
 
 export type CalendarMode = "day" | "week" | "month";
 
@@ -22,8 +22,7 @@ const LOCALE_WEEK_START: number = (() => {
 
 const WEEK_START_DAY = { sunday: 0, monday: 1, saturday: 6 } as const;
 
-export function weekStart(): number {
-  const chosen = calendarPreferences().weekStart;
+export function weekStart(chosen: WeekStart = calendarPreferences().weekStart): number {
   return chosen === "auto" ? LOCALE_WEEK_START : WEEK_START_DAY[chosen];
 }
 
@@ -41,9 +40,21 @@ export function addDays(date: Date, days: number): Date {
   return d;
 }
 
-export function startOfWeek(date: Date): Date {
+export function startOfWeek(date: Date, start = weekStart()): Date {
   const d = startOfDay(date);
-  return addDays(d, -((d.getDay() - weekStart() + 7) % 7));
+  return addDays(d, -((d.getDay() - start + 7) % 7));
+}
+
+/** ISO 8601 when weeks start on Monday (week 1 holds Jan 4); otherwise week 1 holds Jan 1. */
+export function weekNumber(date: Date, start = weekStart()): number {
+  const minimalDays = start === 1 ? 4 : 1;
+  const utc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const dow = new Date(utc).getUTCDay();
+  const ws = utc - ((dow - start + 7) % 7) * DAY;
+  const year = new Date(ws + (7 - minimalDays) * DAY).getUTCFullYear();
+  const anchor = Date.UTC(year, 0, minimalDays);
+  const w1 = anchor - ((new Date(anchor).getUTCDay() - start + 7) % 7) * DAY;
+  return 1 + Math.round((ws - w1) / (7 * DAY));
 }
 
 export function startOfMonth(date: Date): Date {
@@ -73,13 +84,19 @@ export function stepDays(date: Date, by: number, weekends = true): Date {
   return d;
 }
 
-export function visibleDays(mode: CalendarMode, date: Date, free = false, weekends = true): Date[] {
+export function visibleDays(
+  mode: CalendarMode,
+  date: Date,
+  free = false,
+  weekends = true,
+  start = weekStart(),
+): Date[] {
   if (mode === "day") return [startOfDay(date)];
   if (mode === "week") {
-    const first = stepDays(free ? startOfDay(date) : startOfWeek(date), 0, weekends);
+    const first = stepDays(free ? startOfDay(date) : startOfWeek(date, start), 0, weekends);
     return Array.from({ length: weekends ? 7 : 5 }, (_, i) => stepDays(first, i, weekends));
   }
-  const first = startOfWeek(startOfMonth(date));
+  const first = startOfWeek(startOfMonth(date), start);
   const last = new Date(date.getFullYear(), date.getMonth() + 1, 0);
   const weeks = Math.ceil((last.getTime() - first.getTime() + DAY) / (7 * DAY));
   const days = Array.from({ length: Math.max(weeks, 5) * 7 }, (_, i) => addDays(first, i));

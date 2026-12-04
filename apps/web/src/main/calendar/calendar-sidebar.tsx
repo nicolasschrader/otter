@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import {
   BookmarkPlusIcon,
   CheckIcon,
@@ -36,6 +36,8 @@ import {
   startOfMonth,
   startOfWeek,
   visibleDays,
+  weekNumber,
+  weekStart,
   type CalendarMode,
 } from "./dates";
 import {
@@ -91,12 +93,14 @@ function MiniMonth({ mode }: { mode: CalendarMode }) {
     setLastDate(date);
     setShown(startOfMonth(date));
   }
-  const weekends = useCalendarPreferences().showWeekends || mode === "day";
-  const first = startOfWeek(shown);
+  const { weekStart: weekStartPref, showWeekends, showWeekNumbers } = useCalendarPreferences();
+  const firstWeekday = weekStart(weekStartPref);
+  const weekends = showWeekends || mode === "day";
+  const first = startOfWeek(shown, firstWeekday);
   const days = Array.from({ length: 42 }, (_, i) => addDays(first, i));
   const inView = peek
-    ? visibleDays(mode, peek, true, weekends)
-    : visibleDays(mode, date, free, weekends);
+    ? visibleDays(mode, peek, true, weekends, firstWeekday)
+    : visibleDays(mode, date, free, weekends, firstWeekday);
   const viewFrom = inView[0].getTime();
   const viewTo = inView[inView.length - 1].getTime();
   const today = new Date();
@@ -128,7 +132,13 @@ function MiniMonth({ mode }: { mode: CalendarMode }) {
           <ChevronDownIcon className="size-3.5" />
         </MonthStep>
       </div>
-      <div className="grid grid-cols-7 text-center">
+      <div
+        className={cn(
+          "grid text-center",
+          showWeekNumbers ? "grid-cols-[22px_repeat(7,minmax(0,1fr))]" : "grid-cols-7",
+        )}
+      >
+        {showWeekNumbers ? <span aria-hidden /> : null}
         {days.slice(0, 7).map((d) => (
           <span key={d.getDay()} className="py-1 text-3xs text-sidebar-muted-foreground">
             {d.toLocaleDateString(undefined, { weekday: "narrow" })}
@@ -145,33 +155,46 @@ function MiniMonth({ mode }: { mode: CalendarMode }) {
           const col = i % 7;
           const opens = viewed && (col === 0 || !inView(days[i - 1]));
           const closes = viewed && (col === 6 || !inView(days[i + 1]));
+          const week = showWeekNumbers && col === 0 ? weekNumber(d, firstWeekday) : null;
           return (
-            <div
-              key={t}
-              className={cn(
-                "my-px flex h-[26px] items-center justify-center",
-                viewed && "bg-sidebar-row-selected",
-                opens && "rounded-l-md",
-                closes && "rounded-r-md",
-              )}
-            >
-              <button
-                type="button"
-                onClick={() => goTo(d)}
+            <Fragment key={t}>
+              {week !== null ? (
+                <button
+                  type="button"
+                  onClick={() => goTo(d)}
+                  title={`Week ${week}`}
+                  aria-label={`Week ${week}`}
+                  className="my-px mr-0.5 flex h-[26px] cursor-pointer items-center justify-center rounded-md text-3xs tabular-nums text-sidebar-muted-foreground/55 outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {week}
+                </button>
+              ) : null}
+              <div
                 className={cn(
-                  "flex size-[26px] cursor-pointer items-center justify-center rounded-md text-2xs tabular-nums outline-none",
-                  isToday
-                    ? "bg-calendar-today font-medium text-white"
-                    : viewed
-                      ? "text-sidebar-foreground"
-                      : outside
-                        ? "text-sidebar-muted-foreground/50 hover:bg-sidebar-row-hover"
-                        : "text-sidebar-foreground hover:bg-sidebar-row-hover",
+                  "my-px flex h-[26px] items-center justify-center",
+                  viewed && "bg-sidebar-row-selected",
+                  opens && "rounded-l-md",
+                  closes && "rounded-r-md",
                 )}
               >
-                {d.getDate()}
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => goTo(d)}
+                  className={cn(
+                    "flex h-[26px] w-full max-w-[26px] cursor-pointer items-center justify-center rounded-md text-2xs tabular-nums outline-none",
+                    isToday
+                      ? "bg-calendar-today font-medium text-white"
+                      : viewed
+                        ? "text-sidebar-foreground"
+                        : outside
+                          ? "text-sidebar-muted-foreground/50 hover:bg-sidebar-row-hover"
+                          : "text-sidebar-foreground hover:bg-sidebar-row-hover",
+                  )}
+                >
+                  {d.getDate()}
+                </button>
+              </div>
+            </Fragment>
           );
         })}
       </div>
