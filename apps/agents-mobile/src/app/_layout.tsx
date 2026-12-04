@@ -94,6 +94,7 @@ function App() {
       <Stack screenOptions={{ ...stack, headerShown: false }}>
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="settings" options={{ presentation: "modal", headerShown: false }} />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="welcome" />

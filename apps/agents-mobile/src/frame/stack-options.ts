@@ -1,4 +1,8 @@
-import { typeStyle, useTheme } from "@otter/ui-native/theme";
+import {
+  glassCoverOptions,
+  glassSheetOptions,
+  useGlassStackOptions,
+} from "@otter/ui-native/navigation";
 import type { ComponentProps } from "react";
 import type { Stack } from "expo-router";
 
@@ -8,36 +12,15 @@ export type ScreenOptions = Exclude<
 >;
 
 /**
- * Every stack's chrome: the title inline in Inter's headline, on the canvas, no hairline, the
- * back button its chevron alone. A screen sets its own title, toolbar and menus from inside
- * (`<Stack.Screen options>`, `<Stack.Toolbar>`). Untitled until it does: React Navigation
- * otherwise titles a screen by its route's file ("index", "settings/index") until the screen's
- * own options arrive, and a first screen with no title (Chats) keeps none.
+ * Every stack's chrome: transparent Liquid Glass header so lists scroll full-bleed beneath the
+ * floating back/toolbar pills, Inter headline title, minimal chevron.
  */
 export function useStackOptions(): ScreenOptions {
-  const theme = useTheme();
-  const title = typeStyle(theme, "lg", "semibold");
-  return {
-    title: "",
-    headerTintColor: theme.colors.foreground,
-    headerStyle: { backgroundColor: theme.colors.canvas },
-    headerShadowVisible: false,
-    headerTitleStyle: { fontFamily: title.fontFamily, fontSize: title.fontSize, fontWeight: "600" },
-    headerBackButtonDisplayMode: "minimal",
-    contentStyle: { backgroundColor: theme.colors.canvas },
-  };
+  return useGlassStackOptions();
 }
 
-/**
- * A sheet from the bottom, as SwiftUI's `.sheet`: full height unless `detents` says otherwise,
- * with its grabber (every sheet of the Swift app's has `.presentationDragIndicator(.visible)`).
- */
-export const sheet = (detents: number[] = [1]): ScreenOptions => ({
-  presentation: "formSheet",
-  sheetAllowedDetents: detents,
-  sheetGrabberVisible: true,
-  headerShown: false,
-});
+/** A native sheet from the bottom with grabber and floating glass header. */
+export const sheet = (detents: number[] = [1]): ScreenOptions => glassSheetOptions(detents);
 
 /** A screen over everything, as SwiftUI's `.fullScreenCover`: the browser. */
-export const cover: ScreenOptions = { presentation: "fullScreenModal", headerShown: false };
+export const cover: ScreenOptions = glassCoverOptions;

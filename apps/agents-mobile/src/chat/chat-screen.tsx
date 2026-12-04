@@ -68,8 +68,8 @@ import {
   useReanimatedKeyboardAnimation,
 } from "react-native-keyboard-controller";
 import Animated, {
-  FadeInDown,
-  FadeOutDown,
+  SlideInDown,
+  SlideOutDown,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -476,8 +476,8 @@ function Chat({ chat }: { chat: Conversation }) {
           ) : canWrite ? (
             // The composer sinks away as a call takes its place, and comes back as it ends.
             <Animated.View
-              entering={FadeInDown.duration(VOICE_SWAP.duration).easing(VOICE_SWAP.easing)}
-              exiting={FadeOutDown.duration(VOICE_SWAP.duration).easing(VOICE_SWAP.easing)}
+              entering={SlideInDown.duration(VOICE_SWAP.duration).easing(VOICE_SWAP.easing)}
+              exiting={SlideOutDown.duration(VOICE_SWAP.duration).easing(VOICE_SWAP.easing)}
             >
               <ComposerPanelContext value={keyboard.panel}>
                 <ChatFooter chatId={id} input={composer} />

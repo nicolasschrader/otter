@@ -8,27 +8,25 @@ import {
 import { syncLabel, useCombinedCounts, useLabels, useSyncStatus } from "@otter/client/mail/hooks";
 import { ALL_MAIL_LABEL_ID, folderName } from "@otter/client/mail/label-names";
 import type { MailAccount, MailLabel, MessageSummary } from "@otter/client/mail/types";
-import { Glass } from "@otter/ui-native/components/glass";
+import {
+  DockPill,
+  FLOATING_BAR_TUCKED_HEIGHT,
+  FLOATING_PILL_HEIGHT,
+  FloatingBar,
+} from "@otter/ui-native/components/floating-bar";
+import { Glass, GlassGroup } from "@otter/ui-native/components/glass";
+import { GlassCard, GlassCardRow, GlassPopover } from "@otter/ui-native/components/glass-popover";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
+import { MenuButton, type MenuAction } from "@otter/ui-native/components/menu-button";
 import { Text } from "@otter/ui-native/components/text";
 import { haptics } from "@otter/ui-native/haptics";
 import { alpha, useTheme } from "@otter/ui-native/theme";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  type EntryExitAnimationFunction,
-} from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { isCustomBox, type CustomBox, type Mailbox } from "../mail/mailboxes.ts";
 import { MailboxAvatar, mailPlaces, placeIcon } from "./mail-places.tsx";
-
-const pan = Gesture.Pan;
 
 export function MailButton({
   title,
@@ -68,192 +66,88 @@ export function MailButton({
   );
 }
 
+/**
+ * Otter Mail's bottom bar: split iOS 26/27 Liquid Glass bar over a smooth `EdgeFade` —
+ * a detached circular Liquid Glass mailbox selector on the left, paired with a floating
+ * Search + Compose glass pill on the right (Settings and Folder selection live at the top).
+ */
 export function MailBar({
   look,
-  stars,
-  label,
-  reading,
-  unread,
-  onMailbox,
-  onLabel,
-  onFolders,
+  mailboxes,
+  currentId,
+  hidden = false,
+  onPickMailbox,
+  onManageMailboxes,
   onSearch,
   onCompose,
-  onSettings,
-  onRecents,
+  onDrafts,
 }: {
   /** The mailbox's picture and name. */
   look: MailAccount;
-  /** Starred, or Flagged where its mail has flags. */
-  stars: boolean;
-  label: string;
-  reading: boolean;
-  unread: boolean;
-  onMailbox: () => void;
-  onLabel: (label: string) => void;
-  onFolders: () => void;
+  mailboxes: (Mailbox | CustomBox)[];
+  currentId: string;
+  hidden?: boolean;
+  onPickMailbox: (id: string) => void;
+  onManageMailboxes: () => void;
   onSearch: () => void;
   onCompose: () => void;
-  onSettings: () => void;
-  onRecents: (label: string) => void;
+  onDrafts: () => void;
 }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const mailboxName = getAccountDisplayName(look);
-  const [width, setWidth] = useState(0);
-  const [hover, setHover] = useState<number | null>(null);
-  useEffect(() => {
-    if (hover !== null) haptics.tap();
-  }, [hover]);
-  const hold = (label: string) => {
-    haptics.impact();
-    onRecents(label);
-  };
-  const tabs = [
-    {
-      title: "Inbox",
-      icon: "tray.fill",
-      run: () => onLabel("INBOX"),
-      onHold: () => hold("INBOX"),
-      dot: unread,
-    },
-    {
-      title: stars ? "Starred" : "Flagged",
-      icon: stars ? "star.fill" : "flag.fill",
-      run: () => onLabel("STARRED"),
-      onHold: () => hold("STARRED"),
-    },
-    { title: "All places", icon: "folder.fill", run: onFolders },
-    { title: "Settings", icon: "gearshape.fill", run: onSettings },
-  ] as const;
-  const selected = label === "INBOX" ? 0 : label === "STARRED" ? 1 : 2;
-  const lit = hover ?? selected;
-  const pill = useSharedValue(lit);
-  const shown = useSharedValue(reading ? 0 : 1);
-  useEffect(() => {
-    pill.set(withSpring(lit, { duration: 250, dampingRatio: 0.8 }));
-  }, [lit, pill]);
-  useEffect(() => {
-    shown.set(withSpring(reading ? 0 : 1, { duration: 300, dampingRatio: 0.9 }));
-  }, [reading, shown]);
-  const cell = width / tabs.length;
-  const pillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: pill.get() * cell + (cell - TAB_WIDTH) / 2 }],
+  const mailboxActions: MenuAction[] = mailboxes.map((entry) => ({
+    title: getAccountDisplayName(entry.look),
+    icon: isCustomBox(entry) ? "tray.2" : "envelope",
+    selected: entry.look.id === currentId,
+    onPress: () => onPickMailbox(entry.look.id),
   }));
-  // The tabs tuck under the pill while you read on, and the pill settles down to the edge.
-  const tuck = useAnimatedStyle(() => ({ height: TUCKED + (TABS_HEIGHT - TUCKED) * shown.get() }));
-  const tabsStyle = useAnimatedStyle(() => ({
-    opacity: shown.get(),
-    transform: [{ translateY: (1 - shown.get()) * 24 }],
-  }));
-  const perform = (index: number) => tabs[index]?.run();
-  const indexAt = (x: number) => {
-    "worklet";
-    return Math.max(0, Math.min(3, Math.floor(x / (width / 4))));
-  };
-  const slide = pan()
-    .enabled(width > 0)
-    .activeOffsetX([-12, 12])
-    .failOffsetY([-8, 8])
-    .onUpdate(({ x }) => {
-      "worklet";
-      scheduleOnRN(setHover, indexAt(x));
-    })
-    .onEnd(({ x, translationX }) => {
-      "worklet";
-      const end = indexAt(x);
-      if (end !== indexAt(x - translationX)) scheduleOnRN(perform, end);
-    })
-    .onFinalize(() => {
-      "worklet";
-      scheduleOnRN(setHover, null);
-    });
+
   return (
-    <View pointerEvents="box-none" style={[styles.bars, { paddingBottom: insets.bottom }]}>
-      <View
-        pointerEvents="none"
-        style={[styles.barBacking, { backgroundColor: theme.colors.canvas }]}
-      />
-      <Glass interactive style={styles.pill}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Mailbox, ${mailboxName}`}
-          accessibilityHint="Switches mailbox"
-          onPress={onMailbox}
-          style={styles.dockIcon}
-        >
-          <MailboxAvatar mailbox={look} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Search"
-          onPress={onSearch}
-          style={styles.search}
-        >
-          <Icon name="magnifyingglass" size={15} color="mutedForeground" />
-          <Text size="lg" color="mutedForeground" numberOfLines={1} style={{ flex: 1 }}>
-            Search {mailboxName}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Compose"
-          onPress={onCompose}
-          accessibilityActions={[{ name: "drafts", label: "Recent drafts" }]}
-          onAccessibilityAction={() => onRecents("DRAFT")}
-          onLongPress={() => hold("DRAFT")}
-          style={[styles.dockIcon, { backgroundColor: theme.colors.foreground }]}
-        >
-          <Icon name="square.and.pencil" size={16} tint={theme.colors.canvas} />
-        </Pressable>
-      </Glass>
-      <Animated.View pointerEvents={reading ? "none" : "box-none"} style={tuck}>
-        <GestureDetector gesture={slide}>
-          <Animated.View
-            style={[styles.tabs, tabsStyle]}
-            onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+    <FloatingBar
+      hidden={hidden}
+      pill={
+        <GlassGroup spacing={10} style={styles.splitRow}>
+          <MenuButton
+            accessibilityLabel={`Mailbox, ${mailboxName}`}
+            sections={[
+              mailboxActions,
+              [{ title: "Manage mailboxes", icon: "gearshape", onPress: onManageMailboxes }],
+            ]}
           >
-            {width > 0 && (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.tabPill,
-                  { backgroundColor: alpha(theme.colors.foreground, 0.07) },
-                  pillStyle,
-                ]}
-              />
-            )}
-            {tabs.map((tab, index) => {
-              const onHold = "onHold" in tab ? tab.onHold : undefined;
-              return (
-                <Pressable
-                  key={tab.title}
-                  accessibilityRole="button"
-                  accessibilityLabel={tab.title}
-                  accessibilityState={{ selected: lit === index }}
-                  accessibilityActions={onHold ? [{ name: "recent", label: "Recent" }] : undefined}
-                  onAccessibilityAction={onHold}
-                  onPress={tab.run}
-                  onLongPress={onHold}
-                  style={styles.tab}
-                >
-                  <View style={styles.tabIcon}>
-                    <Icon
-                      name={tab.icon}
-                      size={18}
-                      color={lit === index ? "foreground" : "mutedForeground"}
-                    />
-                    {"dot" in tab && tab.dot ? (
-                      <View style={[styles.inboxDot, { backgroundColor: theme.colors.primary }]} />
-                    ) : null}
-                  </View>
-                </Pressable>
-              );
-            })}
-          </Animated.View>
-        </GestureDetector>
-      </Animated.View>
-    </View>
+            <Glass interactive style={styles.mailboxButton}>
+              <MailboxAvatar mailbox={look} size={26} />
+            </Glass>
+          </MenuButton>
+          <DockPill style={styles.searchPill}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Search"
+              onPress={onSearch}
+              style={styles.search}
+            >
+              <Icon name="magnifyingglass" size={15} color="mutedForeground" />
+              <Text size="lg" color="mutedForeground" numberOfLines={1} style={{ flex: 1 }}>
+                Search {mailboxName}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Compose"
+              onPress={onCompose}
+              accessibilityActions={[{ name: "drafts", label: "Recent drafts" }]}
+              onAccessibilityAction={onDrafts}
+              onLongPress={() => {
+                haptics.impact();
+                onDrafts();
+              }}
+              style={[styles.dockIcon, { backgroundColor: theme.colors.foreground }]}
+            >
+              <Icon name="square.and.pencil" size={16} tint={theme.colors.canvas} />
+            </Pressable>
+          </DockPill>
+        </GlassGroup>
+      }
+    />
   );
 }
 
@@ -381,228 +275,31 @@ export function MailboxPicker({
   );
 }
 
-const spring = { duration: 400, dampingRatio: 0.85 };
-const TABS_HEIGHT = 44;
-const TUCKED = 8;
-const TAB_WIDTH = 58;
-
-/** Grows from the bar and back into it, as `.transition(.scale(scale: 0.6, anchor:))`. */
-const cardIn: EntryExitAnimationFunction = () => {
-  "worklet";
-  return {
-    initialValues: { opacity: 0, transform: [{ scale: 0.6 }] },
-    animations: { opacity: withSpring(1, spring), transform: [{ scale: withSpring(1, spring) }] },
-  };
-};
-const cardOut: EntryExitAnimationFunction = () => {
-  "worklet";
-  return {
-    initialValues: { opacity: 1, transform: [{ scale: 1 }] },
-    animations: {
-      opacity: withSpring(0, spring),
-      transform: [{ scale: withSpring(0.6, spring) }],
-    },
-  };
-};
-
-/** The bar's height over the safe area: the pill, and the tabs unless they're tucked away. */
-export const barHeight = (reading: boolean) => (reading ? 56 : 92);
+/** Height of the floating mail pill over the safe area. */
+export const MAIL_BAR_HEIGHT = FLOATING_BAR_TUCKED_HEIGHT;
 
 /** A card over the list, above the bar, at one end of it; tapping elsewhere closes it. */
 export function MailPopover({
   visible,
-  reading,
   align,
   onClose,
   children,
 }: {
   visible: boolean;
-  reading: boolean;
   align: "left" | "right";
   onClose: () => void;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
   return (
-    <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      {visible && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          onPress={onClose}
-          style={StyleSheet.absoluteFill}
-        />
-      )}
-      {visible && (
-        <Animated.View
-          accessibilityViewIsModal
-          entering={cardIn}
-          exiting={cardOut}
-          style={[
-            styles.popover,
-            {
-              bottom: insets.bottom + barHeight(reading) + 20,
-              alignItems: align === "left" ? "flex-start" : "flex-end",
-              transformOrigin: `bottom ${align}`,
-            },
-          ]}
-        >
-          {children}
-        </Animated.View>
-      )}
-    </View>
-  );
-}
-
-function CardRow({
-  title,
-  detail,
-  leading,
-  count,
-  dot,
-  selected,
-  indent = 0,
-  compact,
-  onPress,
-}: {
-  title: string;
-  detail?: string;
-  leading: ReactNode;
-  count?: number;
-  dot?: boolean;
-  selected?: boolean;
-  indent?: number;
-  compact?: boolean;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={detail ? `${title}, ${detail}` : title}
-      accessibilityValue={count ? { text: `${count}` } : undefined}
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        compact ? styles.compactRow : styles.cardRow,
-        { paddingLeft: (compact ? 10 : 12) + indent * 20 },
-        selected && { backgroundColor: alpha(theme.colors.foreground, 0.08) },
-        pressed && { opacity: 0.6 },
-      ]}
+    <GlassPopover
+      visible={visible}
+      bottom={insets.bottom + MAIL_BAR_HEIGHT + 12}
+      align={align}
+      onClose={onClose}
     >
-      {leading}
-      <View style={{ flex: 1 }}>
-        <Text
-          size={compact || detail ? "md" : "lg"}
-          weight={detail && selected ? "semibold" : "regular"}
-          numberOfLines={1}
-        >
-          {title}
-        </Text>
-        {detail ? (
-          <Text size="xs" color="mutedForeground" numberOfLines={1}>
-            {detail}
-          </Text>
-        ) : null}
-      </View>
-      {count ? (
-        <Text size="body" weight="medium" color="mutedForeground" tabular>
-          {count}
-        </Text>
-      ) : null}
-      {dot ? <View style={[styles.unreadDot, { backgroundColor: theme.colors.primary }]} /> : null}
-    </Pressable>
-  );
-}
-
-function CardDivider() {
-  const theme = useTheme();
-  return <View style={[styles.cardDivider, { backgroundColor: theme.colors.border }]} />;
-}
-
-function MailboxChoice({
-  mailbox: { look, account, alias },
-  current,
-  onPick,
-}: {
-  mailbox: Mailbox;
-  current: boolean;
-  onPick: () => void;
-}) {
-  const labels = useLabels(account.id, alias);
-  return (
-    <CardRow
-      title={getAccountDisplayName(look)}
-      detail={account.signedOut ? `${look.email} · Signed out` : look.email}
-      leading={<MailboxAvatar mailbox={look} size={26} />}
-      count={labels.data?.find(({ id }) => id === "INBOX")?.unread}
-      selected={current}
-      onPress={onPick}
-    />
-  );
-}
-
-function CustomChoice({
-  box: { look, custom, members },
-  current,
-  onPick,
-}: {
-  box: CustomBox;
-  current: boolean;
-  onPick: () => void;
-}) {
-  const [inbox] = useCombinedCounts([customFolderRules(members, "INBOX")]);
-  return (
-    <CardRow
-      title={getAccountDisplayName(look)}
-      detail={custom.mailboxes === "all" ? "Every mailbox" : members.map(memberName).join(", ")}
-      leading={<MailboxAvatar mailbox={look} size={26} />}
-      count={inbox?.unread}
-      selected={current}
-      onPress={onPick}
-    />
-  );
-}
-
-/** The mailboxes to switch between, with what's unread in each inbox; Settings' list at the end. */
-export function MailboxesCard({
-  mailboxes,
-  current,
-  onPick,
-  onManage,
-}: {
-  mailboxes: (Mailbox | CustomBox)[];
-  current: string;
-  onPick: (id: string) => void;
-  onManage: () => void;
-}) {
-  return (
-    <Glass shape={{ radius: 24 }} style={[styles.card, { width: 280 }]}>
-      {mailboxes.map((entry) =>
-        isCustomBox(entry) ? (
-          <CustomChoice
-            key={entry.look.id}
-            box={entry}
-            current={entry.look.id === current}
-            onPick={() => onPick(entry.look.id)}
-          />
-        ) : (
-          <MailboxChoice
-            key={entry.look.id}
-            mailbox={entry}
-            current={entry.look.id === current}
-            onPick={() => onPick(entry.look.id)}
-          />
-        ),
-      )}
-      <CardDivider />
-      <CardRow
-        compact
-        title="Mailboxes"
-        leading={<Icon name="gearshape" size={15} style={styles.cardIcon} />}
-        onPress={onManage}
-      />
-    </Glass>
+      {children}
+    </GlassPopover>
   );
 }
 
@@ -613,8 +310,8 @@ function placeCount(id: string, label: MailLabel | undefined) {
   return label?.unread;
 }
 
-/** Every place in the mailbox, under its picture and name. */
-export function PlacesCard({
+/** Native SwiftUI menu sections for selecting any folder/label in a mailbox. */
+export function useFolderMenuSections({
   mailbox,
   labels,
   selected,
@@ -626,64 +323,36 @@ export function PlacesCard({
   selected: string;
   onPick: (id: string) => void;
   onSync: () => void;
-}) {
+}): MenuAction[][] {
   const status = useSyncStatus(mailbox.account.id);
   const places = mailPlaces(mailbox.account, labels);
-  const rows = (items: typeof places.system, nested = false) =>
-    items.map(({ id, icon, title, label }) => (
-      <CardRow
-        key={id}
-        title={nested ? (title.split("/").at(-1) ?? title) : title}
-        indent={nested ? title.split("/").length - 1 : 0}
-        leading={<Icon name={icon} tint={label?.color?.backgroundColor} style={styles.placeIcon} />}
-        count={placeCount(id, label)}
-        selected={id === selected}
-        onPress={() => onPick(id)}
-      />
-    ));
-  return (
-    <Glass shape={{ radius: 28 }} style={styles.placesCard}>
-      <View style={styles.placesHeader}>
-        <MailboxAvatar mailbox={mailbox.look} size={24} />
-        <Text size="lg" weight="semibold" numberOfLines={1} accessibilityRole="header">
-          {getAccountDisplayName(mailbox.look)}
-        </Text>
-      </View>
-      <CardDivider />
-      <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={{ flexGrow: 0 }}>
-        <View style={{ padding: 8, gap: 2 }}>
-          {rows(places.system)}
-          {places.folders.length > 0 && (
-            <Text size="body" color="mutedForeground" style={styles.section}>
-              {places.folderTitle}
-            </Text>
-          )}
-          {rows(places.folders, true)}
-          {places.categories.length > 0 && (
-            <Text size="body" color="mutedForeground" style={styles.section}>
-              Categories
-            </Text>
-          )}
-          {rows(places.categories)}
-          {!mailbox.account.signedOut && (
-            <>
-              <CardDivider />
-              <CardRow
-                title="Sync now"
-                detail={status ? syncLabel(status) : undefined}
-                leading={<Icon name="arrow.clockwise" style={styles.placeIcon} />}
-                onPress={onSync}
-              />
-            </>
-          )}
-        </View>
-      </ScrollView>
-    </Glass>
-  );
+  const toAction = (entry: (typeof places.system)[number]): MenuAction => {
+    const count = placeCount(entry.id, entry.label);
+    return {
+      title: count ? `${entry.title} (${count})` : entry.title,
+      icon: entry.icon,
+      selected: entry.id === selected,
+      onPress: () => onPick(entry.id),
+    };
+  };
+  return [
+    places.system.map(toAction),
+    places.folders.map(toAction),
+    places.categories.map(toAction),
+    mailbox.account.signedOut
+      ? []
+      : [
+          {
+            title: status ? `Sync now · ${syncLabel(status)}` : "Sync now",
+            icon: "arrow.clockwise",
+            onPress: onSync,
+          },
+        ],
+  ];
 }
 
-/** A custom mailbox's folders, each counting all of its mailboxes'. */
-export function CustomPlacesCard({
+/** Native SwiftUI menu sections for selecting any folder in a custom mailbox. */
+export function useCustomFolderMenuSections({
   box,
   selected,
   onPick,
@@ -691,34 +360,23 @@ export function CustomPlacesCard({
   box: CustomBox;
   selected: string;
   onPick: (id: string) => void;
-}) {
+}): MenuAction[][] {
   const stars = customStars(box);
   const counts = useCombinedCounts(
     CUSTOM_MAILBOX_FOLDERS.map((id) => customFolderRules(box.members, id)),
   );
-  return (
-    <Glass shape={{ radius: 28 }} style={styles.placesCard}>
-      <View style={styles.placesHeader}>
-        <MailboxAvatar mailbox={box.look} size={24} />
-        <Text size="lg" weight="semibold" numberOfLines={1} accessibilityRole="header">
-          {getAccountDisplayName(box.look)}
-        </Text>
-      </View>
-      <CardDivider />
-      <View style={{ padding: 8, gap: 2 }}>
-        {CUSTOM_MAILBOX_FOLDERS.map((id, index) => (
-          <CardRow
-            key={id}
-            title={customFolderName(id, stars)}
-            leading={<Icon name={placeIcon(id, stars)} style={styles.placeIcon} />}
-            count={id === "DRAFT" ? counts[index]?.total : counts[index]?.unread}
-            selected={id === selected}
-            onPress={() => onPick(id)}
-          />
-        ))}
-      </View>
-    </Glass>
-  );
+  return [
+    CUSTOM_MAILBOX_FOLDERS.map((id, index) => {
+      const count = id === "DRAFT" ? counts[index]?.total : counts[index]?.unread;
+      const name = customFolderName(id, stars);
+      return {
+        title: count ? `${name} (${count})` : name,
+        icon: placeIcon(id, stars),
+        selected: id === selected,
+        onPress: () => onPick(id),
+      };
+    }),
+  ];
 }
 
 /** Starred where any of its mailboxes has stars, Flagged where they all have flags. */
@@ -729,7 +387,7 @@ export const customStars = (box: CustomBox) =>
 export const customFolderName = (id: string, stars: boolean) =>
   folderName(id, { ...capabilitiesOf(undefined), stars }) ?? id;
 
-/** What's newest in Inbox, Starred or Drafts, and a new message. */
+/** What's newest in Drafts, plus New message (long-press Compose). */
 export function RecentsCard({
   folder,
   messages,
@@ -742,9 +400,9 @@ export function RecentsCard({
   onCompose: () => void;
 }) {
   return (
-    <Glass shape={{ radius: 22 }} style={[styles.card, { width: 250 }]}>
+    <GlassCard radius={22} style={{ width: 250, padding: 6 }}>
       {messages.slice(0, 5).map((message) => (
-        <CardRow
+        <GlassCardRow
           key={message.threadId}
           compact
           title={message.subject || "(No subject)"}
@@ -759,20 +417,34 @@ export function RecentsCard({
           onPress={() => onOpen(message)}
         />
       ))}
-      <CardRow
+      <GlassCardRow
         compact
         title="New message"
         leading={<Icon name="square.and.pencil" size={14} style={styles.recentIcon} />}
         onPress={onCompose}
       />
-    </Glass>
+    </GlassCard>
   );
 }
 
+// Keep unused imports out of bundle — helper re-exported if needed elsewhere.
+export { memberName, useLabels };
+
 const styles = StyleSheet.create({
-  bars: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  barBacking: { position: "absolute", left: 0, right: 0, top: 24, bottom: 0 },
-  pill: { flexDirection: "row", alignItems: "center", padding: 5, gap: 4, marginHorizontal: 16 },
+  splitRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  mailboxButton: {
+    width: FLOATING_PILL_HEIGHT,
+    height: FLOATING_PILL_HEIGHT,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  searchPill: {
+    flex: 1,
+  },
   dockIcon: {
     width: 38,
     height: 38,
@@ -785,26 +457,9 @@ const styles = StyleSheet.create({
     minHeight: 38,
     flexDirection: "row",
     alignItems: "center",
-    paddingLeft: 6,
+    paddingLeft: 12,
     gap: 8,
   },
-  tabs: {
-    height: 40,
-    marginTop: 4,
-    marginHorizontal: 32,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  tabPill: { position: "absolute", left: 0, width: TAB_WIDTH, height: 34, borderRadius: 17 },
-  tab: { flex: 1, minHeight: 40, alignItems: "center", justifyContent: "center" },
-  tabIcon: {
-    width: 58,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  inboxDot: { position: "absolute", width: 8, height: 8, borderRadius: 4, top: 5, right: 15 },
   button: {
     minWidth: 44,
     height: 44,
@@ -829,37 +484,7 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   sheetRows: { paddingHorizontal: 8, paddingBottom: 12 },
-  popover: { position: "absolute", left: 16, right: 16 },
-  card: { padding: 5 },
-  cardRow: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingRight: 12,
-    borderRadius: 16,
-    borderCurve: "continuous",
-  },
-  compactRow: {
-    minHeight: 36,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingRight: 10,
-  },
-  cardDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 10, marginVertical: 4 },
-  cardIcon: { width: 26 },
   recentIcon: { width: 18 },
-  placeIcon: { width: 24 },
-  unreadDot: { width: 7, height: 7, borderRadius: 4 },
-  placesCard: { width: "100%", maxWidth: 340, maxHeight: 520, overflow: "hidden" },
-  placesHeader: {
-    height: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 16,
-  },
   sheetRow: {
     minHeight: 46,
     flexDirection: "row",
@@ -868,5 +493,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 18,
   },
-  section: { marginHorizontal: 12, marginTop: 12, marginBottom: 4 },
 });

@@ -25,6 +25,7 @@ export function Toast({ text, icon = "checkmark.circle", action, onPress }: Toas
       style={{ paddingHorizontal: 24 }}
     >
       <Glass
+        interactive={Boolean(onPress)}
         style={{
           flexDirection: "row",
           alignItems: "center",

@@ -7,7 +7,7 @@ import type { MessageSummary } from "@otter/client/mail/types";
 import { Button } from "@otter/ui-native/components/button";
 import { Chip } from "@otter/ui-native/components/chip";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
-import { Glass } from "@otter/ui-native/components/glass";
+import { Glass, GlassGroup } from "@otter/ui-native/components/glass";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
@@ -96,7 +96,7 @@ export function SearchScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={styles.header}>
+      <GlassGroup spacing={10} style={styles.header}>
         <Glass interactive style={styles.search}>
           <Icon size={17} name="magnifyingglass" color="mutedForeground" />
           <TextInput
@@ -126,10 +126,10 @@ export function SearchScreen() {
             </Pressable>
           )}
         </Glass>
-        <Glass shape="circle">
+        <Glass shape="circle" interactive>
           <MailButton title="Close search" icon="xmark" onPress={() => router.back()} />
         </Glass>
-      </View>
+      </GlassGroup>
       {mailbox && enabled.length > 1 && (
         <View style={styles.mailbox}>
           <Chip

@@ -7,7 +7,7 @@ import { useTheme } from "@otter/ui-native/theme";
 import { router } from "expo-router";
 import { memo, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
-import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
+import Animated, { LinearTransition, SlideInDown, SlideOutDown } from "react-native-reanimated";
 
 import { useHasBrowser } from "./browser-source.ts";
 
@@ -36,12 +36,12 @@ export const WorkingControl = memo(function WorkingControl({ chatId }: { chatId:
   if (!clock && !browser && queued === 0) return null;
   return (
     <Animated.View
-      entering={FadeIn.duration(200)}
-      exiting={FadeOut.duration(200)}
+      entering={SlideInDown.duration(200)}
+      exiting={SlideOutDown.duration(180)}
       layout={LinearTransition.duration(200)}
       style={{ alignSelf: "center", marginBottom: 4 }}
     >
-      <Glass style={{ height: 38, flexDirection: "row", alignItems: "center" }}>
+      <Glass interactive style={{ height: 38, flexDirection: "row", alignItems: "center" }}>
         {clock ? (
           <Text size="body" weight="medium" tabular style={{ paddingHorizontal: 14 }}>
             {clock}

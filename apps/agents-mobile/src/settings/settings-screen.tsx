@@ -18,7 +18,6 @@ import { Alert, Linking, Pressable, View } from "react-native";
 
 import { DEV_TOOLS, usageAvailable } from "../core.ts";
 import { DriveSettingsRow } from "../drive/drive-settings.tsx";
-import { useBottomBarInset } from "../frame/tab-root.tsx";
 import { chooseScheme, schemeChoice, type SchemeChoice } from "../frame/theme-preference.ts";
 import { AgentsSection } from "./agents-section.tsx";
 import { PickerRow } from "./menus.tsx";
@@ -35,13 +34,19 @@ const subscribeScheme = (listener: () => void) =>
 
 /** Settings (SettingsScreen.swift): the account, your agents, Otter Drive, chat, color scheme, notifications, about. */
 export function SettingsScreen() {
-  const inset = useBottomBarInset();
   const scheme = useSyncExternalStore(subscribeScheme, schemeChoice);
   const version = useVersionRow();
   return (
     <>
       <Stack.Screen options={{ title: "Settings" }} />
-      <SettingsPage contentInset={{ bottom: inset }} scrollIndicatorInsets={{ bottom: inset }}>
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.Button
+          icon="xmark"
+          accessibilityLabel="Close"
+          onPress={() => router.back()}
+        />
+      </Stack.Toolbar>
+      <SettingsPage>
         <SettingsSection>
           <AccountRow />
         </SettingsSection>

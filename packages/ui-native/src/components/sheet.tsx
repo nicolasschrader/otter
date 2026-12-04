@@ -2,7 +2,11 @@ import { useState, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 
 import { IconButton } from "./button.tsx";
+import { EdgeFade } from "./glass.tsx";
 import { Text } from "./text.tsx";
+
+/** Height of a sheet's floating glass header row. */
+export const SHEET_HEADER_HEIGHT = 68;
 
 export type SheetProps = {
   title: string;
@@ -24,11 +28,9 @@ export type SheetProps = {
 };
 
 /**
- * What a sheet's content sits in, as the Swift app's sheets: the title in the middle, a glass ×
- * and a prominent ✓ beside it, then the grouped content. The route presents it (a form sheet
- * with its detents); this draws inside. The header and the scroll view are the screen's own
- * children, the header not collapsable: react-native-screens sizes a form sheet's scroll view
- * by the view before it.
+ * Shared iOS sheet chrome: floating circular Liquid Glass × and prominent ✓ flanking the centered
+ * title over a smooth top `EdgeFade`, so scrolled content passes beneath and refracts through the
+ * glass controls.
  */
 export function Sheet({
   title,
@@ -43,63 +45,85 @@ export function Sheet({
   children,
 }: SheetProps) {
   const [side, setSide] = useState(44);
-  const body = { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 32, gap: 18 };
+  const body = {
+    paddingHorizontal: 18,
+    paddingTop: SHEET_HEADER_HEIGHT + 8,
+    paddingBottom: 32,
+    gap: 18,
+  };
   return (
-    <>
-      <View
-        collapsable={false}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          paddingHorizontal: 16,
-          paddingTop: 16,
-          paddingBottom: 8,
-          minHeight: 60,
-        }}
-      >
-        <View style={{ width: side }}>
-          {onCancel ? (
-            <IconButton icon="xmark" label={cancelLabel} tint={tint} onPress={onCancel} />
-          ) : null}
-        </View>
-        <Text
-          size="lg"
-          weight="semibold"
-          accessibilityRole="header"
-          numberOfLines={1}
-          style={{ flex: 1, textAlign: "center" }}
-        >
-          {title}
-        </Text>
-        {trailing ? (
-          <View
-            style={{ minWidth: 44, alignItems: "flex-end" }}
-            onLayout={(event) => setSide(Math.max(44, event.nativeEvent.layout.width))}
-          >
-            {trailing}
-          </View>
-        ) : (
-          <View style={{ width: 44 }}>
-            {onDone ? (
-              <IconButton
-                icon="checkmark"
-                label={doneLabel}
-                variant="glass-prominent"
-                tint={tint}
-                disabled={doneDisabled}
-                onPress={onDone}
-              />
-            ) : null}
-          </View>
-        )}
-      </View>
+    <View style={{ flex: 1 }}>
       {scrolls ? (
-        <ScrollView keyboardDismissMode="interactive" contentContainerStyle={body}>
+        <ScrollView
+          keyboardDismissMode="interactive"
+          scrollIndicatorInsets={{ top: SHEET_HEADER_HEIGHT }}
+          contentContainerStyle={body}
+        >
           {children}
         </ScrollView>
       ) : (
-        <View style={[body, { flex: 1 }]}>{children}</View>
+        <View style={{ flex: 1, paddingHorizontal: 18 }}>{children}</View>
       )}
-    </>
+      <View
+        collapsable={false}
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 10,
+        }}
+      >
+        <EdgeFade edge="top" height={SHEET_HEADER_HEIGHT + 20} strength={0.94} />
+        <View
+          pointerEvents="box-none"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            paddingHorizontal: 16,
+            paddingTop: 16,
+            paddingBottom: 8,
+            minHeight: SHEET_HEADER_HEIGHT,
+          }}
+        >
+          <View style={{ width: side }}>
+            {onCancel ? (
+              <IconButton icon="xmark" label={cancelLabel} tint={tint} onPress={onCancel} />
+            ) : null}
+          </View>
+          <Text
+            size="lg"
+            weight="semibold"
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={{ flex: 1, textAlign: "center" }}
+          >
+            {title}
+          </Text>
+          {trailing ? (
+            <View
+              style={{ minWidth: 44, alignItems: "flex-end" }}
+              onLayout={(event) => setSide(Math.max(44, event.nativeEvent.layout.width))}
+            >
+              {trailing}
+            </View>
+          ) : (
+            <View style={{ width: 44 }}>
+              {onDone ? (
+                <IconButton
+                  icon="checkmark"
+                  label={doneLabel}
+                  variant="glass-prominent"
+                  tint={tint}
+                  disabled={doneDisabled}
+                  onPress={onDone}
+                />
+              ) : null}
+            </View>
+          )}
+        </View>
+      </View>
+    </View>
   );
 }

@@ -9,6 +9,7 @@
     "./theme": "./src/theme.ts",
     "./haptics": "./src/haptics.ts",
     "./accessibility": "./src/accessibility.ts",
+    "./navigation": "./src/navigation.ts",
     "./components/*": "./src/components/*.tsx",
     "./fonts/*": "./fonts/*"
   },
@@ -16,6 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@expo/ui": "~58.0.29",
     "@types/react": "catalog:",
     "expo": "catalog:",
     "expo-glass-effect": "catalog:",
@@ -33,6 +35,7 @@
     "typescript": "catalog:"
   },
   "peerDependencies": {
+    "@expo/ui": "*",
     "expo": "*",
     "expo-glass-effect": "*",
     "expo-haptics": "*",

@@ -172,13 +172,20 @@ function PlaceScreen({
             <Stack.Toolbar.Menu inline>
               <Stack.Toolbar.MenuAction
                 icon="gearshape"
-                onPress={() => router.navigate("/settings/drive")}
+                onPress={() => router.push("/settings/drive")}
               >
                 Otter Drive settings
               </Stack.Toolbar.MenuAction>
             </Stack.Toolbar.Menu>
           ) : null}
         </Stack.Toolbar.Menu>
+        {root ? (
+          <Stack.Toolbar.Button
+            icon="gearshape"
+            accessibilityLabel="Settings"
+            onPress={() => router.push("/settings")}
+          />
+        ) : null}
       </Stack.Toolbar>
       <View style={{ flex: 1, backgroundColor: theme.colors.canvas }}>
         <FlashList

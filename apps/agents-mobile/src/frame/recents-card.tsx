@@ -4,10 +4,9 @@ import { chatsWaitingOnYou, draftPreview } from "@otter/client/agents/chat-list"
 import { hasDraft, isBlank, useChats } from "@otter/client/agents/chat-store";
 import { useUpdateAgents } from "@otter/client/agents/agent-settings";
 import { BadgeDot } from "@otter/ui-native/components/badge";
-import { Glass } from "@otter/ui-native/components/glass";
+import { GlassCard, GlassCardRow } from "@otter/ui-native/components/glass-popover";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
 import { Spinner } from "@otter/ui-native/components/spinner";
-import { Text } from "@otter/ui-native/components/text";
 import { haptics } from "@otter/ui-native/haptics";
 import {
   SHARED,
@@ -17,8 +16,7 @@ import {
 import { topOf } from "@otter/extension-otter-drive/shared/documents";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
 import type { Card } from "./frame-store.ts";
@@ -70,7 +68,7 @@ function useContents(card: Card): Contents {
             updateAgents({ selected: p.id });
           },
         })),
-        new: { title: "Your agents", icon: "gearshape", open: () => router.navigate("/settings") },
+        new: { title: "Your agents", icon: "gearshape", open: () => router.push("/settings") },
       };
     case "drafts":
       return {
@@ -158,15 +156,6 @@ function useContents(card: Card): Contents {
           })),
       };
     }
-    case "settings":
-      return {
-        items: usable.slice(0, 5).map((p) => ({
-          id: p.id,
-          title: p.name,
-          agent: p.id,
-          open: () => router.navigate({ pathname: "/settings/agents/[id]", params: { id: p.id } }),
-        })),
-      };
   }
 }
 
@@ -185,44 +174,9 @@ function StatusMark({ status }: { status: Status | undefined }) {
   }
 }
 
-function Row({
-  title,
-  icon,
-  status,
-  onPress,
-}: {
-  title: string;
-  icon: ReactNode;
-  status?: Status;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityState={{ selected: status === "chosen" }}
-      style={({ pressed }) => ({
-        height: 36,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        paddingHorizontal: 10,
-        opacity: pressed ? 0.5 : 1,
-      })}
-    >
-      <View style={{ width: 18, alignItems: "center" }}>{icon}</View>
-      <Text size="sm" numberOfLines={1} style={{ flex: 1 }}>
-        {title}
-      </Text>
-      <StatusMark status={status} />
-    </Pressable>
-  );
-}
-
 /**
- * Claude's tabs (BottomBar.swift's `TabRecentsCard`): what was in a tab lately, and a new one of
- * it at the bottom; the same card lists your agents and your drafts.
+ * What was in a tab lately, and a new one of it at the bottom; the same shared Liquid Glass card
+ * lists your agents and your drafts.
  */
 export function RecentsCard({ card, close }: { card: Card; close: () => void }) {
   const { items, new: fresh } = useContents(card);
@@ -231,37 +185,46 @@ export function RecentsCard({ card, close }: { card: Card; close: () => void }) 
     open();
   };
   return (
-    <Glass shape={{ radius: 22 }} style={{ width: 236, padding: 5 }}>
+    <GlassCard radius={22} style={{ width: 244, padding: 6 }}>
       {items.map((item) => (
-        <Row
+        <GlassCardRow
           key={item.id}
+          compact
           title={item.title}
-          status={item.status}
-          icon={
-            item.icon ? (
-              <Icon name={item.icon} size={14} color="mutedForeground" />
-            ) : (
-              <AgentAvatar agent={item.agent} size={16} />
-            )
+          selected={item.status === "chosen"}
+          leading={
+            <View style={{ width: 18, alignItems: "center" }}>
+              {item.icon ? (
+                <Icon name={item.icon} size={14} color="mutedForeground" />
+              ) : (
+                <AgentAvatar agent={item.agent} size={16} />
+              )}
+            </View>
           }
+          trailing={<StatusMark status={item.status} />}
           onPress={() => pick(item.open)}
         />
       ))}
       {fresh ? (
-        <Row
+        <GlassCardRow
+          compact
           title={fresh.title}
-          icon={<Icon name={fresh.icon} size={15} />}
+          leading={
+            <View style={{ width: 18, alignItems: "center" }}>
+              <Icon name={fresh.icon} size={15} />
+            </View>
+          }
           onPress={() => pick(fresh.open)}
         />
       ) : null}
-    </Glass>
+    </GlassCard>
   );
 }
 
 /** Where a card stands over the bar: under the tab held, or at the ask bar's ends. */
-export const cardAlignment = (card: Card) =>
+export const cardAlignment = (card: Card): "left" | "center" | "right" =>
   card.kind === "agents" || (card.kind === "recents" && card.tab === TABS[0].id)
-    ? "flex-start"
-    : card.kind === "recents" && (card.tab === "scheduled" || card.tab === "drive")
+    ? "left"
+    : card.kind === "recents" && card.tab === "scheduled"
       ? "center"
-      : "flex-end";
+      : "right";

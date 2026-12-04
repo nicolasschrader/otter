@@ -39,7 +39,7 @@ import { FlashList } from "@shopify/flash-list";
 import { Stack, router } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActionSheetIOS, Pressable, RefreshControl, ScrollView, View } from "react-native";
-import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from "react-native-reanimated";
+import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
@@ -330,6 +330,11 @@ export function ChatsScreen() {
                 </Stack.Toolbar.MenuAction>
               ) : null}
             </Stack.Toolbar.Menu>
+            <Stack.Toolbar.Button
+              icon="gearshape"
+              accessibilityLabel="Settings"
+              onPress={() => router.push("/settings")}
+            />
           </Stack.Toolbar>
         </>
       )}
@@ -474,8 +479,8 @@ export function ChatsScreen() {
         </Animated.View>
       ) : undo.length > 0 ? (
         <Animated.View
-          entering={FadeIn.duration(200)}
-          exiting={FadeOut.duration(200)}
+          entering={SlideInDown.duration(200)}
+          exiting={SlideOutDown.duration(180)}
           style={{ position: "absolute", left: 0, right: 0, bottom: insets.bottom + barInset + 8 }}
         >
           <Toast
@@ -593,7 +598,7 @@ function ShelfEmpty({
         line="Chats run on your agents: Hermes, OpenClaw or varys, as many as you like. Add them in Settings › Agents."
       >
         <Pressable
-          onPress={() => router.navigate("/settings")}
+          onPress={() => router.push("/settings")}
           accessibilityRole="button"
           style={{
             marginTop: 8,

@@ -115,6 +115,7 @@ function Camera({
             }}
           />
           <Glass
+            variant="clear"
             shape={{ radius: 20 }}
             style={{
               position: "absolute",

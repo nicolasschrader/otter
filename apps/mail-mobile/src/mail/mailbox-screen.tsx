@@ -7,14 +7,15 @@ import { groupMessagesByDay } from "@otter/client/mail/rows";
 import type { MessageSummary, SyncStatus } from "@otter/client/mail/types";
 import { startup } from "@otter/mobile/start";
 import { Button } from "@otter/ui-native/components/button";
+import { Chip } from "@otter/ui-native/components/chip";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
-import { Glass } from "@otter/ui-native/components/glass";
+import { Glass, GlassGroup } from "@otter/ui-native/components/glass";
 import { Icon } from "@otter/ui-native/components/icon";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
-import { alpha, useTheme } from "@otter/ui-native/theme";
+import { useTheme } from "@otter/ui-native/theme";
 import { FlashList, type FlashListRef, type ListRenderItemInfo } from "@shopify/flash-list";
-import { Link, useRouter } from "expo-router";
+import { Link, Stack, useRouter } from "expo-router";
 import {
   useCallback,
   useEffect,
@@ -26,18 +27,19 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { LayoutAnimation, Pressable, StyleSheet, View } from "react-native";
+import { LayoutAnimation, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated, {
-  FadeIn,
-  FadeOut,
   LayoutAnimationConfig,
+  SlideInDown,
+  SlideOutDown,
   useAnimatedStyle,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { autoBenchmark, benchmarkAccountId } from "../core.ts";
-import { MailButton, MailPopover, PlacesCard } from "../frame/mail-bar.tsx";
+import { MAIL_BAR_HEIGHT, MailButton, useFolderMenuSections } from "../frame/mail-bar.tsx";
+import { placeIcon } from "../frame/mail-places.tsx";
 import { MenuButton, type MenuAction } from "../frame/menu-button.tsx";
 import { setPlace } from "../frame/navigation.ts";
 import { UsageCard } from "../frame/usage-card.tsx";
@@ -75,8 +77,8 @@ const leavesList = new Set<MailAction>([
   "discard",
 ]);
 /** Selecting swaps the bar for the selection's, as SwiftUI's `.smooth(duration: 0.18)`. */
-export const barIn = FadeIn.duration(180);
-export const barOut = FadeOut.duration(180);
+export const barIn = SlideInDown.duration(200);
+export const barOut = SlideOutDown.duration(180);
 const unread = (message: MessageSummary) => message.threadUnread ?? message.unread;
 const syncFlags = ({ signInNeeded, syncing }: SyncStatus) => ({ signInNeeded, syncing });
 
@@ -89,12 +91,8 @@ function messageRow(message: MessageSummary): Row {
   return row;
 }
 
-/** What a list shares with the home around it: the folders card, the bar tucking away, the selection. */
+/** What a list shares with the home around it: the multi-select state. */
 export type HomeFrame = {
-  folders: boolean;
-  showFolders: (shown: boolean) => void;
-  hidden: boolean;
-  setHidden: (hidden: boolean) => void;
   selected: Set<string> | null;
   setSelected: Dispatch<SetStateAction<Set<string> | null>>;
 };
@@ -111,7 +109,7 @@ export function MailboxList({
   mailboxes: Mailbox[];
   frame: HomeFrame;
 }) {
-  const { hidden, setHidden, selected, setSelected } = frame;
+  const { selected, setSelected } = frame;
   const { account, alias, look } = mailbox;
   const owner = useRecoveryOwner();
   const recoveries = useRecoveries(owner, label === "DRAFT").data;
@@ -143,7 +141,6 @@ export function MailboxList({
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
   const [refreshing, setRefreshing] = useState(false);
-  const lastScroll = useRef(0);
   const list = useRef<FlashListRef<Row>>(null);
   const autoScroll = useCallback(
     (offset: number) => list.current?.scrollToOffset({ offset, animated: true }),
@@ -198,10 +195,6 @@ export function MailboxList({
     return () => clearTimeout(timer);
   }, [codes]);
   const picked = selected ? listed.filter((message) => selected.has(message.threadId)) : [];
-  const stickyDays = useMemo(
-    () => rows.flatMap((row, index) => ("day" in row ? [index] : [])),
-    [rows],
-  );
 
   /** Rows coming and going ease into place, as SwiftUI's `withAnimation` around the change. */
   const animateRows = useCallback((duration: number) => {
@@ -418,311 +411,323 @@ export function MailboxList({
     ],
   );
 
+  const folderSections = useFolderMenuSections({
+    mailbox,
+    labels: currentLabels,
+    selected: label,
+    onPick: (id) => setPlace(look.id, id),
+    onSync: () => void syncNow(),
+  });
+  const folderIcon = placeIcon(label, Boolean(capabilities.stars));
+
   return (
-    <View style={{ flex: 1, paddingTop: insets.top }}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${title}, ${getAccountDisplayName(look)}, show folders`}
-          onPress={() => frame.showFolders(!frame.folders)}
-          style={styles.heading}
-        >
-          <Text size="xl" numberOfLines={1}>
-            <Text size="xl" weight="semibold">
-              {title}
-            </Text>{" "}
-            <Text size="xl" color="mutedForeground">
-              {getAccountDisplayName(look)}
-            </Text>
-          </Text>
-        </Pressable>
-        {selected ? (
-          <Pressable accessibilityRole="button" onPress={() => setSelected(null)}>
-            <Glass interactive style={styles.done}>
-              <Text size="lg" color="primary">
-                Done
-              </Text>
-            </Glass>
-          </Pressable>
-        ) : (
-          <MenuButton
-            accessibilityLabel="More"
-            sections={[
-              [
-                {
-                  title: "Select messages",
-                  icon: "checkmark.circle",
-                  disabled: listed.length === 0,
-                  onPress: () => setSelected(new Set()),
-                },
-                {
-                  title: "Mark all as read",
-                  icon: "envelope.open",
-                  disabled: !all.some(unread),
-                  onPress: markAllRead,
-                },
-              ],
-            ]}
-          >
-            <Glass shape="circle" style={styles.more}>
-              <Icon name="ellipsis" size={14} weight="semibold" color="primary" />
-            </Glass>
-          </MenuButton>
-        )}
-      </View>
-      <FlashList
-        ref={list}
-        data={rows}
-        extraData={rowContext}
-        getItemType={(item) => ("day" in item ? "day" : "thread")}
-        keyExtractor={(item) => ("day" in item ? `day:${item.day}` : item.message.threadId)}
-        stickyHeaderIndices={stickyDays}
-        renderItem={renderRow}
-        onViewableItemsChanged={({ viewableItems }) => {
-          if (!startup.listShownAt && viewableItems.some(({ item }) => "message" in item))
-            startup.listShownAt = Date.now();
+    <>
+      <Stack.Screen
+        options={{
+          title: selected
+            ? selected.size === 0
+              ? "Select messages"
+              : `${selected.size} selected`
+            : "",
         }}
-        onScroll={({ nativeEvent }) => {
-          if (selected || isBenchmark) return;
-          const y = nativeEvent.contentOffset.y;
-          const delta = y - lastScroll.current;
-          if (y < 36 || Math.abs(delta) > 8) setHidden(y >= 36 && delta > 0);
-          if (y < 36 || Math.abs(delta) > 8) lastScroll.current = y;
-        }}
-        scrollEventThrottle={32}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 125 }}
-        onEndReached={() => {
-          if (messages.hasNextPage && !messages.isFetchingNextPage) void messages.fetchNextPage();
-        }}
-        onRefresh={() => void syncNow()}
-        refreshing={refreshing}
-        ListHeaderComponent={
-          isBenchmark ? (
-            <BenchmarkStatus
-              accountId={account.id}
-              scrollTo={autoBenchmark ? autoScroll : undefined}
-            />
-          ) : (
-            <View style={styles.listTop}>
-              <UsageCard />
-              {keptDrafts.map((draft) => (
-                <Pressable
-                  key={draft.id}
-                  accessibilityRole="button"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/compose",
-                      params: { account: look.id, recovery: draft.id },
-                    })
-                  }
-                  style={[styles.banner, { backgroundColor: theme.colors.card }]}
-                >
-                  <Icon name="square.and.pencil" color="mutedForeground" />
-                  <View style={{ flex: 1 }}>
-                    <Text size="md" weight="medium" numberOfLines={1}>
-                      {draft.fields.subject || "(No subject)"}
-                    </Text>
-                    <Text size="body" color="mutedForeground">
-                      Saved on this iPhone
-                    </Text>
-                  </View>
-                  <Icon name="chevron.right" size={12} color="mutedForeground" />
-                </Pressable>
-              ))}
-              {signInNeeded && (
-                <Pressable
-                  onPress={() =>
-                    router.push(
-                      { pathname: "/settings/mailbox", params: { account: look.id } },
-                      { withAnchor: true },
-                    )
-                  }
-                  style={[styles.banner, { backgroundColor: theme.colors.card }]}
-                  accessibilityRole="button"
-                >
-                  <Icon name="exclamationmark.triangle" color="warning" />
-                  <Text size="body" style={{ flex: 1 }}>
-                    Sign in again to sync this mailbox
-                  </Text>
-                  <Icon name="chevron.right" size={12} color="mutedForeground" />
-                </Pressable>
-              )}
-              {
-                <View style={styles.filters}>
-                  {["All", "Unread"].map((filter, index) => {
-                    const active = unreadOnly === Boolean(index);
-                    return (
-                      <Pressable
-                        key={filter}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                        onPress={() => {
-                          if (unreadOnly === Boolean(index)) return;
-                          animateRows(180);
-                          setUnreadOnly(Boolean(index));
-                        }}
-                        style={[
-                          styles.filter,
-                          active && { backgroundColor: alpha(theme.colors.foreground, 0.08) },
-                        ]}
-                      >
-                        <Text
-                          size="md"
-                          weight="medium"
-                          color={active ? "foreground" : "mutedForeground"}
-                        >
-                          {filter}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              }
-            </View>
-          )
-        }
-        ListEmptyComponent={
-          messages.isPending || (!signInNeeded && sync?.syncing) ? (
-            <View style={{ paddingTop: 70 }}>
-              <Spinner />
-            </View>
-          ) : (
-            <EmptyState
-              icon="tray"
-              title={
-                messages.isError
-                  ? "Couldn't load messages"
-                  : unreadOnly
-                    ? "No unread messages"
-                    : `Nothing in ${title}`
-              }
-              description={messages.isError ? messages.error.message : undefined}
-              actions={
-                messages.isError ? (
-                  <Button title="Try again" onPress={() => void syncNow()} />
-                ) : undefined
-              }
-            />
-          )
-        }
-        ListFooterComponent={messages.isFetchingNextPage ? <Spinner /> : null}
       />
-      <MailPopover
-        visible={frame.folders}
-        reading={hidden}
-        align="right"
-        onClose={() => frame.showFolders(false)}
-      >
-        <PlacesCard
-          mailbox={mailbox}
-          labels={currentLabels}
-          selected={label}
-          onPick={(id) => {
-            frame.showFolders(false);
-            setPlace(look.id, id);
+      {selected ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon="checkmark"
+            variant="prominent"
+            tintColor={theme.colors.primary}
+            onPress={() => setSelected(null)}
+          >
+            Done
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : (
+        <>
+          <Stack.Toolbar placement="left">
+            <Stack.Toolbar.View hidesSharedBackground>
+              <View
+                style={{ flexDirection: "row", gap: 5 }}
+                accessible
+                accessibilityRole="header"
+                accessibilityLabel={`${title}, ${getAccountDisplayName(look)}`}
+              >
+                <Text size="xl" weight="semibold" style={{ letterSpacing: -0.4 }}>
+                  {title}
+                </Text>
+                <Text
+                  size="xl"
+                  weight="medium"
+                  color="mutedForeground"
+                  style={{ letterSpacing: -0.4 }}
+                >
+                  {getAccountDisplayName(look)}
+                </Text>
+              </View>
+            </Stack.Toolbar.View>
+          </Stack.Toolbar>
+          <Stack.Toolbar placement="right">
+            <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
+              <Stack.Toolbar.MenuAction
+                icon="checkmark.circle"
+                disabled={listed.length === 0}
+                onPress={() => setSelected(new Set())}
+              >
+                Select messages
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction
+                icon="envelope.open"
+                disabled={!all.some(unread)}
+                onPress={markAllRead}
+              >
+                Mark all as read
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+            <Stack.Toolbar.Button
+              icon="gearshape"
+              accessibilityLabel="Settings"
+              onPress={() => router.push("/settings")}
+            />
+          </Stack.Toolbar>
+        </>
+      )}
+      <View style={{ flex: 1 }}>
+        <FlashList
+          ref={list}
+          data={rows}
+          extraData={rowContext}
+          getItemType={(item) => ("day" in item ? "day" : "thread")}
+          keyExtractor={(item) => ("day" in item ? `day:${item.day}` : item.message.threadId)}
+          renderItem={renderRow}
+          onViewableItemsChanged={({ viewableItems }) => {
+            if (!startup.listShownAt && viewableItems.some(({ item }) => "message" in item))
+              startup.listShownAt = Date.now();
           }}
-          onSync={() => {
-            frame.showFolders(false);
-            void syncNow();
+          contentInsetAdjustmentBehavior="automatic"
+          contentInset={{ bottom: MAIL_BAR_HEIGHT }}
+          scrollIndicatorInsets={{ bottom: MAIL_BAR_HEIGHT }}
+          contentContainerStyle={{ paddingBottom: 24 }}
+          onEndReached={() => {
+            if (messages.hasNextPage && !messages.isFetchingNextPage) void messages.fetchNextPage();
+          }}
+          onRefresh={() => void syncNow()}
+          refreshing={refreshing}
+          ListHeaderComponent={
+            isBenchmark ? (
+              <BenchmarkStatus
+                accountId={account.id}
+                scrollTo={autoBenchmark ? autoScroll : undefined}
+              />
+            ) : (
+              <View style={styles.listTop}>
+                <UsageCard />
+                {keptDrafts.map((draft) => (
+                  <Pressable
+                    key={draft.id}
+                    accessibilityRole="button"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/compose",
+                        params: { account: look.id, recovery: draft.id },
+                      })
+                    }
+                    style={[styles.banner, { backgroundColor: theme.colors.card }]}
+                  >
+                    <Icon name="square.and.pencil" color="mutedForeground" />
+                    <View style={{ flex: 1 }}>
+                      <Text size="md" weight="medium" numberOfLines={1}>
+                        {draft.fields.subject || "(No subject)"}
+                      </Text>
+                      <Text size="body" color="mutedForeground">
+                        Saved on this iPhone
+                      </Text>
+                    </View>
+                    <Icon name="chevron.right" size={12} color="mutedForeground" />
+                  </Pressable>
+                ))}
+                {signInNeeded && (
+                  <Pressable
+                    onPress={() =>
+                      router.push(
+                        { pathname: "/settings/mailbox", params: { account: look.id } },
+                        { withAnchor: true },
+                      )
+                    }
+                    style={[styles.banner, { backgroundColor: theme.colors.card }]}
+                    accessibilityRole="button"
+                  >
+                    <Icon name="exclamationmark.triangle" color="warning" />
+                    <Text size="body" style={{ flex: 1 }}>
+                      Sign in again to sync this mailbox
+                    </Text>
+                    <Icon name="chevron.right" size={12} color="mutedForeground" />
+                  </Pressable>
+                )}
+                {
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ marginHorizontal: -16 }}
+                    contentContainerStyle={styles.filters}
+                  >
+                    <GlassGroup spacing={8} style={styles.filterGroup}>
+                      <MenuButton accessibilityLabel={`Folder, ${title}`} sections={folderSections}>
+                        <Chip
+                          variant="glass"
+                          selected
+                          text={title}
+                          leading={<Icon name={folderIcon} size={13} color="foreground" />}
+                        />
+                      </MenuButton>
+                      <Chip
+                        text="All"
+                        selected={!unreadOnly}
+                        onPress={() => {
+                          if (!unreadOnly) return;
+                          animateRows(180);
+                          setUnreadOnly(false);
+                        }}
+                      />
+                      <Chip
+                        text="Unread"
+                        selected={unreadOnly}
+                        onPress={() => {
+                          if (unreadOnly) return;
+                          animateRows(180);
+                          setUnreadOnly(true);
+                        }}
+                      />
+                    </GlassGroup>
+                  </ScrollView>
+                }
+              </View>
+            )
+          }
+          ListEmptyComponent={
+            messages.isPending || (!signInNeeded && sync?.syncing) ? (
+              <View style={{ paddingTop: 70 }}>
+                <Spinner />
+              </View>
+            ) : (
+              <EmptyState
+                icon="tray"
+                title={
+                  messages.isError
+                    ? "Couldn't load messages"
+                    : unreadOnly
+                      ? "No unread messages"
+                      : `Nothing in ${title}`
+                }
+                description={messages.isError ? messages.error.message : undefined}
+                actions={
+                  messages.isError ? (
+                    <Button title="Try again" onPress={() => void syncNow()} />
+                  ) : undefined
+                }
+              />
+            )
+          }
+          ListFooterComponent={messages.isFetchingNextPage ? <Spinner /> : null}
+        />
+        <LayoutAnimationConfig skipEntering>
+          {selected ? (
+            <Animated.View
+              entering={barIn}
+              exiting={barOut}
+              pointerEvents="box-none"
+              style={[styles.selectionBar, { bottom: insets.bottom + 6 }]}
+            >
+              <GlassGroup spacing={12} style={styles.selectionGroup}>
+                <MenuButton
+                  accessibilityLabel={`${picked.length} selected`}
+                  sections={[
+                    [
+                      {
+                        title: picked.length === listed.length ? "Deselect all" : "Select all",
+                        onPress: () =>
+                          setSelected(
+                            picked.length === listed.length
+                              ? new Set()
+                              : new Set(listed.map((message) => message.threadId)),
+                          ),
+                      },
+                    ],
+                  ]}
+                >
+                  <Glass interactive style={styles.selectionCount}>
+                    <Text size="lg" color="primary">
+                      {picked.length} selected
+                    </Text>
+                  </Glass>
+                </MenuButton>
+                <View style={{ flex: 1 }} />
+                <Glass interactive style={styles.selectionPill}>
+                  {agents ? (
+                    <MailButton
+                      title="Send to agent"
+                      disabled={!picked.length}
+                      onPress={() => {
+                        sendToAgent(picked.map((message) => mailPointer(account.email, message)));
+                        setSelected(null);
+                      }}
+                    >
+                      <Icon name="sparkles" size={21} color="primary" />
+                    </MailButton>
+                  ) : null}
+                  {isBin || label === "ARCHIVE" ? (
+                    <MailButton
+                      title="Move to Inbox"
+                      disabled={!picked.length}
+                      onPress={() => act("restore", picked, true)}
+                    >
+                      <Icon name="tray.and.arrow.down" size={21} color="primary" />
+                    </MailButton>
+                  ) : (
+                    <MailButton
+                      title="Archive"
+                      disabled={!picked.some(actions.canArchive)}
+                      onPress={() => act("archive", picked, true)}
+                    >
+                      <Icon name="archivebox" size={21} color="primary" />
+                    </MailButton>
+                  )}
+                  <MenuButton
+                    accessibilityLabel="Message actions"
+                    sections={[
+                      // oxlint-disable-next-line react/refs -- The actions read the list's ref when pressed.
+                      selectionActions.map((action) => ({ ...action, disabled: !picked.length })),
+                    ]}
+                  >
+                    <View style={[styles.selectionIcon, { opacity: picked.length ? 1 : 0.35 }]}>
+                      <Icon name="tag" size={21} color="primary" />
+                    </View>
+                  </MenuButton>
+                  <MailButton
+                    title={destructive === "discard" ? "Discard drafts" : destructiveTitle}
+                    disabled={!picked.length}
+                    onPress={() => act(destructive, picked, true)}
+                  >
+                    <Icon name="trash" size={21} color="primary" />
+                  </MailButton>
+                </Glass>
+              </GlassGroup>
+            </Animated.View>
+          ) : null}
+        </LayoutAnimationConfig>
+        <LabelSheet
+          kind={labelPicker}
+          account={account}
+          labels={currentLabels}
+          threads={picked}
+          onClose={() => setLabelPicker(null)}
+          onChange={(kind, id) => {
+            void actions.changeLabel(kind, id, picked).then((ok) => {
+              if (ok) setSelected(null);
+            });
           }}
         />
-      </MailPopover>
-      <LayoutAnimationConfig skipEntering>
-        {selected ? (
-          <Animated.View
-            entering={barIn}
-            exiting={barOut}
-            pointerEvents="box-none"
-            style={[styles.selectionBar, { bottom: insets.bottom + 6 }]}
-          >
-            <MenuButton
-              accessibilityLabel={`${picked.length} selected`}
-              sections={[
-                [
-                  {
-                    title: picked.length === listed.length ? "Deselect all" : "Select all",
-                    onPress: () =>
-                      setSelected(
-                        picked.length === listed.length
-                          ? new Set()
-                          : new Set(listed.map((message) => message.threadId)),
-                      ),
-                  },
-                ],
-              ]}
-            >
-              <Glass interactive style={styles.selectionCount}>
-                <Text size="lg" color="primary">
-                  {picked.length} selected
-                </Text>
-              </Glass>
-            </MenuButton>
-            <View style={{ flex: 1 }} />
-            <Glass style={styles.selectionPill}>
-              {agents ? (
-                <MailButton
-                  title="Send to agent"
-                  disabled={!picked.length}
-                  onPress={() => {
-                    sendToAgent(picked.map((message) => mailPointer(account.email, message)));
-                    setSelected(null);
-                  }}
-                >
-                  <Icon name="sparkles" size={21} color="primary" />
-                </MailButton>
-              ) : null}
-              {isBin || label === "ARCHIVE" ? (
-                <MailButton
-                  title="Move to Inbox"
-                  disabled={!picked.length}
-                  onPress={() => act("restore", picked, true)}
-                >
-                  <Icon name="tray.and.arrow.down" size={21} color="primary" />
-                </MailButton>
-              ) : (
-                <MailButton
-                  title="Archive"
-                  disabled={!picked.some(actions.canArchive)}
-                  onPress={() => act("archive", picked, true)}
-                >
-                  <Icon name="archivebox" size={21} color="primary" />
-                </MailButton>
-              )}
-              <MenuButton
-                accessibilityLabel="Message actions"
-                sections={[
-                  // oxlint-disable-next-line react/refs -- The actions read the list's ref when pressed.
-                  selectionActions.map((action) => ({ ...action, disabled: !picked.length })),
-                ]}
-              >
-                <View style={[styles.selectionIcon, { opacity: picked.length ? 1 : 0.35 }]}>
-                  <Icon name="tag" size={21} color="primary" />
-                </View>
-              </MenuButton>
-              <MailButton
-                title={destructive === "discard" ? "Discard drafts" : destructiveTitle}
-                disabled={!picked.length}
-                onPress={() => act(destructive, picked, true)}
-              >
-                <Icon name="trash" size={21} color="primary" />
-              </MailButton>
-            </Glass>
-          </Animated.View>
-        ) : null}
-      </LayoutAnimationConfig>
-      <LabelSheet
-        kind={labelPicker}
-        account={account}
-        labels={currentLabels}
-        threads={picked}
-        onClose={() => setLabelPicker(null)}
-        onChange={(kind, id) => {
-          void actions.changeLabel(kind, id, picked).then((ok) => {
-            if (ok) setSelected(null);
-          });
-        }}
-      />
-    </View>
+      </View>
+    </>
   );
 }
 
@@ -754,7 +759,7 @@ type RowContext = {
   keys: unknown[];
 };
 
-function renderRow({ item, target, extraData }: ListRenderItemInfo<Row>) {
+function renderRow({ item, extraData }: ListRenderItemInfo<Row>) {
   const context = extraData as RowContext;
   if ("day" in item)
     return (
@@ -764,8 +769,6 @@ function renderRow({ item, target, extraData }: ListRenderItemInfo<Row>) {
         count={item.count}
         unread={item.unread}
         collapsed={context.collapsed.has(item.day)}
-        sticky={target === "StickyHeader"}
-        canvas={context.canvas}
         onToggle={() => context.latest.current.toggleDay(item.day)}
       />
     );
@@ -820,16 +823,12 @@ export function DayHeader({
   count,
   unread,
   collapsed,
-  sticky,
-  canvas,
   onToggle,
 }: {
   day: number;
   count: number;
   unread: number;
   collapsed: boolean;
-  sticky: boolean;
-  canvas: string;
   onToggle: () => void;
 }) {
   const chevron = useAnimatedStyle(() => ({
@@ -840,7 +839,7 @@ export function DayHeader({
       accessibilityRole="button"
       accessibilityState={{ expanded: !collapsed }}
       onPress={onToggle}
-      style={[styles.day, sticky ? { backgroundColor: canvas } : styles.dayGap]}
+      style={[styles.day, styles.dayGap]}
     >
       <Animated.View style={chevron}>
         <Icon name="chevron.down" size={9} color="mutedForeground" />
@@ -857,24 +856,9 @@ export function DayHeader({
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    minHeight: 50,
-    paddingLeft: 16,
-    paddingRight: 16,
-  },
-  heading: { flex: 1, paddingVertical: 3, alignItems: "flex-start" },
   listTop: { gap: 7, paddingHorizontal: 16 },
-  filters: { flexDirection: "row", gap: 3, paddingTop: 10, paddingBottom: 8 },
-  filter: {
-    minHeight: 36,
-    paddingHorizontal: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 18,
-  },
+  filters: { paddingHorizontal: 16 },
+  filterGroup: { flexDirection: "row", alignItems: "center", gap: 6 },
   banner: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 16, padding: 12 },
   day: {
     flexDirection: "row",
@@ -884,12 +868,12 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   dayGap: { marginTop: 22 },
-  more: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  done: { height: 44, paddingHorizontal: 18, justifyContent: "center" },
   selectionBar: {
     position: "absolute",
     left: 16,
     right: 16,
+  },
+  selectionGroup: {
     flexDirection: "row",
     alignItems: "center",
   },

@@ -120,13 +120,28 @@ function Frame({
       accessibilityState={{ disabled }}
       hitSlop={height < 44 ? (44 - height) / 2 : undefined}
       style={({ pressed }) => [
-        { opacity: disabled ? 0.4 : pressed && !glass ? 0.6 : 1, alignSelf: "flex-start" },
+        { opacity: glass ? 1 : disabled ? 0.4 : pressed ? 0.6 : 1, alignSelf: "flex-start" },
         style,
       ]}
     >
       {glass ? (
-        <Glass interactive tint={tint} style={shape}>
-          {children(color)}
+        <Glass
+          shape={square ? "circle" : "capsule"}
+          interactive={!disabled}
+          tint={tint}
+          style={shape}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              opacity: disabled ? 0.4 : 1,
+            }}
+          >
+            {children(color)}
+          </View>
         </Glass>
       ) : (
         <View
