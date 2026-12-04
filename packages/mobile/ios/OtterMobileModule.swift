@@ -292,9 +292,20 @@ private struct MailTranslationView: ExpoSwiftUI.View, ExpoSwiftUI.WithHostingVie
         guard let request = automaticRequest,
           let translated = try? await session.translate(request.text),
           !Task.isCancelled, request == automaticRequest else { return }
-        props.onTranslated(["text": translated.targetText, "source": request.text, "languages": request.languages])
+        props.onTranslated([
+          "text": translated.targetText,
+          "source": request.text,
+          "languages": request.languages,
+          "from": name(of: translated.sourceLanguage),
+          "to": name(of: translated.targetLanguage),
+        ])
       }
       .accessibilityHidden(true)
+  }
+
+  private func name(of language: Locale.Language) -> String {
+    let code = language.languageCode?.identifier ?? language.minimalIdentifier
+    return Locale.current.localizedString(forLanguageCode: code) ?? code
   }
 
   private var automaticRequest: Request? {
