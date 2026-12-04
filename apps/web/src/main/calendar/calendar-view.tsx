@@ -27,6 +27,8 @@ import {
   step,
   stepDays,
   visibleDays,
+  weekNumber,
+  weekStart,
   type CalendarMode,
 } from "./dates";
 import { AgendaDrawer } from "./agenda";
@@ -55,24 +57,53 @@ function CalendarTitle({
   mode,
   date,
   first: shown,
+  visibleCount,
+  weekends,
+  firstWeekday,
+  showWeekNumbers,
 }: {
   mode: CalendarMode;
   date: Date;
   first: Date;
+  visibleCount: number;
+  weekends: boolean;
+  firstWeekday: number;
+  showWeekNumbers: boolean;
 }) {
   const peek = useCalendar((s) => s.peek);
   const first = peek ?? shown;
+  const weekBadge = (() => {
+    if (!showWeekNumbers || mode === "month") return null;
+    const from = weekNumber(first, firstWeekday);
+    const to =
+      mode === "week"
+        ? weekNumber(stepDays(first, visibleCount - 1, weekends), firstWeekday)
+        : from;
+    return (
+      <span className="rounded-sm bg-foreground/[0.06] px-1.5 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
+        {from === to ? `W${from}` : `W${from}–W${to}`}
+      </span>
+    );
+  })();
   if (mode === "day")
     return (
-      <h1 className="shrink-0 text-sm font-semibold text-foreground font-reading">
-        {first.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}
-        <span className="ml-2 font-normal text-muted-foreground">
-          {first.toLocaleDateString(undefined, { weekday: "long" })}
+      <h1 className="flex shrink-0 items-center gap-2 text-sm font-semibold text-foreground font-reading">
+        <span>
+          {first.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}
+          <span className="ml-2 font-normal text-muted-foreground">
+            {first.toLocaleDateString(undefined, { weekday: "long" })}
+          </span>
         </span>
+        {weekBadge}
       </h1>
     );
   const middle = mode === "week" ? addDays(first, 3) : date;
-  return <h1 className="shrink-0 text-sm font-semibold text-foreground">{monthTitle(middle)}</h1>;
+  return (
+    <h1 className="flex shrink-0 items-center gap-2 text-sm font-semibold text-foreground">
+      <span>{monthTitle(middle)}</span>
+      {weekBadge}
+    </h1>
+  );
 }
 
 /** A near-black calendar color (a mailbox colored black) lifted toward the text, so it reads on a dark canvas. */
@@ -126,11 +157,14 @@ export function CalendarView({
   useSyncWhileShown();
 
   const {
+    weekStart: weekStartPref,
     showWeekends,
+    showWeekNumbers,
     showDeclined,
     defaultCalendar: chosenDefault,
     teams,
   } = useCalendarPreferences();
+  const firstWeekday = weekStart(weekStartPref);
   const { mailboxes: calendars, lists, listed, visible, people } = useCalendars(accounts);
   const refs = visible.map((c) => ({
     accountId: c.account.id,
@@ -142,7 +176,7 @@ export function CalendarView({
   const setStart = useCalendar((s) => s.setStart);
   const setPeek = useCalendar((s) => s.setPeek);
   const weekends = showWeekends || mode === "day";
-  const days = visibleDays(mode, date, free, weekends);
+  const days = visibleDays(mode, date, free, weekends, firstWeekday);
   const buffer = mode === "month" ? 0 : Math.max(7, days.length * 3);
   const strip = buffer
     ? Array.from({ length: days.length + buffer * 2 }, (_, i) =>
@@ -201,6 +235,11 @@ export function CalendarView({
     setDate(day);
     onMode("day");
   };
+  const openWeek = (day: Date) => {
+    select(null);
+    setDate(day);
+    onMode("week");
+  };
 
   // Today and the mini month glide there: the grid scrolls to the day, or,
   // from far off, starts a step short of it and scrolls the last step.
@@ -214,7 +253,11 @@ export function CalendarView({
       useCalendar.setState({ reveal: null });
       return;
     }
-    const aligned = stepDays(mode === "week" ? startOfWeek(to) : startOfDay(to), 0, weekends);
+    const aligned = stepDays(
+      mode === "week" ? startOfWeek(to, firstWeekday) : startOfDay(to),
+      0,
+      weekends,
+    );
     useCalendar.setState({ target: null, reveal: null });
     // Within the strip, glide there; from far off, start a step short of it.
     const at = strip.findIndex((d) => sameDay(d, aligned));
@@ -318,7 +361,15 @@ export function CalendarView({
           className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-3 px-4"
         >
           {agendaCalendar ? null : titleLeading}
-          <CalendarTitle mode={mode} date={date} first={days[0]} />
+          <CalendarTitle
+            mode={mode}
+            date={date}
+            first={days[0]}
+            visibleCount={days.length}
+            weekends={weekends}
+            firstWeekday={firstWeekday}
+            showWeekNumbers={showWeekNumbers}
+          />
           {failed.length ? (
             <span className="min-w-0 truncate text-xs text-muted-foreground">
               Couldn&apos;t load {failed.join(", ")}
@@ -381,10 +432,13 @@ export function CalendarView({
                 days={days}
                 columns={weekends ? 7 : 5}
                 month={date.getMonth()}
+                firstWeekday={firstWeekday}
+                showWeekNumbers={showWeekNumbers}
                 events={events}
                 colorOf={colorOf}
                 defaultCalendar={defaultCalendar}
                 onOpenDay={openDay}
+                onOpenWeek={openWeek}
               />
             ) : (
               <TimeGrid

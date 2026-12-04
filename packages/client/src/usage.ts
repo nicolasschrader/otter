@@ -61,6 +61,7 @@ const TRACKED_SETTINGS = [
   "assistant:auto-settle-days",
   "calendar:week-start",
   "calendar:show-weekends",
+  "calendar:show-week-numbers",
   "calendar:show-declined",
   "calendar:time-format",
   "calendar:meetings-by-default",

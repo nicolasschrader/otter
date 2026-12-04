@@ -114,6 +114,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["saturday sunday work week weekdays calendar"],
   },
   {
+    id: "calendar-week-numbers",
+    title: "Show week numbers",
+    pane: "calendar",
+    searchTerms: ["week number iso w1 w52 calendar"],
+  },
+  {
     id: "calendar-declined",
     title: "Show declined events",
     pane: "calendar",

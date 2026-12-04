@@ -10,6 +10,7 @@ export type Team = { id: string; name: string; members: Teammate[] };
 export type CalendarPreferences = {
   weekStart: WeekStart;
   showWeekends: boolean;
+  showWeekNumbers: boolean;
   showDeclined: boolean;
   timeFormat: TimeFormat;
   meetingsByDefault: string[];
@@ -24,6 +25,7 @@ export type CalendarPreferences = {
 export const CALENDAR_DEFAULTS: CalendarPreferences = {
   weekStart: "auto",
   showWeekends: true,
+  showWeekNumbers: false,
   showDeclined: true,
   timeFormat: "auto",
   meetingsByDefault: [],
@@ -36,6 +38,7 @@ export const CALENDAR_DEFAULTS: CalendarPreferences = {
 const KEYS = {
   weekStart: "calendar:week-start",
   showWeekends: "calendar:show-weekends",
+  showWeekNumbers: "calendar:show-week-numbers",
   showDeclined: "calendar:show-declined",
   timeFormat: "calendar:time-format",
   meetingsByDefault: "calendar:meetings-by-default",
@@ -112,6 +115,7 @@ function read(): CalendarPreferences {
   return {
     weekStart: WEEK_STARTS.has(weekStart) ? weekStart : CALENDAR_DEFAULTS.weekStart,
     showWeekends: readStorage(KEYS.showWeekends) !== "false",
+    showWeekNumbers: readStorage(KEYS.showWeekNumbers) === "true",
     showDeclined: readStorage(KEYS.showDeclined) !== "false",
     timeFormat: TIME_FORMATS.has(timeFormat) ? timeFormat : CALENDAR_DEFAULTS.timeFormat,
     meetingsByDefault: readList(KEYS.meetingsByDefault),

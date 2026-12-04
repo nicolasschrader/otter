@@ -349,7 +349,7 @@ color, the others their color in Google or Outlook. IMAP mailboxes have none.
 | Scroll sideways day by day; ‹ › and Today glide; any day can lead the week                                                                                                                                                                                    | ✓   | ✓   | —      |
 | Teammates' calendars over yours, for now (⌘P to add, Esc to clear) or kept as teams (Save as team; a team's + and ⋯): each person a calendar to show or hide; Outlook with titles they share, Gmail busy times                                                | ✓   | ✓   | —      |
 | Keys: ← → to step                                                                                                                                                                                                                                             | ✓   | ✓   | —      |
-| Settings → Calendar (follows your Otter account): start of week, weekends, declined events, 12 / 24-hour, a meeting on new events by mailbox                                                                                                                  | ✓   | ✓   | —      |
+| Settings → Calendar (follows your Otter account): start of week, weekends, week numbers, declined events, 12 / 24-hour, a meeting on new events by mailbox                                                                                                    | ✓   | ✓   | —      |
 
 ## Contacts & avatars
 

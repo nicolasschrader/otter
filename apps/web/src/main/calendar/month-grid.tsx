@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { calendarKey, type CalEvent } from "./api";
 import { useCalendar } from "./calendar-store";
-import { DAY, sameDay, timeLabel, weekdayShort } from "./dates";
+import { DAY, sameDay, timeLabel, weekdayShort, weekNumber } from "./dates";
 import { eventStyle, isPending } from "./event-style";
 import { eventKey, useNow } from "./time-grid";
 import { cn } from "@otter/ui/lib/utils";
@@ -12,18 +12,24 @@ export function MonthGrid({
   days,
   columns,
   month,
+  firstWeekday,
+  showWeekNumbers,
   events,
   colorOf,
   defaultCalendar,
   onOpenDay,
+  onOpenWeek,
 }: {
   days: Date[];
   columns: number;
   month: number;
+  firstWeekday: number;
+  showWeekNumbers: boolean;
   events: CalEvent[];
   colorOf: (accountId: string) => string;
   defaultCalendar: { accountId: string; calendarId: string } | null;
   onOpenDay: (day: Date) => void;
+  onOpenWeek: (day: Date) => void;
 }) {
   const selection = useCalendar((s) => s.selection);
   const select = useCalendar((s) => s.select);
@@ -101,7 +107,22 @@ export function MonthGrid({
                 (day.getDay() === 0 || day.getDay() === 6) && "bg-foreground/[0.015]",
               )}
             >
-              <div className="flex h-7 shrink-0 items-center justify-end">
+              <div
+                className={cn(
+                  "flex h-7 shrink-0 items-center gap-1",
+                  showWeekNumbers && i % columns === 0 ? "justify-between" : "justify-end",
+                )}
+              >
+                {showWeekNumbers && i % columns === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenWeek(day)}
+                    aria-label={`Week ${weekNumber(day, firstWeekday)}`}
+                    className="flex h-5 shrink-0 cursor-pointer items-center rounded-sm px-1 text-2xs font-medium tabular-nums text-faint-foreground outline-none hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    W{weekNumber(day, firstWeekday)}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => onOpenDay(day)}
