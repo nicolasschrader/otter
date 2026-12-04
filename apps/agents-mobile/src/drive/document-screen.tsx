@@ -118,7 +118,7 @@ export function DocumentScreen() {
           <EmptyState
             icon="doc.questionmark"
             title="Couldn't open this document"
-            description={errorText(artifact.error ?? preview.error)}
+            description={errorText(artifact.isError && !a ? artifact.error : preview.error)}
             actions={
               <Button
                 title="Retry"
