@@ -5,9 +5,11 @@ import {
   deliveryChannels,
   cronError,
   listTasks,
+  promptedTask,
   removeTask,
   runRows,
   saveTask,
+  setTaskPrompt,
   taskModels,
   taskOf,
   taskRuns,
@@ -673,6 +675,60 @@ describe("saveTask", () => {
     ).rejects.toThrow(/paused or run/);
     await expect(removeTask(g, "hb")).rejects.toThrow(/pause it instead/);
     expect(calls.every((c) => c.method === "cron.get")).toBe(true);
+  });
+});
+
+describe("an automation's prompt, changed for an agent", () => {
+  const notFound = Object.assign(new Error("Automation not found: Morning brief"), {
+    details: { code: "CRON_JOB_NOT_FOUND" },
+  });
+
+  it("finds it by id or by name, and replaces its prompt unless it changed since", async () => {
+    const { g, calls } = fakeGateway((method, params) => {
+      if (method === "cron.get") return params.id === "brief" ? brief : notFound;
+      if (method === "cron.list") return { jobs: [heartbeat, brief], hasMore: false };
+      return {};
+    });
+    const task = await promptedTask(g, "morning BRIEF");
+    expect(task).toEqual({
+      id: "brief",
+      name: "Morning brief",
+      payload: brief.payload,
+      revision: "sha256:rev",
+    });
+    expect(await promptedTask(g, "brief")).toEqual(task);
+    await setTaskPrompt(g, task, "Summarise my inbox and my calendar");
+    expect(calls.at(-1)).toEqual({
+      method: "cron.update",
+      params: {
+        id: "brief",
+        patch: { payload: { ...brief.payload, message: "Summarise my inbox and my calendar" } },
+        expectedConfigRevision: "sha256:rev",
+      },
+    });
+  });
+
+  it("says which there are when none is called that", async () => {
+    const { g } = fakeGateway((method) =>
+      method === "cron.get" ? notFound : { jobs: [brief], hasMore: false },
+    );
+    await expect(promptedTask(g, "Evening brief")).rejects.toThrow(
+      'No automation "Evening brief". Automations: Morning brief (brief).',
+    );
+  });
+
+  it("won't change OpenClaw's own, or one without a prompt", async () => {
+    await expect(promptedTask(fakeGateway(() => heartbeat).g, "hb")).rejects.toThrow(
+      /paused or run/,
+    );
+    const { g } = fakeGateway(() => ({ ...brief, payload: { kind: "heartbeat" } }));
+    await expect(promptedTask(g, "brief")).rejects.toThrow(/no prompt/);
+  });
+
+  it("doesn't look further when the gateway refuses", async () => {
+    const { g, calls } = fakeGateway(() => new Error("missing scope: operator.admin"));
+    await expect(promptedTask(g, "brief")).rejects.toThrow(READ_ONLY);
+    expect(calls.map((c) => c.method)).toEqual(["cron.get"]);
   });
 });
 

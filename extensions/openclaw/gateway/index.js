@@ -257,8 +257,9 @@ export default defineChannelPluginEntry({
       }
     });
 
-    // What you send in an Otter chat, as the gateway's owner: `chat.send`'s run, with the authority
-    // a configured channel owner has (an automation another chat made, for one).
+    // What you send in an Otter chat, as the gateway's owner: `chat.send`'s run, as a configured
+    // channel owner's. OpenClaw vouches only for channels it ships or installs from its catalog,
+    // so the run can't change automations other chats made (Otter's `update_automation` does).
     api.registerGatewayMethod(
       "otter.chat.send",
       async ({ params, context }) => {

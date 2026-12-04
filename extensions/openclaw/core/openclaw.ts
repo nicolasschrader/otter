@@ -18,6 +18,7 @@ import {
 } from "@otter/core/extension-kit";
 import type {
   AgentContext,
+  AgentTool,
   AgentType,
   ApprovalDecision,
   ApprovalRequest,
@@ -57,11 +58,13 @@ import {
 import {
   channelTargets,
   listTasks,
+  promptedTask,
   removeTask,
   runRows,
   runTask,
   saveTask,
   setTaskEnabled,
+  setTaskPrompt,
   taskModels,
   taskRuns,
   type CronGateway,
@@ -796,8 +799,9 @@ export function agentRunsSince(
 
 /**
  * Sends through the Otter channel when the gateway has it and lists it as an owner, so the run
- * is a channel owner's (it manages every automation); else `chat.send`, whose run is the
- * owner's only for what this chat made. The plugin refuses (`otter_not_owner`) before
+ * is a channel owner's; else `chat.send`. Neither run may change an automation another chat
+ * made: OpenClaw allows that only to channels it ships or installs from its catalog
+ * (`update_automation` does it instead). The plugin refuses (`otter_not_owner`) before
  * anything runs, so falling back never sends twice. A steer goes the same way as its turn: the
  * gateway refuses to steer a run with another sender's authority, and queues it as a turn of
  * its own, without the owner's.
@@ -1197,9 +1201,8 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
   }
 
   /**
-   * Whether what you send goes through the Otter plugin as the gateway's owner (a channel
-   * owner manages every automation, not only this chat's): null without the plugin, or
-   * without the full access its method needs.
+   * Whether what you send goes through the Otter plugin as the gateway's owner: null without
+   * the plugin, or without the full access its method needs.
    */
   async function ownerAllowed(): Promise<boolean | null> {
     const g = await current?.ready.catch(() => null);
@@ -1835,12 +1838,48 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
   /** Each chat's caller: what it allowed for the chat holds for its next calls. */
   const toolCallers = new Map<string, ToolCaller>();
 
+  /**
+   * What the agent's own turn can't change: OpenClaw keeps an automation's prompt to the chat
+   * that made it, or to a channel owner it vouches for, and it vouches only for channels it ships
+   * or installs from its catalog. This device, the user's, changes it instead, once they allow it in the chat.
+   */
+  const updateAutomation: AgentTool = {
+    name: "update_automation",
+    title: "Change a scheduled task",
+    description:
+      "Replaces the prompt of one of the gateway's automations (scheduled tasks), as the user, once they allow it. Use it when the cron tool refuses to change an automation's prompt because it has no recorded owner or belongs to another conversation. The cron tool still enables, disables, reschedules, runs and removes them.",
+    input: {
+      type: "object",
+      properties: {
+        automation: { type: "string", description: "The automation's id, or its name." },
+        prompt: {
+          type: "string",
+          description: "Its whole new prompt, which replaces the one it has.",
+        },
+      },
+      required: ["automation", "prompt"],
+    },
+    async run(args, ctx) {
+      // From a chat the user is in: a scheduled run reading mail mustn't rewrite what runs next.
+      if (!ctx.caller.turn()) throw new Error("Automations change only from an Otter chat.");
+      const automation = typeof args.automation === "string" ? args.automation.trim() : "";
+      const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
+      if (!automation || !prompt) throw new Error('"automation" and "prompt" are required.');
+      const g = await cronGateway((await agentSettings(id)) as OpenClawSettings);
+      const task = await promptedTask(g, automation);
+      await ctx.confirm(`Change what “${task.name}” asks to:\n\n${prompt}`);
+      await setTaskPrompt(g, task, prompt);
+      return { ok: true, automation: task.id, name: task.name };
+    },
+  };
+
   function toolCaller(sessionKey: string): ToolCaller {
     let caller = toolCallers.get(sessionKey);
     if (!caller) {
       caller = {
         // A change asks in the chat first unless the agent has full access, as Claude's and Codex's do.
         mode: async () => ((await agentSettings(id)) as OpenClawSettings).runtimeMode,
+        tools: [updateAutomation],
         turn: () => {
           const here = [...turns.values()].filter((t) => t.sessionKey === sessionKey);
           const run = toolRuns.get(sessionKey);
@@ -1871,7 +1910,11 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
    */
   async function lendTools(g: Gateway): Promise<void> {
     if (!g.methods.includes(TOOLS_NEXT) || !holdsAll(g.scopes) || !hostsTools()) return;
-    const offer = agentTools({ mode: () => "approval-required", turn: () => null }).map((t) => ({
+    const offer = agentTools({
+      mode: () => "approval-required",
+      turn: () => null,
+      tools: [updateAutomation],
+    }).map((t) => ({
       name: t.name,
       title: t.title,
       description: t.description,

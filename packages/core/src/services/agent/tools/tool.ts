@@ -17,6 +17,8 @@ export type ToolCaller = {
   turn(): { requestId: string; emit: Emit } | null;
   access?(): AgentAccess;
   files?: ToolFiles;
+  /** The agent's own tools beside Otter's (OpenClaw's automations). */
+  tools?: AgentTool[];
 };
 
 export type ToolContext = {
