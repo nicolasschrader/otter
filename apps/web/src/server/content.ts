@@ -325,7 +325,10 @@ export async function serveRawContent(
     'content-type': file.content_type,
     'content-length': String(range ? range.length : file.size),
     'accept-ranges': 'bytes',
-    'cache-control': 'private, no-store',
+    // A version's files never change, and their path names it: kept only by this browser, only
+    // for the content cookie it was read with, and only as long as that cookie lasts.
+    'cache-control': `private, max-age=${SESSION_SECONDS}`,
+    vary: 'Cookie',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'cross-origin-resource-policy': 'same-site',

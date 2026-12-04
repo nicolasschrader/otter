@@ -181,6 +181,13 @@ describe('content ranges', () => {
     expect(await response.text()).toBe('0123456789')
   })
 
+  it('lets the browser keep a version file for its content cookie, as long as it lasts', async () => {
+    const { response } = await serve()
+
+    expect(response.headers.get('cache-control')).toBe('private, max-age=14400')
+    expect(response.headers.get('vary')).toBe('Cookie')
+  })
+
   it('answers 416 for a range past the end', async () => {
     const { response, gets } = await serve('bytes=10-')
 
