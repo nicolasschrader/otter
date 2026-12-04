@@ -8,6 +8,7 @@ function repositoryDefaultBranch(context) {
 
 function resolveReleaseChannel(context, dispatchChannel) {
   if (context.eventName === "workflow_dispatch") return dispatchChannel || "nightly";
+  if (context.eventName === "schedule") return "nightly";
   if (context.eventName === "push") {
     if (context.ref === `refs/heads/${repositoryDefaultBranch(context)}`) return "nightly";
     if (/^refs\/tags\/v\d+\.\d+\.\d+$/.test(context.ref)) return "stable";

@@ -37,9 +37,10 @@ function fixture(releases = [nightly], status = "ahead") {
   };
 }
 
-test("every main push selects nightly, stable tags and manual promotions select stable", () => {
+test("main pushes, schedules and manual nightlies select nightly; stable tags and promotions select stable", () => {
   const { context } = fixture();
   assert.equal(resolveReleaseChannel(context), "nightly");
+  assert.equal(resolveReleaseChannel({ ...context, eventName: "schedule" }), "nightly");
   assert.equal(resolveReleaseChannel({ ...context, ref: "refs/tags/v0.13.10" }), "stable");
   assert.equal(
     resolveReleaseChannel({ ...context, eventName: "workflow_dispatch" }, "stable"),

@@ -4,18 +4,19 @@ How each part of Otter gets from `main` to people, what to check, and what to do
 breaks. The details behind each step are in `docs/release.md`, `infra/relay/README.md` and
 `apps/mail-mobile/README.md`.
 
-| Part            | Ships                             | You do                 |
-| --------------- | --------------------------------- | ---------------------- |
-| Relay           | on merge to `main`                | nothing                |
-| Mac, Linux, web | nightly on merge, when it changed | promote a nightly      |
-| Otter Mail      | on merge, when it changed         | TestFlight / App Store |
-| Otter Agents    | on merge, when it changed         | TestFlight             |
+| Part            | Ships                                 | You do                 |
+| --------------- | ------------------------------------- | ---------------------- |
+| Relay           | on merge to `main`                    | nothing                |
+| Mac, Linux, web | every 6h + on demand, when it changed | promote a nightly      |
+| Otter Mail      | every 6h + on demand, when it changed | TestFlight / App Store |
+| Otter Agents    | every 6h + on demand, when it changed | TestFlight             |
 
 ## One Release workflow
 
-Every app ships through **Release** (`.github/workflows/release.yml`). Each merge to `main` runs
-it, and its first job, "What to release", works out which apps the merge changed
-(`scripts/release-plan.ts`) and says so in the run's summary; only those apps' jobs run.
+Every app ships through **Release** (`.github/workflows/release.yml`). It runs every 6 hours
+(UTC) and on demand (`gh workflow run release.yml`); its first job, "What to release", works out
+which apps have unreleased changes on `main` (`scripts/release-plan.ts`) and says so in the
+run's summary; only those apps' jobs run (and a run with nothing new is a ~10s no-op).
 
 | A change to                                                                      | Ships                   |
 | -------------------------------------------------------------------------------- | ----------------------- |
@@ -49,10 +50,11 @@ the Google and GitHub settings that go with these URLs. D1 migrations run before
 
 ## Mac, Linux and web app
 
-1. Each merge to main that changes them publishes a nightly automatically. A newer nightly
-   cancels an older one still checking or building, so merges in quick succession publish one
-   nightly, with all of them; one already publishing finishes. For a nightly now, whatever
-   changed: Actions → **Release** → `apps=desktop` (`gh workflow run release.yml -f apps=desktop`).
+1. Every 6 hours (or on demand with `gh workflow run release.yml`), if `main` has unreleased
+   changes for the desktop/web app, a nightly is published automatically. A newer nightly
+   cancels an older one still checking or building, and one already publishing finishes. For a
+   nightly now, whatever changed: Actions → **Release** → `apps=desktop`
+   (`gh workflow run release.yml -f apps=desktop`).
 2. For stable: run **Release** with `channel=stable`
    (`gh workflow run release.yml -f channel=stable`). It promotes the latest published nightly
    commit and its previewed stable version; an optional `version` overrides that version.
@@ -87,13 +89,13 @@ The Expo app `apps/mail-mobile`, released on its own, with its own version (`ios
 only when it or what it bundles (the shared packages, the Translation extension) has changed. A
 Mac release doesn't need one.
 
-1. Each merge to main that touches the Expo app or its dependencies ships it: as an
-   over-the-air update when its native code is the last build's ("Otter Mail update", a minute;
-   phones run it from their next launch), else as a patch build (the "Otter Mail for iPhone"
-   job). The run's summary says which and why. One waits while another runs, and a newer merge
-   replaces the one waiting. For a minor or major version, or to run it yourself (always a
-   build): Actions → **Release** → Run workflow → `apps=iphone` and `patch`,
-   `minor` or `major` (or `gh workflow run release.yml -f apps=iphone -f bump=minor`). It
+1. Every 6 hours (or on demand with `gh workflow run release.yml`), if `main` has unreleased
+   changes to the Expo app or its dependencies, it ships: as an over-the-air update when its
+   native code is the last build's ("Otter Mail update", a minute; phones run it from their next
+   launch), else as a patch build (the "Otter Mail for iPhone" job). The run's summary says
+   which and why. For a forced build, minor or major version: Actions → **Release** → Run
+   workflow → `apps=iphone` and `patch`, `minor` or `major` (or
+   `gh workflow run release.yml -f apps=iphone -f bump=minor`). It
    generates the native project from `main`, builds it on GitHub's `xcode-27` runner
    (`scripts/release-ios.ts`) and uploads it, then tags the commit and bumps the version on
    `main`.
@@ -124,10 +126,11 @@ Mac release doesn't need one.
 
 The second iPhone app, released the same way with its own version (`ios-agents-vX.Y.Z` tags).
 
-1. Each merge to main that touches `apps/agents-mobile` or one of its release dependencies
-   ships it: as an over-the-air update when its native code is the last build's ("Otter Agents
-   update", a minute; phones run it from their next launch), else as a build (the "Otter Agents
-   for iPhone" job). The run's summary says which and why. By hand (always a build):
+1. Every 6 hours (or on demand with `gh workflow run release.yml`), if `main` has unreleased
+   changes to `apps/agents-mobile` or one of its release dependencies, it ships: as an
+   over-the-air update when its native code is the last build's ("Otter Agents update", a
+   minute; phones run it from their next launch), else as a build (the "Otter Agents for
+   iPhone" job). The run's summary says which and why. To force a build by hand:
    `gh workflow run release.yml -f apps=agents -f bump=minor`. From this Mac:
    `pnpm release:ios:agents`.
 2. Apple processes it (10–30 min). The internal group **Nightly (Internal)** gets it

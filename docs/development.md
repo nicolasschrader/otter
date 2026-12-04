@@ -348,15 +348,17 @@ informational. What it prints, and doing it by hand: `apps/mail-mobile/README.md
 
 ## CI
 
-A pull request runs `.github/workflows/ci.yml`: lint, typecheck, tests and a build, and, when
-what they build changed, the Xcode jobs (the iPhone apps, the translator), the Hermes plugin's
-tests and the desktop app's packaging, unsigned. The lint, typecheck and test jobs are
+A pull request runs `.github/workflows/ci.yml`: its `Changes` job inspects the PR's changed
+paths via the GitHub API (~2s) and runs only the jobs that the PR can affect—`Lint` always,
+plus `Typecheck`, `Test`, `Test (core)`, `Test (relay)`, `Mobile licenses`, `Build`, the
+translator Swift build, the Hermes plugin tests, and unsigned desktop packaging when their
+inputs changed. The lint, typecheck, test and mobile license jobs live in
 `.github/workflows/checks.yml`, which a release runs too.
 
-The iPhone jobs generate each Expo app's native project and build the app and its notification
-extension for the simulator, unsigned. Each builds only when its native fingerprint
-changed (`scripts/ios-runtime.ts`); their JavaScript is checked with the rest. Their logic is
-tested where it lives, in vitest.
+The iPhone apps' TypeScript, lint, tests and license manifests run on Linux in PR CI; full
+Xcode simulator builds are opt-in via manual dispatch (`gh workflow run ci.yml --ref <branch>
+-f ios=true`), and TestFlight archives run in the Release workflow. That keeps PR CI around a
+minute instead of waiting on 25–30 minute macOS builds.
 
 Typecheck and tests run through `vp run --cache`: Vite+ records every file a package's task
 reads, and replays the result while none has changed. So a change reruns only the packages it
@@ -386,7 +388,8 @@ generated (`scripts/lib/third-party-licenses.ts`, T3 Code's):
   `src/settings/licenses.json`. Each list reflects what its iPhone build ships. That is every package whose JavaScript is in the app's
   bundle (an `expo export` for iOS, read from its source map, with its own Metro cache), and
   every package Expo autolinks into a Release build for its native code. It takes about 15
-  seconds. CI's Lint job runs it with `--check`, which fails while the committed list is stale:
+  seconds. CI's Mobile licenses job runs both apps in parallel with `--check` when mobile code,
+  dependencies or the license config change, failing while a committed list is stale:
   run it again after a dependency, an import of a new package or the config changes.
 
 `third-party-licenses.config.json` holds what a package can't say for itself:

@@ -1,12 +1,9 @@
 name: Release
 
-# One workflow for every app. A push to main ships the apps its commits changed; a run by hand
-# ships whatever main has that an app's last release doesn't, or the apps it names
-# (scripts/release-plan.ts decides; the run's summary says what it chose).
 on:
+  schedule:
+    - cron: "0 */6 * * *"
   push:
-    branches:
-      - main
     tags:
       - "v*.*.*"
       - "!v*-*"
@@ -21,7 +18,7 @@ on:
           - nightly
           - stable
       apps:
-        description: "What to release. auto: each app that changed since its last release"
+        description: "What to release. auto: each app with unreleased changes (OTA for iPhone if native unchanged)"
         required: true
         default: auto
         type: choice
@@ -45,10 +42,8 @@ on:
         required: false
         type: string
 
-# A stable release waits, whole, for the one before it. Nightlies start at once
-# and take turns job by job, below.
 concurrency:
-  group: release-${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) || inputs.channel == 'nightly') && github.run_id || 'stable' }}
+  group: release-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'nightly')) && github.run_id || 'stable' }}
   queue: max
   cancel-in-progress: false
 
@@ -56,7 +51,6 @@ permissions:
   contents: read
 
 env:
-  # electron-builder downloads its own Electron per architecture.
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
 jobs:
@@ -148,8 +142,6 @@ jobs:
           fi
           node scripts/resolve-release-version.ts "${args[@]}"
 
-  # A newer nightly takes over from one still checking or building: its jobs cancel
-  # these, so the older run publishes nothing.
   quality:
     name: Checks
     needs: [plan]
@@ -160,14 +152,13 @@ jobs:
     uses: ./.github/workflows/checks.yml
     with:
       ref: ${{ needs.plan.outputs.ref }}
-      # A stable release is the last gate: it replays nothing.
       fresh: ${{ needs.plan.outputs.channel == 'stable' }}
+      mobile_licenses: ${{ needs.plan.outputs.channel == 'stable' || needs.plan.outputs.iphone == 'true' || needs.plan.outputs.agents == 'true' }}
 
   build_mac:
     name: Build macOS (Apple Silicon)
     needs: [plan]
     if: needs.plan.outputs.desktop == 'true'
-    # Needs Xcode 26+ for the translator; see .github/actions/select-xcode.
     runs-on: macos-15
     timeout-minutes: 60
     concurrency:
@@ -187,15 +178,28 @@ jobs:
         with:
           xcode-app: ${{ vars.XCODE_APP }}
 
+      - name: Cache native/translator build
+        uses: actions/cache@v6
+        with:
+          path: native/translator/.build
+          key: translator-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/translator/**') }}
+
+      - name: Cache Electron binaries
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-mac-arm64-${{ hashFiles('apps/desktop/package.json', 'pnpm-lock.yaml') }}
+          restore-keys: electron-mac-arm64-
+
       - name: Build desktop artifacts
         shell: bash
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           OTTER_GOOGLE_CLIENT_ID: ${{ vars.OTTER_GOOGLE_CLIENT_ID }}
           OTTER_GOOGLE_CLIENT_SECRET: ${{ secrets.OTTER_MAIL_GOOGLE_CLIENT_SECRET }}
-          # Outlook's sign-in (a public client: no secret); without it the app offers no Outlook.
           OTTER_MICROSOFT_CLIENT_ID: ${{ vars.OTTER_MICROSOFT_CLIENT_ID }}
-          # PostHog's public project key (docs/analytics.md); without it the app sends no usage.
           OTTER_POSTHOG_KEY: ${{ vars.OTTER_POSTHOG_KEY }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
@@ -204,8 +208,6 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          # The Developer ID provisioning profile (base64) granting communication notifications:
-          # agents' notifications then show the agent's picture.
           MAC_PROVISIONING_PROFILE: ${{ secrets.MAC_PROVISIONING_PROFILE }}
         run: |
           set -euo pipefail
@@ -216,7 +218,6 @@ jobs:
           args=(--platform mac --target dmg --arch arm64 --build-version "$VERSION" --verbose)
 
           if [[ -n "$CSC_LINK" && -n "$CSC_KEY_PASSWORD" && -n "$APPLE_API_KEY" && -n "$APPLE_API_KEY_ID" && -n "$APPLE_API_ISSUER" ]]; then
-            # electron-builder's notarization reads APPLE_API_KEY as a path to the .p8.
             key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
             printf '%s' "$APPLE_API_KEY" > "$key_path"
             export APPLE_API_KEY="$key_path"
@@ -249,8 +250,6 @@ jobs:
     name: Build Linux (.deb, x64 and arm64)
     needs: [plan]
     if: needs.plan.outputs.desktop == 'true'
-    # The app is bundled JavaScript on Electron: one runner packages both
-    # architectures (electron-builder fetches each one's Electron).
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
@@ -265,15 +264,22 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
+      - name: Cache Electron binaries
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: electron-linux-${{ hashFiles('apps/desktop/package.json', 'pnpm-lock.yaml') }}
+          restore-keys: electron-linux-
+
       - name: Build desktop artifacts
         shell: bash
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           OTTER_GOOGLE_CLIENT_ID: ${{ vars.OTTER_GOOGLE_CLIENT_ID }}
           OTTER_GOOGLE_CLIENT_SECRET: ${{ secrets.OTTER_MAIL_GOOGLE_CLIENT_SECRET }}
-          # Outlook's sign-in (a public client: no secret); without it the app offers no Outlook.
           OTTER_MICROSOFT_CLIENT_ID: ${{ vars.OTTER_MICROSOFT_CLIENT_ID }}
-          # PostHog's public project key (docs/analytics.md); without it the app sends no usage.
           OTTER_POSTHOG_KEY: ${{ vars.OTTER_POSTHOG_KEY }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
@@ -302,7 +308,6 @@ jobs:
     needs: [plan, quality, build_mac, build_linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # In turn within a channel, and never cancelled: it may be publishing.
     concurrency:
       group: release-${{ needs.plan.outputs.channel }}-publish
       queue: max
@@ -321,13 +326,10 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
-      # The version's changelog note (if main has one) goes above GitHub's
-      # generated notes, so the release and the site's changelog say the same.
       - name: Changelog note
         if: needs.plan.outputs.prerelease == 'false'
         run: node scripts/changelog-release-notes.ts "${{ needs.plan.outputs.version }}" > "$RUNNER_TEMP/notes.md"
 
-      # Each release carries only its own latest-* or nightly-* update feeds.
       - name: Download artifacts
         uses: actions/download-artifact@v8
         with:
@@ -349,8 +351,6 @@ jobs:
           files: release-assets/*
           fail_on_unmatched_files: true
 
-  # Tells Sentry which commits the version holds, so an issue a commit says
-  # `Fixes <SHORT-ID>` to resolves with it. Bookkeeping: never fails the release.
   sentry_release:
     name: Sentry release
     needs: [plan, release]
@@ -377,8 +377,6 @@ jobs:
           ignore_missing: true
           ignore_empty: true
 
-  # A nightly's web app goes out once its checks pass, alongside the desktop builds;
-  # a stable one waits for its GitHub release.
   deploy_web_nightly:
     name: Deploy the web app (nightly)
     needs: [plan, quality]
@@ -394,12 +392,8 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.ref }}
 
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: true
+      - name: Setup
+        uses: ./.github/actions/setup
 
       - name: Build and deploy
         working-directory: site
@@ -410,7 +404,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
@@ -468,7 +462,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add apps/desktop/package.json apps/web/package.json
           git commit -m "chore(release): $TAG"
-          # The iPhone release also pushes a version bump to main; don't collide with it.
           for attempt in 1 2 3; do
             git pull --rebase origin "${{ github.event.repository.default_branch }}"
             if git push origin HEAD; then exit 0; fi
@@ -477,15 +470,10 @@ jobs:
           echo "::error::Couldn't push the version bump to main."
           exit 1
 
-  # The iPhone apps ship on their own, each with its own version and tags (ios-vX.Y.Z,
-  # ios-agents-vX.Y.Z), to TestFlight. One release of an app at a time; while one runs, only
-  # the newest waits.
   iphone:
     name: Otter Mail for iPhone
     needs: [plan, iphone-plan]
     if: needs.iphone-plan.outputs.mode == 'build'
-    # The runner's default Xcode (a release, never a beta: App Store Connect
-    # refuses beta builds).
     runs-on: xcode-27
     timeout-minutes: 45
     concurrency:
@@ -493,29 +481,67 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      actions: write
     env:
-      # What scripts/release-ios.ts and scripts/resolve-release-version.ts call the app.
       IOS_APP: mail
+      APP_DIR: apps/mail-mobile
+      RUNTIME_VERSION: ${{ needs.iphone-plan.outputs.runtime }}
       OTTER_MAIL_RUNTIME_VERSION: ${{ needs.iphone-plan.outputs.runtime }}
+      OTTER_MAIL_RELEASE_BUILD: "1"
       RUNTIME_RECORD: "Otter Mail runtime: ${{ needs.iphone-plan.outputs.runtime }}"
+      UPDATE_TAG: ios-update-${{ needs.iphone-plan.outputs.runtime }}
       VERSION_APP: ios
       VERSION_FILE: apps/mail-mobile/package.json
       PROFILE_SECRET: IOS_PROVISIONING_PROFILE
       NOTIFICATION_PROFILE_SECRET: IOS_NOTIFICATION_PROVISIONING_PROFILE
+      OTTER_APP_VARIANT: production
+      EXPO_NO_DOTENV: "1"
+      EXPO_NO_CLIENT_ENV_VARS: "1"
     steps: &ios_steps
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: package.json
-          package-manager-cache: false
+      - name: Setup Expo workspace
+        uses: ./.github/actions/setup
 
-      # Here, once it is this release's turn: the version after the one that just shipped.
+      - id: recheck
+        name: Re-verify build is still needed
+        env:
+          FORCE_BUILD: ${{ (github.event_name == 'workflow_dispatch' && (inputs.apps != 'auto' || inputs.version != '' || inputs.bump != 'patch')) && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          if [[ "$FORCE_BUILD" == "true" ]]; then
+            echo "mode=build" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node scripts/ios-runtime.ts --app "$IOS_APP" --github-output
+
+      - name: Publish OTA update instead
+        if: steps.recheck.outputs.mode == 'update'
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          OTTER_POSTHOG_KEY: ${{ vars.OTTER_POSTHOG_KEY }}
+        run: |
+          set -euo pipefail
+          if last="$(git rev-parse -q --verify "refs/tags/$UPDATE_TAG^{commit}")" &&
+            git merge-base --is-ancestor "$GITHUB_SHA" "$last"; then
+            echo "::notice::$last already shipped as this runtime's update: not publishing."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -af "$UPDATE_TAG" -m "$UPDATE_TAG" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$UPDATE_TAG"
+          msg="$(git log -1 --pretty=%s "$GITHUB_SHA")"
+          npx --yes eas-cli@27.11.0 update --channel production --platform ios \
+            --message "$msg" --non-interactive
+
       - id: meta
+        if: steps.recheck.outputs.mode == 'build'
         name: Resolve release version
         env:
           BUMP: ${{ inputs.bump }}
@@ -526,10 +552,8 @@ jobs:
           else args+=(--bump "${BUMP:-patch}"); fi
           node scripts/resolve-release-version.ts "${args[@]}"
 
-      - name: Setup Expo workspace
-        uses: ./.github/actions/setup
-
       - name: Install signing
+        if: steps.recheck.outputs.mode == 'build'
         env:
           DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
           DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
@@ -548,7 +572,6 @@ jobs:
           done
           xcodebuild -version
 
-          # The Apple Distribution identity, in a keychain of its own for this run.
           keychain="$RUNNER_TEMP/signing.keychain-db"
           keychain_password="$(openssl rand -hex 24)"
           security create-keychain -p "$keychain_password" "$keychain"
@@ -560,7 +583,6 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/distribution.p12"
 
-          # The app's and its notification extension's App Store profiles, where Xcode looks.
           profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
           mkdir -p "$profiles"
           for profile in "$PROVISIONING_PROFILE" "$NOTIFICATION_PROVISIONING_PROFILE"; do
@@ -569,7 +591,6 @@ jobs:
             mv "$RUNNER_TEMP/profile.mobileprovision" "$profiles/$uuid.mobileprovision"
           done
 
-          # The App Store Connect API key the upload signs in with.
           key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
           printf '%s' "$APPLE_API_KEY" > "$key_path"
           {
@@ -578,15 +599,28 @@ jobs:
             echo "OTTER_ASC_ISSUER=$APPLE_API_ISSUER"
           } >> "$GITHUB_ENV"
 
-      # What earlier builds compiled (scripts/release-ios.ts), for what hasn't changed since.
+      - name: Cache CocoaPods and React Native artifacts
+        if: steps.recheck.outputs.mode == 'build'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/Library/Caches/ReactNative
+          key: ios-pods-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ios-pods-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Restore the compilation cache
+        id: cas-cache
+        if: steps.recheck.outputs.mode == 'build'
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/derived-data/CompilationCache.noindex
-          key: xcode-cas-release-${{ env.IOS_APP }}-${{ github.sha }}
+          key: xcode-cas-release-${{ env.IOS_APP }}-${{ env.RUNTIME_VERSION }}
           restore-keys: xcode-cas-release-${{ env.IOS_APP }}-
 
       - id: upload
+        if: steps.recheck.outputs.mode == 'build'
         name: Build and upload
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -597,17 +631,30 @@ jobs:
         run: node scripts/release-ios.ts --app "$IOS_APP" --version "$VERSION" --github-output
 
       - name: Save the compilation cache
+        if: steps.recheck.outputs.mode == 'build' && steps.cas-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/derived-data/CompilationCache.noindex
-          key: xcode-cas-release-${{ env.IOS_APP }}-${{ github.sha }}
+          key: xcode-cas-release-${{ env.IOS_APP }}-${{ env.RUNTIME_VERSION }}
+
+      - name: Prune superseded compilation caches
+        if: steps.recheck.outputs.mode == 'build' && steps.cas-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_KEY: xcode-cas-release-${{ env.IOS_APP }}-${{ env.RUNTIME_VERSION }}
+          PREFIX: xcode-cas-release-${{ env.IOS_APP }}-
+        run: |
+          while IFS= read -r id; do
+            [[ -n "$id" ]] && gh cache delete "$id" || true
+          done < <(gh cache list --key "$PREFIX" --json id,key --jq ".[] | select(.key != \"$KEEP_KEY\") | .id")
 
       - name: Remove signing
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
-      # Only once App Store Connect has the build, so a failed run leaves nothing behind.
       - name: Tag, bump and push
+        if: steps.recheck.outputs.mode == 'build'
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
@@ -616,8 +663,6 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # A build records the runtime it runs, which its updates must match
-          # (scripts/ios-runtime.ts).
           git tag -a "$TAG" -m "$RUNTIME_RECORD" "$GITHUB_SHA"
           git push origin "$TAG"
 
@@ -627,7 +672,6 @@ jobs:
           if git diff --quiet -- "$VERSION_FILE"; then exit 0; fi
           git add "$VERSION_FILE"
           git commit -m "chore(release): $TAG"
-          # The other releases also push a version bump to main; don't collide with them.
           for attempt in 1 2 3; do
             git pull --rebase origin "$BRANCH"
             if git push origin "HEAD:$BRANCH"; then exit 0; fi
@@ -636,10 +680,8 @@ jobs:
           echo "::error::Couldn't push the version bump to main."
           exit 1
 
-      # The release the app reports under, with every commit since its last one, so
-      # `Fixes OTTER-MAIL-IOS-…` (or OTTER-AGENTS-IOS-…) resolves its issue. Bookkeeping: never
-      # fails the release (docs/error-reports.md has the command to run it again).
       - name: Sentry release
+        if: steps.recheck.outputs.mode == 'build'
         continue-on-error: true
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -651,9 +693,6 @@ jobs:
           node scripts/sentry-release-ios.ts --app "$IOS_APP" --version "$VERSION" --build "$BUILD"
           --repository "$REPOSITORY" --ref "$GITHUB_SHA"
 
-  # Each iPhone app builds only when its native code changed since its last build, as t3code's
-  # app does: otherwise its JavaScript reaches that build as an update (EAS Update), in a minute
-  # instead of a build's twenty. A run by hand always builds.
   iphone-plan:
     name: Otter Mail, build or update
     needs: [plan]
@@ -676,7 +715,7 @@ jobs:
 
       - id: runtime
         name: Compare with the last build
-        run: node scripts/ios-runtime.ts --app "$IOS_APP" --github-output ${{ github.event_name == 'workflow_dispatch' && '--build' || '' }}
+        run: node scripts/ios-runtime.ts --app "$IOS_APP" --github-output ${{ (github.event_name == 'workflow_dispatch' && (inputs.apps != 'auto' || inputs.version != '' || inputs.bump != 'patch')) && '--build' || '' }}
 
   iphone-update:
     name: Otter Mail update
@@ -710,39 +749,37 @@ jobs:
       - name: Setup Expo workspace
         uses: ./.github/actions/setup
 
-      # A build that finished while this run waited may run other native code: then this commit
-      # needs a build of its own, and main gets one (it has this commit).
       - id: still
         name: Still the last build's runtime
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          git fetch --tags --force origin
           node scripts/ios-runtime.ts --app "$IOS_APP" --github-output
           if [[ "$(grep '^mode=' "$GITHUB_OUTPUT" | tail -n 1)" == "mode=build" ]]; then
             echo "::notice::A build with other native code finished meanwhile: building main instead."
             gh workflow run release.yml --ref "${{ github.event.repository.default_branch }}" -f apps="$RELEASE_APPS"
           fi
 
-      # Updates publish one at a time but may arrive out of order: a commit older than the one
-      # this runtime's last update came from would take its place on phones. The tag
-      # $UPDATE_TAG records that commit, before publishing, so a failed push publishes nothing.
       - name: Publish the update
         if: steps.still.outputs.mode == 'update'
         working-directory: ${{ env.APP_DIR }}
         env:
-          MESSAGE: ${{ github.event.head_commit.message }}
           OTTER_POSTHOG_KEY: ${{ vars.OTTER_POSTHOG_KEY }}
         run: |
           set -euo pipefail
           if last="$(git rev-parse -q --verify "refs/tags/$UPDATE_TAG^{commit}")" &&
-            [[ "$last" != "$GITHUB_SHA" ]] && git merge-base --is-ancestor "$GITHUB_SHA" "$last"; then
-            echo "::notice::$last, a newer commit, already shipped as this runtime's update: not publishing."
+            git merge-base --is-ancestor "$GITHUB_SHA" "$last"; then
+            echo "::notice::$last already shipped as this runtime's update: not publishing."
             exit 0
           fi
-          git tag -f "$UPDATE_TAG" "$GITHUB_SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -af "$UPDATE_TAG" -m "$UPDATE_TAG" "$GITHUB_SHA"
           git push -f origin "refs/tags/$UPDATE_TAG"
+          msg="$(git log -1 --pretty=%s "$GITHUB_SHA")"
           npx --yes eas-cli@27.11.0 update --channel production --platform ios \
-            --message "$(printf '%s' "$MESSAGE" | head -n 1)" --non-interactive
+            --message "$msg" --non-interactive
 
   agents-plan:
     name: Otter Agents, build or update
@@ -793,12 +830,20 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      actions: write
     env:
       IOS_APP: agents
+      APP_DIR: apps/agents-mobile
+      RUNTIME_VERSION: ${{ needs.agents-plan.outputs.runtime }}
       OTTER_AGENTS_RUNTIME_VERSION: ${{ needs.agents-plan.outputs.runtime }}
+      OTTER_AGENTS_RELEASE_BUILD: "1"
       RUNTIME_RECORD: "Otter Agents runtime: ${{ needs.agents-plan.outputs.runtime }}"
+      UPDATE_TAG: ios-agents-update-${{ needs.agents-plan.outputs.runtime }}
       VERSION_APP: agents
       VERSION_FILE: apps/agents-mobile/package.json
       PROFILE_SECRET: IOS_AGENTS_PROVISIONING_PROFILE
       NOTIFICATION_PROFILE_SECRET: IOS_AGENTS_NOTIFICATION_PROVISIONING_PROFILE
+      OTTER_APP_VARIANT: production
+      EXPO_NO_DOTENV: "1"
+      EXPO_NO_CLIENT_ENV_VARS: "1"
     steps: *ios_steps

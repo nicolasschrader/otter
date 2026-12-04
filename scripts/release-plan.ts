@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Which apps a Release run ships. A push to main ships the apps its commits changed; a run by
-// hand ships whatever main has that an app's last release doesn't (or the apps it names).
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -18,9 +16,6 @@ const NAMES: Record<App, string> = {
   agents: "Otter Agents for iPhone",
 };
 
-// A path ending in "/" is a folder. The desktop and web apps are built from the whole
-// repository, less what only another part ships (the iPhone apps, the relay, which Cloudflare
-// deploys, and what is about the repository itself).
 const NOT_DESKTOP = [
   "apps/agents-mobile/",
   "apps/mail-mobile/",
@@ -74,10 +69,8 @@ const AGENTS = [
 const within = (file: string, paths: readonly string[]) =>
   paths.some((path) => (path.endsWith("/") ? file.startsWith(path) : file === path));
 
-// An extension's ./mobile half is built into the Expo apps alone.
 const MOBILE_HALF = /^extensions\/[^/]+\/mobile\//;
 
-// A README is about the code beside it, and in no app.
 const README = /(^|\/)README\.md$/;
 
 export function ships(app: App, files: readonly string[]): boolean {
@@ -130,7 +123,6 @@ function git(args: readonly string[]): string {
 const lines = (text: string) => text.split("\n").filter(Boolean);
 
 function pushed(before: string, after: string): string[] | null {
-  // A new branch, or a force push whose old tip is gone.
   if (/^0*$/.test(before)) return null;
   try {
     return lines(git(["diff", "--name-only", "--no-renames", before, after]));
@@ -139,32 +131,35 @@ function pushed(before: string, after: string): string[] | null {
   }
 }
 
-// The newest release's tag: a nightly for the desktop app (a stable release is a nightly's
-// commit), `ios-v*` and `ios-agents-v*` for the iPhone apps.
-const TAGS: Record<App, string> = {
-  desktop: "v*-nightly.*",
-  iphone: "ios-v*",
-  agents: "ios-agents-v*",
+export const TAGS: Record<App, readonly string[]> = {
+  desktop: ["v*-nightly.*", "v[0-9]*"],
+  iphone: ["ios-v*", "ios-update-*"],
+  agents: ["ios-agents-v*", "ios-agents-update-*"],
 };
 
-// Less the releases' own commits, which write the version they shipped into the app's files.
-function unreleased(app: App): string[] | null {
-  const tag = lines(
-    git(["tag", "--list", TAGS[app], "--sort=-creatordate", "--merged", "HEAD"]),
-  )[0];
-  if (!tag) return null;
-  return lines(
-    git([
-      "log",
-      "--no-merges",
-      "--invert-grep",
-      "--grep=^chore(release): ",
-      "--format=",
-      "--name-only",
-      "--no-renames",
-      `${tag}..HEAD`,
-    ]),
+export function unreleasedLogArgs(patterns: readonly string[]): string[] {
+  return [
+    "log",
+    "--no-merges",
+    "--invert-grep",
+    "--grep=^chore(release): ",
+    "--format=",
+    "--name-only",
+    "--no-renames",
+    "HEAD",
+    "--not",
+    ...patterns.map((pattern) => `--tags=${pattern}`),
+  ];
+}
+
+export function unreleased(app: App, cwd = repoRoot): string[] | null {
+  const exec = (args: readonly string[]) =>
+    NodeChildProcess.execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const hasTag = TAGS[app].some(
+    (pattern) => lines(exec(["tag", "--list", pattern, "--merged", "HEAD"])).length > 0,
   );
+  if (!hasTag) return null;
+  return lines(exec(unreleasedLogArgs(TAGS[app])));
 }
 
 function main(): void {
