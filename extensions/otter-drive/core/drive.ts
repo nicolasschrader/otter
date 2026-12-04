@@ -18,6 +18,7 @@ import {
   platform,
   sha256Hex,
   toBase64,
+  utf8Decode,
   utf8Encode,
 } from "@otter/core/extension-kit";
 
@@ -68,7 +69,9 @@ export type DriveArtifact = {
 export type DrivePreview =
   | { kind: "markdown" | "table" | "text"; text: string; delimiter?: string; truncated: boolean }
   | { kind: "workbook"; sheets: { name: string; rows: string[][] }[]; truncated: boolean }
-  | { kind: "video" | "image" | "frame"; url: string };
+  | { kind: "video"; url: string; expiresAt?: string }
+  | { kind: "image"; url: string; expiresAt?: string }
+  | { kind: "frame"; url: string; expiresAt?: string };
 /** The drives turned off here: kept apart from the session, which changes. */
 const HIDDEN = "otter-drive-hidden";
 
@@ -268,13 +271,8 @@ export async function driveStatus(): Promise<{ connected: boolean; hidden: strin
 
 let folderCache: { at: number; user: string; list: DriveFolder[] } | null = null;
 
-/**
- * Your folders, as Drive listed them in the last `fresh` milliseconds. Checking where a document
- * is takes them as they were minutes ago (where folders are changes seldom; changing it here
- * forgets them); the lists you look at, as they were moments ago.
- */
-async function allFolders(auth: Session, fresh = 5 * 60_000): Promise<DriveFolder[]> {
-  if (folderCache?.user === auth.user && Date.now() - folderCache.at < fresh)
+async function allFolders(auth: Session): Promise<DriveFolder[]> {
+  if (folderCache?.user === auth.user && Date.now() - folderCache.at < 30_000)
     return folderCache.list;
   const result = await request<{ data: DriveFolder[] }>("/api/v1/folders", {}, auth);
   const list = result.data.map(({ id, name, slug, parentId, kind, role, shared }) => ({
@@ -300,14 +298,14 @@ function driveOf(list: DriveFolder[], folder: DriveFolder): DriveFolder {
 }
 
 export async function drives(): Promise<DriveFolder[]> {
-  const list = await allFolders(await signedIn(), 30_000);
+  const list = await allFolders(await signedIn());
   return list.filter((f) => driveOf(list, f).id === f.id);
 }
 
 export async function folders(): Promise<DriveFolder[]> {
   const auth = await signedIn();
   const hidden = new Set(auth.hidden ?? []);
-  const list = await allFolders(auth, 30_000);
+  const list = await allFolders(auth);
   return list.filter((f) => !hidden.has(driveOf(list, f).id));
 }
 
@@ -412,7 +410,7 @@ type RawArtifact = Omit<
   thumbnailUrl?: string | null;
   currentVersion: RawVersion | null;
   /** The current version's link, in lists that ask for it. */
-  preview?: { url: string; expiresAt: string };
+  preview?: { url: string; expiresAt: string; contentType?: string };
 };
 
 const version = (v: RawVersion): DriveVersion => ({
@@ -586,13 +584,18 @@ export async function preview(
   folderId?: string,
   versionNumber?: number,
 ): Promise<DrivePreview> {
-  // Drawn here before: a version never changes, so it's shown again with nothing asked of Drive.
-  const shownBefore = versionNumber ? await kept(id, versionNumber) : null;
+  // Drawn here before, on this account, while its drive is on (as this device last saw them): a
+  // version never changes, so it's shown again with nothing asked of Drive or the relay.
+  const user = getOtterUser()?.id;
+  const shownBefore =
+    versionNumber && user && !(await refusedHere(user, folderId))
+      ? await kept({ user, folder: folderId, id, version: versionNumber })
+      : null;
   if (shownBefore) return shownBefore;
   const { auth, folder, raw } = await documentAccess(id, folderId);
   const current = raw.currentVersion;
   const number = versionNumber ?? current?.number;
-  const keptBefore = number && !versionNumber ? await kept(id, number) : null;
+  const keptBefore = number ? await kept({ user: auth.user, folder, id, version: number }) : null;
   if (keptBefore) return keptBefore;
 
   let target: { number: number; entryPath: string; contentType: string };
@@ -605,36 +608,48 @@ export async function preview(
     known.byteSize <= MAX_WORKBOOK
   ) {
     target = { number: known.number, entryPath: known.entryPath, contentType: "" };
-  } else if (known && drawn && keeps(drawn, known.entryPath, "", known.byteSize)) {
-    return keep(auth, folder, id, known.number, known.entryPath);
   } else {
+    let tried = false;
+    if (known && drawn && keeps(drawn, known.entryPath, "", known.byteSize)) {
+      tried = true;
+      const file = await keep(auth, folder, id, known.number, known.entryPath);
+      if (file) return file;
+    }
     // The link a list came with, while it has a minute left; else Drive's for this version.
     const listed =
       known && raw.preview && Date.parse(raw.preview.expiresAt) > Date.now() + 60_000
-        ? { url: raw.preview.url, contentType: "", version: known }
+        ? { ...raw.preview, contentType: raw.preview.contentType ?? "", version: known }
         : null;
     const page =
       listed ??
       (
-        await request<{ data: { url: string; contentType: string; version: RawVersion } }>(
+        await request<{
+          data: { url: string; expiresAt?: string; contentType: string; version: RawVersion };
+        }>(
           `/api/v1/artifacts/${ref(id)}/preview${versionNumber ? `?version=${versionNumber}` : ""}`,
           {},
           auth,
           folder,
         )
       ).data;
-    const { url, contentType } = page;
+    const { url, expiresAt, contentType } = page;
     const { entryPath, byteSize } = page.version;
     const kind = documentKind(contentType, entryPath);
-    if (keeps(kind, entryPath, contentType, byteSize))
-      return keep(auth, folder, id, page.version.number, entryPath);
+    if (!tried && keeps(kind, entryPath, contentType, byteSize)) {
+      const file = await keep(auth, folder, id, page.version.number, entryPath);
+      if (file) return file;
+    }
     if (
       kind === "video" ||
       kind === "image" ||
       kind === "frame" ||
       (kind === "workbook" && byteSize > MAX_WORKBOOK)
     )
-      return { kind: kind === "workbook" ? "frame" : kind, url };
+      return {
+        kind: kind === "workbook" ? "frame" : kind,
+        url,
+        ...(expiresAt ? { expiresAt } : {}),
+      };
     target = { number: page.version.number, entryPath, contentType };
   }
 
@@ -659,8 +674,14 @@ export async function preview(
           text: new TextDecoder().decode(bytes.subarray(0, MAX_TEXT)),
           truncated: bytes.length > MAX_TEXT,
         };
-  local.saveDocument(id, target.number, shown);
+  local.saveDocument({ user: auth.user, folder, id, version: target.number }, shown);
   return shown;
+}
+
+/** Whether the folder's drive (Shared with me, with none) is off, by what this device last saw. */
+async function refusedHere(user: string, folderId: string | undefined): Promise<boolean> {
+  const folders = await local.savedList<DriveFolder[]>(user, "folders");
+  return refusal(folders?.data ?? [], { hidden: await readHidden() }, folderId) !== null;
 }
 
 const MAX_KEPT = 50 * 1024 * 1024;
@@ -684,21 +705,25 @@ const keeps = (
   byteSize <= MAX_KEPT &&
   (kind === "image" || (kind === "frame" && isPdf(entryPath, contentType)));
 
-async function kept(id: string, number: number): Promise<DrivePreview | null> {
-  const shown = await local.savedDocument<DrivePreview>(id, number);
+async function kept(version: local.Kept): Promise<DrivePreview | null> {
+  const shown = await local.savedDocument<DrivePreview>(version);
   if (shown) return shown;
   const uri = platform().files.uri;
-  const file = uri ? await local.keptFile(id, number) : null;
+  const file = uri ? await local.keptFile(version) : null;
   return file && uri ? { kind: file.endsWith(".pdf") ? "frame" : "image", url: uri(file) } : null;
 }
 
+/**
+ * Keeps the version's file and gives where it is, or null when it isn't what it said: a "PDF"
+ * that isn't one stays on Drive's host, as the app's web view would read any file it's given.
+ */
 async function keep(
   auth: Session,
   folder: string | undefined,
   id: string,
   number: number,
   entryPath: string,
-): Promise<DrivePreview> {
+): Promise<DrivePreview | null> {
   const params = new URLSearchParams({ path: entryPath, version: String(number) });
   const response = await call(
     `/api/v1/artifacts/${ref(id)}/content?${params}`,
@@ -707,13 +732,19 @@ async function keep(
     folder,
   );
   const pdf = isPdf(entryPath, response.headers.get("content-type") ?? "");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (pdf && utf8Decode(bytes.subarray(0, 5)) !== "%PDF-") return null;
   const extension = entryPath.split(".").pop()?.toLowerCase() ?? "";
   const path = await local.keepFile(
-    id,
-    number,
+    { user: auth.user, folder, id, version: number },
     pdf ? "pdf" : /^[a-z0-9]{1,8}$/.test(extension) && extension !== "pdf" ? extension : "image",
-    new Uint8Array(await response.arrayBuffer()),
+    bytes,
   );
+  // Signed out (or into another account) meanwhile: what was being kept goes with the rest.
+  if (getOtterUser()?.id !== auth.user) {
+    await platform().files.remove(path);
+    throw new Error("Sign in to Otter to use Otter Drive.");
+  }
   return { kind: pdf ? "frame" : "image", url: platform().files.uri!(path) };
 }
 

@@ -35,27 +35,30 @@ export function saveList(user: string, key: string, data: unknown): void {
   })().catch(() => {});
 }
 
-const documentPath = async (id: string, version: number) =>
-  `${DOCUMENTS}/${await sha256Hex(`${id}\n${version}`)}.json`;
+/**
+ * A version kept here, by the account and the folder it was opened in too: another account's is
+ * never shown, and one is shown before Drive is asked only while its folder's drive is on.
+ */
+export type Kept = { user: string; folder: string | undefined; id: string; version: number };
 
-export async function savedDocument<T>(id: string, version: number): Promise<T | null> {
-  return readJson(await documentPath(id, version));
+const keyOf = (k: Kept) => sha256Hex(`${k.user}\n${k.folder ?? ""}\n${k.id}\n${k.version}`);
+
+export async function savedDocument<T>(kept: Kept): Promise<T | null> {
+  return readJson(`${DOCUMENTS}/${await keyOf(kept)}.json`);
 }
 
-export function saveDocument(id: string, version: number, preview: unknown): void {
+export function saveDocument(kept: Kept, preview: unknown): void {
   void (async () => {
     const bytes = utf8Encode(JSON.stringify(preview));
     if (bytes.length > MAX_DOCUMENT) return;
-    await platform().files.write(await documentPath(id, version), bytes);
+    await platform().files.write(`${DOCUMENTS}/${await keyOf(kept)}.json`, bytes);
     await prune(DOCUMENTS);
   })().catch(() => {});
 }
 
-const fileName = (id: string, version: number) => sha256Hex(`${id}\n${version}`);
-
 /** A version's file kept whole, for the app to draw from where it is (an image, a PDF). */
-export async function keptFile(id: string, version: number): Promise<string | null> {
-  const name = `${await fileName(id, version)}.`;
+export async function keptFile(kept: Kept): Promise<string | null> {
+  const name = `${await keyOf(kept)}.`;
   const found = (
     await platform()
       .files.list(FILES)
@@ -67,13 +70,8 @@ export async function keptFile(id: string, version: number): Promise<string | nu
 }
 
 /** Kept by its extension too: the app's views know a file by it. */
-export async function keepFile(
-  id: string,
-  version: number,
-  extension: string,
-  bytes: Uint8Array,
-): Promise<string> {
-  const path = `${FILES}/${await fileName(id, version)}.${extension}`;
+export async function keepFile(kept: Kept, extension: string, bytes: Uint8Array): Promise<string> {
+  const path = `${FILES}/${await keyOf(kept)}.${extension}`;
   await platform().files.write(path, bytes);
   void prune(FILES).catch(() => {});
   return path;

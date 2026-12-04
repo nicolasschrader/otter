@@ -78,7 +78,11 @@ const notes = {
   },
 };
 
-const listed = (id: string, entryPath: string, preview?: { url: string; expiresAt: string }) => ({
+const listed = (
+  id: string,
+  entryPath: string,
+  preview?: { url: string; expiresAt: string; contentType: string },
+) => ({
   ...notes,
   id,
   slug: id,
@@ -90,8 +94,12 @@ const report = listed("a2", "report.pdf");
 const page = listed("a3", "index.html", {
   url: LINK,
   expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+  contentType: "text/html",
 });
 const clip = listed("a4", "clip.mp4");
+const fakePdf = listed("a5", "fake.pdf");
+/** Holds a kept file's download back while set. */
+let contentAnswers: Promise<void> | null = null;
 /** A lookup that Drive answers only once the folders are asked for too. */
 let foldersAsked = () => {};
 let foldersWanted = Promise.resolve();
@@ -126,8 +134,16 @@ beforeEach(() => {
       await foldersWanted;
       return Response.json({ data: notes });
     }
-    if (path === "/api/v1/artifacts/a2/content")
+    if (path === "/api/v1/artifacts/a2/content") {
+      await contentAnswers;
       return new Response("%PDF-1.4", { headers: { "content-type": "application/pdf" } });
+    }
+    if (path === "/api/v1/artifacts/a5/content")
+      return new Response("<script>", { headers: { "content-type": "application/pdf" } });
+    if (path === "/api/v1/artifacts/a5/preview")
+      return Response.json({
+        data: { url: LINK, contentType: "application/pdf", version: fakePdf.currentVersion },
+      });
     if (path === "/api/v1/artifacts/a3/preview")
       return Response.json({
         data: { url: `${LINK}-asked`, contentType: "text/html", version: page.currentVersion },
@@ -205,7 +221,7 @@ describe("what this device keeps", () => {
 
 describe("opening a document in place", () => {
   beforeEach(() => {
-    listing = [notes, report, page, clip];
+    listing = [notes, report, page, clip, fakePdf];
   });
 
   it("keeps a PDF whole, and opens it again with nothing asked of Drive or the relay", async () => {
@@ -225,12 +241,19 @@ describe("opening a document in place", () => {
   it("opens a listed page by the link the list came with, while it has a minute left", async () => {
     await drive.artifacts("f1");
     asked = [];
-    expect(await drive.preview("a3", "f1", 3)).toEqual({ kind: "frame", url: LINK });
+    expect(await drive.preview("a3", "f1", 3)).toEqual({
+      kind: "frame",
+      url: LINK,
+      expiresAt: page.preview!.expiresAt,
+    });
     expect(asked).toEqual([]);
     page.preview!.expiresAt = new Date(Date.now() + 30_000).toISOString();
     await drive.artifacts("f1");
     asked = [];
-    expect(await drive.preview("a3", "f1", 3)).toEqual({ kind: "frame", url: `${LINK}-asked` });
+    expect(await drive.preview("a3", "f1", 3)).toMatchObject({
+      kind: "frame",
+      url: `${LINK}-asked`,
+    });
     expect(asked).toEqual(["/api/v1/artifacts/a3/preview"]);
   });
 
@@ -250,5 +273,37 @@ describe("opening a document in place", () => {
       foldersWanted = Promise.resolve();
       foldersAsked = () => {};
     }
+  });
+
+  it("shows nothing kept from a drive turned off, or for another account", async () => {
+    await drive.artifacts("f1");
+    await drive.preview("a2", "f1", 3);
+    await drive.setDriveHidden("f1", true);
+    await expect(drive.preview("a2", "f1", 3)).rejects.toThrow("turned off");
+    await drive.setDriveHidden("f1", false);
+    user = crypto.randomUUID();
+    await drive.artifacts("f1");
+    asked = [];
+    await drive.preview("a2", "f1", 3);
+    expect(asked).toEqual(["/api/v1/artifacts/a2/content"]);
+  });
+
+  it("keeps nothing a download finished after signing out", async () => {
+    await drive.artifacts("f1");
+    let answer = () => {};
+    contentAnswers = new Promise((resolve) => (answer = resolve));
+    const opening = drive.preview("a2", "f1", 3);
+    await settle();
+    user = null;
+    answer();
+    contentAnswers = null;
+    await expect(opening).rejects.toThrow("Sign in to Otter");
+    expect([...files.keys()].filter((path) => path.startsWith("otter-drive/files/"))).toEqual([]);
+  });
+
+  it("leaves a PDF that isn't one on Drive's host", async () => {
+    await drive.artifacts("f1");
+    expect(await drive.preview("a5", "f1", 3)).toMatchObject({ kind: "frame", url: LINK });
+    expect([...files.keys()].filter((path) => path.startsWith("otter-drive/files/"))).toEqual([]);
   });
 });

@@ -1416,6 +1416,7 @@ export async function answerDrive(
                 preview: {
                   url: previewUrl(current),
                   expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+                  contentType: current.contentType,
                 },
               }
             : docJson(d);

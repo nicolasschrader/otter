@@ -77,11 +77,11 @@ half). Nothing else in the app imports it; it reaches the app only through its s
 Otter Agents for iPhone runs its core half (`apps/agents-mobile/src/core.ts`) and draws Drive
 itself from `shared/`: the Drive tab (`src/drive/`, routes in `src/app/(tabs)/(drive)/`) and its
 Settings page (`settings/drive`). Each draws in the document's screen. Images and PDFs (up to
-50 MB) are downloaded once per version and kept (`otter-drive/files`, 500 MB at most): reopened,
-they show with nothing asked of Drive. Pages and sites load in a web view on Drive's content host,
+50 MB) are downloaded once per version and kept (`otter-drive/files`, 500 MB at most), by account
+and folder: reopened while that drive is on, they show with nothing asked of Drive. Pages and sites load in a web view on Drive's content host,
 from the link their list came with while it's good (`preview=true`), else Drive's. Videos play in
 the system's player (`expo-video`), streamed in ranges from Drive's `/content` with the Drive
-session (`otterDrive:stream`), and cached as they play. Thumbnails load directly, else through
+session (`otterDrive:stream`); not cached, as the player's cache would keep the session on disk. Thumbnails load directly, else through
 core.
 
 ## Removing Otter Drive

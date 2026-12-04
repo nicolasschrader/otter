@@ -312,7 +312,10 @@ function Preview({
   }
 }
 
-/** A video in the system's player: streamed from Drive a part at a time, and kept as it plays. */
+/**
+ * A video in the system's player, streamed from Drive a part at a time. Not cached: the player's
+ * cache would keep the Drive session it's sent with on disk, past signing out.
+ */
 function Player({
   a,
   folderId,
@@ -346,7 +349,7 @@ function Video({
   retry: () => void;
 }) {
   const { bottom } = useSafeAreaInsets();
-  const player = useVideoPlayer({ uri: source.url, headers: source.headers, useCaching: true });
+  const player = useVideoPlayer({ uri: source.url, headers: source.headers });
   const { status } = useEvent(player, "statusChange", { status: player.status });
   if (status === "error")
     return <Unplayable description="Check your connection and try again." retry={retry} />;

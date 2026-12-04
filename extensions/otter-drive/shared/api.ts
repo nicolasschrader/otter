@@ -37,9 +37,10 @@ export type DriveArtifact = {
 export type DrivePreview =
   | { kind: "markdown" | "table" | "text"; text: string; delimiter?: string; truncated: boolean }
   | { kind: "workbook"; sheets: { name: string; rows: string[][] }[]; truncated: boolean }
-  | { kind: "video"; url: string }
-  | { kind: "image"; url: string }
-  | { kind: "frame"; url: string };
+  /** A link on Drive's host, good until `expiresAt`; or, on the iPhone, a file kept there. */
+  | { kind: "video"; url: string; expiresAt?: string }
+  | { kind: "image"; url: string; expiresAt?: string }
+  | { kind: "frame"; url: string; expiresAt?: string };
 
 export type ShareRole = "viewer" | "editor";
 export type ShareTarget = { type: "folder" | "artifact"; id: string; folderId?: string };
