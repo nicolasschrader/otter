@@ -21,6 +21,8 @@ import * as WebBrowser from "expo-web-browser";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 
+import { openInMail } from "./open-in-mail.ts";
+
 const WRAP_KEY = "file:wrap";
 
 const readWrap = () => {
@@ -82,7 +84,10 @@ export function FileScreen() {
   };
 
   const openLink = (href: string) => {
-    if (/^https?:/i.test(href)) void WebBrowser.openBrowserAsync(href);
+    if (/^https?:/i.test(href))
+      void openInMail(href).then((opened) => {
+        if (!opened) void WebBrowser.openBrowserAsync(href);
+      });
     else if (isChatFileLink(href))
       router.push({ pathname: "/agents/[id]/file", params: { id, path: href } });
   };

@@ -101,6 +101,7 @@ function MailStack() {
         <Stack.Protected guard={hasMailboxes}>
           <Stack.Screen name="index" options={{ headerShown: false }} />
           <Stack.Screen name="thread" />
+          <Stack.Screen name="open" options={{ headerShown: false, animation: "none" }} />
           <Stack.Screen name="search" options={{ presentation: "modal", headerShown: false }} />
           <Stack.Screen name="compose" options={{ presentation: "modal", title: "New message" }} />
           <Stack.Screen name="settings" options={{ presentation: "modal", headerShown: false }} />
