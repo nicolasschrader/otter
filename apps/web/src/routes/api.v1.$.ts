@@ -9,6 +9,7 @@ import {
   transferDrive,
 } from '#/server/folders'
 import { authenticate } from '#/server/actor'
+import { notifying } from '#/server/changes'
 import {
   archiveArtifact,
   bootstrapArtifact,
@@ -89,6 +90,16 @@ async function route(request: Request): Promise<Response> {
   const auth = createAuth(env)
   const actor = await authenticate(request, env, auth)
 
+  return notifying(env, auth, actor, request.method, segments, () =>
+    answer(request, segments, actor),
+  )
+}
+
+async function answer(
+  request: Request,
+  segments: string[],
+  actor: Awaited<ReturnType<typeof authenticate>>,
+): Promise<Response> {
   if (segments[0] === 'folders') {
     const id = segments[1]
     if (!id && request.method === 'GET') return listFolders(env, actor)
