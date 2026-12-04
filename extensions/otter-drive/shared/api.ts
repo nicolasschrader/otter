@@ -139,6 +139,8 @@ export const driveApi = {
     task("otterDrive:versions", { id, folderId }),
   preview: (id: string, folderId?: string, version?: number): Promise<DrivePreview> =>
     task("otterDrive:preview", { id, folderId, version }),
+  /** Where files are kept: the folder's newest small documents, kept ahead, in the background. */
+  prefetch: (folderId: string): Promise<void> => ipc("otterDrive:prefetch", { folderId }),
   /** The iPhone's player: where it streams a video from, and the headers to send. */
   stream: (
     id: string,

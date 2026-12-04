@@ -200,8 +200,10 @@ Make current.
 
 Drive keeps a little on the device, as mail does: the lists last seen show at once (and stay when
 Drive can't be reached) while they're fetched again, and text, tables and workbooks opened before
-open from disk by version (the oldest go past 500 MB); on iPhone, images and PDFs too, and videos
-play in the system's player. Signing out of Otter clears it.
+open from disk by version (the oldest go past 500 MB); on iPhone, images and PDFs too, a
+folder's newest small documents are kept ahead as its list comes in, and videos play in the
+system's player. Signing out of Otter clears it. What changes elsewhere (on another device, by
+someone sharing, by an agent) shows at once, without a refresh.
 
 Drive is your Otter account's: signed in to Otter, it's there, with no sign-in of its own (the
 relay trades the Otter session for Drive's). Settings → Connections lists your

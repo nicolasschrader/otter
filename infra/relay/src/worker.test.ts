@@ -61,6 +61,8 @@ const root = path.resolve(import.meta.dirname, "..");
 const wrangler = path.join(root, "node_modules", ".bin", "wrangler");
 
 let signingKey: CryptoKey;
+/** Where the tests' Otter Drive answers, as the relay knows it (`DRIVE_ORIGIN`). */
+let driveOrigin: string;
 let jwks: http.Server;
 let worker: Awaited<ReturnType<typeof unstable_startWorker>>;
 let base: string;
@@ -235,6 +237,11 @@ beforeAll(async () => {
       res.writeHead(200).end(JSON.stringify({ id: "basic-notification-subscription" }));
       return;
     }
+    // Otter Drive's signing keys, which sign what it tells the relay (`/push/drive`).
+    if (req.url === "/drive/api/auth/jwks") {
+      res.writeHead(200).end(JSON.stringify({ keys: [publicJwk] }));
+      return;
+    }
     // Otter Drive's suite-session: like Drive with Otter Accounts, it checks the token is a live session.
     if (req.url === "/drive/api/auth/suite-session" && req.method === "POST") {
       // Better Auth, as Drive runs it, refuses a POST without a JSON body.
@@ -272,6 +279,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => jwks.listen(0, "127.0.0.1", resolve));
   const { port } = jwks.address() as { port: number };
+  driveOrigin = `http://127.0.0.1:${port}/drive`;
 
   mailServer = net.createServer((socket) => {
     socket.write("* OK hello\r\n");
@@ -3398,4 +3406,42 @@ describe.concurrent("iPhone push registration and lifecycle", () => {
       expect(notifications.filter((n) => n.token === offToken)).toHaveLength(0);
     },
   );
+});
+
+describe("Otter Drive's changes", () => {
+  async function drivePush(
+    claims: Record<string, unknown>,
+    { issuer = driveOrigin, audience = "otter-relay" } = {},
+  ) {
+    const token = await new SignJWT(claims)
+      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setIssuedAt()
+      .setExpirationTime("1m")
+      .sign(signingKey);
+    return call("POST", "/push/drive", token);
+  }
+
+  it("tells each device of the accounts Drive names, and no one else", async () => {
+    const named = await signIn("drive-named@example.com", "drive-named-sub");
+    const other = await signIn("drive-other@example.com", "drive-other-sub");
+    const device = await connect(named.token);
+    const bystander = await connect(other.token);
+    const response = await drivePush({ event: "otter.drive.changed", users: [named.user.id] });
+    expect(response.status).toBe(204);
+    await until(() => device.events.length > 0, "the drive event");
+    expect(device.events).toEqual([{ type: "drive", email: "" }]);
+    expect(bystander.events).toEqual([]);
+    device.socket.close();
+    bystander.socket.close();
+  });
+
+  it("refuses what Drive didn't sign for the relay", async () => {
+    const claims = { event: "otter.drive.changed", users: ["someone"] };
+    expect((await call("POST", "/push/drive")).status).toBe(401);
+    expect((await drivePush(claims, { audience: driveOrigin })).status).toBe(401);
+    expect((await drivePush(claims, { issuer: "https://elsewhere.test" })).status).toBe(401);
+    expect((await drivePush({ event: "otter.drive.other", users: ["someone"] })).status).toBe(400);
+  });
 });

@@ -17,18 +17,22 @@ export function useDriveStatus() {
     if (following === qc) return;
     following = qc;
     listen("otterDrive:account", () => void qc.resetQueries({ queryKey: ["otter-drive"] }));
+    // Changed elsewhere (another device, someone sharing, an agent): what's shown is fetched again.
+    listen("otterDrive:changed", () => void refresh(qc));
   }, [qc]);
   return useQuery({ queryKey: ["otter-drive", "status"], queryFn: driveApi.status });
 }
 
+const refresh = (qc: QueryClient) =>
+  Promise.all(
+    ["artifacts", "artifact", "versions", "folders", "drives"].map((key) =>
+      qc.invalidateQueries({ queryKey: ["otter-drive", key] }),
+    ),
+  );
+
 export function useRefresh() {
   const qc = useQueryClient();
-  return () =>
-    Promise.all(
-      ["artifacts", "artifact", "versions", "folders", "drives"].map((key) =>
-        qc.invalidateQueries({ queryKey: ["otter-drive", key] }),
-      ),
-    );
+  return () => refresh(qc);
 }
 
 export function useSaved(

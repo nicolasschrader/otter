@@ -404,6 +404,14 @@ function forget(id?: string) {
   index = null;
 }
 
+/** Drive changed elsewhere (the relay says): what's kept in memory goes, and the screens refresh. */
+export function changedElsewhere(): void {
+  forget();
+  looked.clear();
+  lastListed.clear();
+  broadcast("otterDrive:changed", null);
+}
+
 type RawVersion = {
   number: number;
   label: string;
@@ -482,8 +490,48 @@ export async function artifacts(folderId: string, archived = false): Promise<Dri
   } while (cursor && list.length < 500);
   seen(auth, list);
   const documents = list.map(artifact);
-  if (!archived) local.saveList(auth.user, `artifacts\n${folderId}`, documents);
+  if (!archived) {
+    local.saveList(auth.user, `artifacts\n${folderId}`, documents);
+    lastListed.set(folderId, { user: auth.user, documents });
+  }
   return remember(documents);
+}
+
+const PREFETCH = 10;
+const PREFETCH_EACH = 5 * 1024 * 1024;
+const PREFETCH_ALL = 20 * 1024 * 1024;
+const TEXT_KINDS = new Set<DrivePreview["kind"]>(["markdown", "table", "text", "workbook"]);
+let prefetching = Promise.resolve();
+/** Each folder's list as Drive last gave it, before its copy on disk is written. */
+const lastListed = new Map<string, { user: string; documents: DriveArtifact[] }>();
+
+/**
+ * Where files are kept (the iPhone, as its folder's list comes in): the folder's newest
+ * documents, as its list last had them, kept ahead so they open at once, offline too. Small
+ * ones only (text, tables, images, PDFs), one at a time, a few megabytes in all; pages and
+ * videos open from Drive. Done when what was asked before it is too.
+ */
+export function prefetch(folderId: string): Promise<void> {
+  const user = getOtterUser()?.id;
+  if (!platform().files.uri || !user) return prefetching;
+  return (prefetching = prefetching.then(async () => {
+    const listed = lastListed.get(folderId);
+    const documents =
+      listed?.user === user
+        ? listed.documents
+        : ((await local.savedList<DriveArtifact[]>(user, `artifacts\n${folderId}`))?.data ?? []);
+    let budget = PREFETCH_ALL;
+    for (const a of documents.slice(0, PREFETCH)) {
+      const v = a.current;
+      if (!v || v.byteSize > PREFETCH_EACH || v.byteSize > budget) continue;
+      const kind = documentKind("", v.entryPath);
+      if (!TEXT_KINDS.has(kind) && !keeps(kind, v.entryPath, "", v.byteSize)) continue;
+      if (getOtterUser()?.id !== user) return;
+      if (await kept({ user, folder: folderId, id: a.id, version: v.number })) continue;
+      budget -= v.byteSize;
+      await preview(a.id, folderId, v.number).catch(() => {});
+    }
+  }));
 }
 
 export async function sharedWithMe(): Promise<DriveArtifact[]> {
