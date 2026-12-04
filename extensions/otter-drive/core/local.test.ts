@@ -351,4 +351,20 @@ describe("opening a document in place", () => {
       vi.restoreAllMocks();
     }
   });
+
+  it("keeps nothing a download finished after signing out and back in", async () => {
+    await drive.artifacts("f1");
+    let answer = () => {};
+    contentAnswers = new Promise((resolve) => (answer = resolve));
+    const opening = drive.preview("a2", "f1", 3);
+    await settle();
+    const signedIn = user;
+    user = null;
+    await drive.accountChanged();
+    user = signedIn;
+    answer();
+    contentAnswers = null;
+    await expect(opening).rejects.toThrow("Sign in to Otter");
+    expect([...files.keys()].filter((path) => path.startsWith("otter-drive/files/"))).toEqual([]);
+  });
 });

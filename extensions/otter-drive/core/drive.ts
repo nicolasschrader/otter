@@ -134,6 +134,7 @@ export async function accountChanged(): Promise<void> {
   if (saved && saved.user === getOtterUser()?.id) return;
   await serially(() => platform().secrets.delete(SECRET));
   forget();
+  links.clear();
   whoCache = null;
   await local.forgetAll();
   broadcast("otterDrive:account", null);
@@ -677,6 +678,7 @@ export async function preview(
   }
 
   const { entryPath } = target;
+  const since = local.keeping();
   const params = new URLSearchParams({ path: entryPath, version: String(target.number) });
   const response = await call(
     `/api/v1/artifacts/${ref(id)}/content?${params}`,
@@ -697,7 +699,7 @@ export async function preview(
           text: new TextDecoder().decode(bytes.subarray(0, MAX_TEXT)),
           truncated: bytes.length > MAX_TEXT,
         };
-  local.saveDocument({ user: auth.user, folder, id, version: target.number }, shown);
+  local.saveDocument({ user: auth.user, folder, id, version: target.number }, shown, since);
   return shown;
 }
 
@@ -751,6 +753,7 @@ async function keep(
   number: number,
   entryPath: string,
 ): Promise<DrivePreview | null> {
+  const since = local.keeping();
   const params = new URLSearchParams({ path: entryPath, version: String(number) });
   const response = await call(
     `/api/v1/artifacts/${ref(id)}/content?${params}`,
@@ -766,6 +769,7 @@ async function keep(
     { user: auth.user, folder, id, version: number },
     pdf ? "pdf" : /^[a-z0-9]{1,8}$/.test(extension) && extension !== "pdf" ? extension : "image",
     bytes,
+    since,
   );
   return { kind: pdf ? "frame" : "image", url: platform().files.uri!(path) };
 }

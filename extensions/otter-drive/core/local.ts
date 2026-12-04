@@ -53,11 +53,15 @@ export async function savedDocument<T>(kept: Kept): Promise<T | null> {
   return readJson(`${DOCUMENTS}/${await keyOf(kept)}.json`);
 }
 
-export function saveDocument(kept: Kept, preview: unknown): void {
+/** Advanced each time what's kept is cleared: a write asked for before then is dropped. */
+let generation = 0;
+export const keeping = () => generation;
+
+export function saveDocument(kept: Kept, preview: unknown, since: number): void {
   void (async () => {
     const bytes = utf8Encode(JSON.stringify(preview));
     if (bytes.length > MAX_DOCUMENT) return;
-    await writeKept(kept, `${DOCUMENTS}/${await keyOf(kept)}.json`, bytes);
+    await writeKept(kept, `${DOCUMENTS}/${await keyOf(kept)}.json`, bytes, since);
     await prune(DOCUMENTS);
   })().catch(() => {});
 }
@@ -76,17 +80,22 @@ export async function keptFile(kept: Kept): Promise<string | null> {
 }
 
 /** Kept by its extension too: the app's views know a file by it. */
-export async function keepFile(kept: Kept, extension: string, bytes: Uint8Array): Promise<string> {
+export async function keepFile(
+  kept: Kept,
+  extension: string,
+  bytes: Uint8Array,
+  since: number,
+): Promise<string> {
   const path = `${FILES}/${await keyOf(kept)}.${extension}`;
-  await writeKept(kept, path, bytes);
+  await writeKept(kept, path, bytes, since);
   void prune(FILES).catch(() => {});
   return path;
 }
 
 /** Signed out (or into another account) while it was fetched: it goes with the rest. */
-async function writeKept(kept: Kept, path: string, bytes: Uint8Array) {
+async function writeKept(kept: Kept, path: string, bytes: Uint8Array, since: number) {
   await platform().files.write(path, bytes);
-  if (getOtterUser()?.id === kept.user) return;
+  if (generation === since && getOtterUser()?.id === kept.user) return;
   await platform().files.remove(path);
   throw new Error("Sign in to Otter to use Otter Drive.");
 }
@@ -106,6 +115,7 @@ async function prune(dir: string) {
 }
 
 export async function forgetAll(): Promise<void> {
+  generation++;
   for (const dir of [LISTS, DOCUMENTS, FILES])
     for (const f of await platform()
       .files.list(dir)
