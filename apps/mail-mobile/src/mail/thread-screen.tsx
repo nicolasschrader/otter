@@ -147,7 +147,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
           <Stack.Toolbar placement="right">
             <Stack.Toolbar.Button
               icon={starred ? (caps.stars ? "star.fill" : "flag.fill") : flag}
-              tintColor={theme.colors.primary}
+              tintColor={theme.colors.foreground}
               accessibilityLabel={
                 starred ? (caps.stars ? "Unstar" : "Unflag") : caps.stars ? "Star" : "Flag"
               }
@@ -155,7 +155,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
             />
             <Stack.Toolbar.Menu
               icon="ellipsis"
-              tintColor={theme.colors.primary}
+              tintColor={theme.colors.foreground}
               accessibilityLabel="More"
             >
               <Stack.Toolbar.Menu inline>
@@ -346,7 +346,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
           {actions.canArchive(summary) ? (
             <Stack.Toolbar.Button
               icon="archivebox"
-              tintColor={theme.colors.primary}
+              tintColor={theme.colors.foreground}
               onPress={() => act("archive", true)}
             >
               Archive
@@ -354,7 +354,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
           ) : bin || label === "ARCHIVE" ? (
             <Stack.Toolbar.Button
               icon="tray.and.arrow.down"
-              tintColor={theme.colors.primary}
+              tintColor={theme.colors.foreground}
               onPress={() => act("restore", true)}
             >
               Move to Inbox
@@ -362,7 +362,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
           ) : null}
           <Stack.Toolbar.Button
             icon="trash"
-            tintColor={theme.colors.primary}
+            tintColor={theme.colors.foreground}
             onPress={() =>
               act(removable ? (label === "DRAFT" ? "discard" : "delete") : "trash", true)
             }
@@ -373,7 +373,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
           {agents && account ? (
             <Stack.Toolbar.Button
               icon="sparkles"
-              tintColor={theme.colors.primary}
+              tintColor={theme.colors.foreground}
               onPress={() => sendToAgent([mailPointer(account.email, summary)])}
             >
               Send to agent
@@ -382,7 +382,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
           {latest.labelIds.includes("DRAFT") ? (
             <Stack.Toolbar.Button
               icon="square.and.pencil"
-              tintColor={theme.colors.primary}
+              tintColor={theme.colors.foreground}
               onPress={() => compose("draft", latest)}
             >
               Edit draft
@@ -390,7 +390,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
           ) : replyTo ? (
             <Stack.Toolbar.Button
               icon="arrowshape.turn.up.left"
-              tintColor={theme.colors.primary}
+              tintColor={theme.colors.foreground}
               onPress={() => compose("reply", replyTo)}
             >
               Reply
