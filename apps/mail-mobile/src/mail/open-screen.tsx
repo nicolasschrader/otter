@@ -37,9 +37,10 @@ async function find(id: string, email: string | undefined) {
  * here, or Gmail on the web when no mailbox here has it.
  */
 export function OpenScreen() {
-  const params = useLocalSearchParams<{ message?: string; account?: string }>();
-  const id = /^[0-9a-f]{12,16}$/i.test(params.message ?? "") ? params.message!.toLowerCase() : "";
-  const email = params.account?.toLowerCase();
+  const { message, account } = useLocalSearchParams();
+  const id =
+    typeof message === "string" && /^[0-9a-f]{12,16}$/i.test(message) ? message.toLowerCase() : "";
+  const email = typeof account === "string" ? account.toLowerCase() : undefined;
   const router = useRouter();
   useEffect(() => {
     if (!id) {
