@@ -347,50 +347,54 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
             <Stack.Toolbar.Button
               icon="archivebox"
               tintColor={theme.colors.primary}
-              accessibilityLabel="Archive"
               onPress={() => act("archive", true)}
-            />
+            >
+              Archive
+            </Stack.Toolbar.Button>
           ) : bin || label === "ARCHIVE" ? (
             <Stack.Toolbar.Button
               icon="tray.and.arrow.down"
               tintColor={theme.colors.primary}
-              accessibilityLabel="Move to Inbox"
               onPress={() => act("restore", true)}
-            />
+            >
+              Move to Inbox
+            </Stack.Toolbar.Button>
           ) : null}
           <Stack.Toolbar.Button
             icon="trash"
             tintColor={theme.colors.primary}
-            accessibilityLabel={
-              removable ? (label === "DRAFT" ? "Discard draft" : "Delete forever") : "Trash"
-            }
             onPress={() =>
               act(removable ? (label === "DRAFT" ? "discard" : "delete") : "trash", true)
             }
-          />
+          >
+            {removable ? (label === "DRAFT" ? "Discard draft" : "Delete forever") : "Trash"}
+          </Stack.Toolbar.Button>
           <Stack.Toolbar.Spacer />
           {agents && account ? (
             <Stack.Toolbar.Button
               icon="sparkles"
               tintColor={theme.colors.primary}
-              accessibilityLabel="Send to agent"
               onPress={() => sendToAgent([mailPointer(account.email, summary)])}
-            />
+            >
+              Send to agent
+            </Stack.Toolbar.Button>
           ) : null}
           {latest.labelIds.includes("DRAFT") ? (
             <Stack.Toolbar.Button
               icon="square.and.pencil"
               tintColor={theme.colors.primary}
-              accessibilityLabel="Edit draft"
               onPress={() => compose("draft", latest)}
-            />
+            >
+              Edit draft
+            </Stack.Toolbar.Button>
           ) : replyTo ? (
             <Stack.Toolbar.Button
               icon="arrowshape.turn.up.left"
               tintColor={theme.colors.primary}
-              accessibilityLabel="Reply"
               onPress={() => compose("reply", replyTo)}
-            />
+            >
+              Reply
+            </Stack.Toolbar.Button>
           ) : null}
         </Stack.Toolbar>
       )}

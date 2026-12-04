@@ -324,7 +324,11 @@ function MessageBody({
       )}
       <View style={{ marginTop: 12, paddingHorizontal: fullWidth ? 0 : 20 }}>
         {translation && !showOriginal ? (
-          <PlainText text={translation.text} onSelection={agents ? setSelection : undefined} />
+          <PlainText
+            key="translation"
+            text={translation.text}
+            onSelection={agents ? setSelection : undefined}
+          />
         ) : body.bodyHtml ? (
           <HTMLBody
             html={body.bodyHtml}
@@ -347,6 +351,7 @@ function MessageBody({
           />
         ) : (
           <PlainText
+            key="original"
             text={showQuote ? (body.bodyText ?? text) : text || body.snippet}
             onSelection={agents ? setSelection : undefined}
           />
