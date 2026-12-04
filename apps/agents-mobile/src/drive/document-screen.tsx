@@ -57,10 +57,31 @@ export function DocumentScreen() {
   const current = a?.current?.number ?? null;
   // A video plays in the system's player, from Drive's file: it needs no preview.
   const video = a !== undefined && kindOf(a) === "videos" && version === null;
-  const preview = useQuery({
-    ...previewQuery(id, folder, version ?? current),
-    enabled: a !== undefined && !video,
+  const shown = version ?? current;
+  // Remembered when it loaded; past the cookie's life, stale and not used.
+  const page = useQuery({
+    queryKey: pageKey(id, shown),
+    queryFn: () => null as Page | null,
+    enabled: false,
+    staleTime: OPENED_FOR,
+    gcTime: OPENED_FOR,
   });
+  const opened = page.isStale ? null : page.data;
+  const preview = useQuery({
+    ...previewQuery(id, folder, shown),
+    enabled: a !== undefined && !video && !opened,
+  });
+  /** Where a page loaded from Drive's link: its own address, under this document's on that host. */
+  const remember = (link: string) => (href: string, type: string) => {
+    try {
+      const at = new URL(href);
+      if (at.origin === new URL(link).origin && at.pathname.startsWith(`/raw/a/${id}/`))
+        qc.setQueryData<Page>(pageKey(id, shown), { href, type });
+    } catch {
+      // Not an address: nothing to remember.
+    }
+  };
+  const forgetPage = () => qc.setQueryData<Page | null>(pageKey(id, shown), null);
 
   const reload = async () => {
     await qc.resetQueries({ queryKey: ["otter-drive", "preview", id] });
@@ -120,12 +141,25 @@ export function DocumentScreen() {
         </Centered>
       ) : a && video ? (
         <Player a={a} folderId={folder} version={current} />
+      ) : a && opened ? (
+        <Web
+          key={`${shown}:page`}
+          a={a}
+          url={opened.href}
+          fresh
+          retry={forgetPage}
+          loaded={(_, type) => {
+            // The cookie it opened with is gone: Drive answers with something else.
+            if (type !== opened.type) forgetPage();
+          }}
+        />
       ) : a && preview.data ? (
         <Preview
           a={a}
           folderId={folder}
           preview={preview.data}
-          version={version ?? current}
+          version={shown}
+          remember={"url" in preview.data ? remember(preview.data.url) : () => {}}
           // Drive's links last minutes: one older than that is waited on while it's asked for again.
           fresh={!(preview.isStale && preview.isFetching)}
           retry={() => void qc.resetQueries({ queryKey: ["otter-drive", "preview", id] })}
@@ -250,6 +284,7 @@ function Preview({
   version,
   fresh,
   retry,
+  remember,
 }: {
   a: DriveArtifact;
   folderId: string | undefined;
@@ -257,6 +292,7 @@ function Preview({
   version: number | null;
   fresh: boolean;
   retry: () => void;
+  remember: (href: string, type: string) => void;
 }) {
   switch (preview.kind) {
     case "markdown":
@@ -308,7 +344,9 @@ function Preview({
     case "video":
       return <Player a={a} folderId={folderId} version={version} />;
     case "frame":
-      return <Web key={version} a={a} url={preview.url} fresh={fresh} retry={retry} />;
+      return (
+        <Web key={version} a={a} url={preview.url} fresh={fresh} retry={retry} loaded={remember} />
+      );
   }
 }
 
@@ -382,7 +420,16 @@ function Unplayable({ description, retry }: { description: string; retry: () => 
 
 const READY = "otter-drive:ready";
 
-const LOADED = `window === window.top && window.ReactNativeWebView.postMessage("${READY}"); true;`;
+const LOADED = `window === window.top && window.ReactNativeWebView.postMessage(["${READY}", location.href, document.contentType].join("\\n")); true;`;
+
+type Page = { href: string; type: string };
+const pageKey = (id: string, version: number | null) => ["otter-drive", "page", id, version];
+
+/**
+ * How long a page opened here opens again from its own address, with no link and nothing asked of
+ * Drive: the cookie its first opening left on Drive's content host lasts four hours.
+ */
+const OPENED_FOR = 3.5 * 60 * 60_000;
 
 /**
  * A page, a site or a PDF, drawn here as Drive serves it: on Drive's host, with nothing of the
@@ -394,11 +441,14 @@ function Web({
   url,
   fresh,
   retry,
+  loaded,
 }: {
   a: DriveArtifact;
   url: string;
   fresh: boolean;
   retry: () => void;
+  /** Where it loaded, and what. */
+  loaded: (href: string, type: string) => void;
 }) {
   const theme = useTheme();
   const [src, setSrc] = useState(fresh ? url : null);
@@ -419,7 +469,10 @@ function Web({
           accessibilityLabel={a.title}
           injectedJavaScript={LOADED}
           onMessage={(event) => {
-            if (event.nativeEvent.data === READY) setReady(true);
+            const [said, href = "", type = ""] = event.nativeEvent.data.split("\n");
+            if (said !== READY || ready) return;
+            setReady(true);
+            loaded(href, type);
           }}
           contentInsetAdjustmentBehavior="automatic"
           style={{ flex: 1, backgroundColor: "#fff" }}
