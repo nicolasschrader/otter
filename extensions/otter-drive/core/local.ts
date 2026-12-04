@@ -1,4 +1,10 @@
-import { platform, sha256Hex, utf8Decode, utf8Encode } from "@otter/core/extension-kit";
+import {
+  getOtterUser,
+  platform,
+  sha256Hex,
+  utf8Decode,
+  utf8Encode,
+} from "@otter/core/extension-kit";
 
 const LISTS = "otter-drive/lists";
 const DOCUMENTS = "otter-drive/documents";
@@ -51,7 +57,7 @@ export function saveDocument(kept: Kept, preview: unknown): void {
   void (async () => {
     const bytes = utf8Encode(JSON.stringify(preview));
     if (bytes.length > MAX_DOCUMENT) return;
-    await platform().files.write(`${DOCUMENTS}/${await keyOf(kept)}.json`, bytes);
+    await writeKept(kept, `${DOCUMENTS}/${await keyOf(kept)}.json`, bytes);
     await prune(DOCUMENTS);
   })().catch(() => {});
 }
@@ -72,9 +78,17 @@ export async function keptFile(kept: Kept): Promise<string | null> {
 /** Kept by its extension too: the app's views know a file by it. */
 export async function keepFile(kept: Kept, extension: string, bytes: Uint8Array): Promise<string> {
   const path = `${FILES}/${await keyOf(kept)}.${extension}`;
-  await platform().files.write(path, bytes);
+  await writeKept(kept, path, bytes);
   void prune(FILES).catch(() => {});
   return path;
+}
+
+/** Signed out (or into another account) while it was fetched: it goes with the rest. */
+async function writeKept(kept: Kept, path: string, bytes: Uint8Array) {
+  await platform().files.write(path, bytes);
+  if (getOtterUser()?.id === kept.user) return;
+  await platform().files.remove(path);
+  throw new Error("Sign in to Otter to use Otter Drive.");
 }
 
 async function prune(dir: string) {

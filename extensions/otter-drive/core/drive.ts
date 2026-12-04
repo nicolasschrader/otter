@@ -370,17 +370,31 @@ async function documentAccess(
 }
 
 /**
- * Documents looked up, or listed, in the last four minutes: opening one asks for it,
+ * Documents looked up, or listed, in the last minute: opening one asks for it,
  * its preview and its versions at once, and each needs to know where it is.
- * One opened from a list is known already, with the link that opens it (good for
- * five minutes). Renaming or archiving one drops it; listing it again renews it.
+ * One opened from a list is known already. Renaming or archiving one drops it.
  */
 const looked = new Map<string, { at: number; user: string; raw: Promise<RawArtifact> }>();
-const LOOKED_FOR = 4 * 60_000;
+const LOOKED_FOR = 60_000;
+
+/** The links lists came with: each opens its document's version for minutes, wherever it is. */
+const links = new Map<
+  string,
+  { user: string; version: number; url: string; expiresAt: string; contentType: string }
+>();
 
 function seen(auth: Session, list: RawArtifact[]) {
   const at = Date.now();
-  for (const raw of list) looked.set(raw.id, { at, user: auth.user, raw: Promise.resolve(raw) });
+  for (const raw of list) {
+    looked.set(raw.id, { at, user: auth.user, raw: Promise.resolve(raw) });
+    if (raw.preview && raw.currentVersion)
+      links.set(raw.id, {
+        ...raw.preview,
+        contentType: raw.preview.contentType ?? "",
+        user: auth.user,
+        version: raw.currentVersion.number,
+      });
+  }
 }
 
 function forget(id?: string) {
@@ -616,9 +630,18 @@ export async function preview(
       if (file) return file;
     }
     // The link a list came with, while it has a minute left; else Drive's for this version.
+    const link = links.get(id);
     const listed =
-      known && raw.preview && Date.parse(raw.preview.expiresAt) > Date.now() + 60_000
-        ? { ...raw.preview, contentType: raw.preview.contentType ?? "", version: known }
+      known &&
+      link?.user === auth.user &&
+      link.version === known.number &&
+      Date.parse(link.expiresAt) > Date.now() + 60_000
+        ? {
+            url: link.url,
+            expiresAt: link.expiresAt,
+            contentType: link.contentType,
+            version: known,
+          }
         : null;
     const page =
       listed ??
@@ -678,10 +701,14 @@ export async function preview(
   return shown;
 }
 
-/** Whether the folder's drive (Shared with me, with none) is off, by what this device last saw. */
+/**
+ * Whether the folder's drive (Shared with me, with none) is off, by what this device last saw:
+ * a folder it hasn't seen is left to Drive.
+ */
 async function refusedHere(user: string, folderId: string | undefined): Promise<boolean> {
-  const folders = await local.savedList<DriveFolder[]>(user, "folders");
-  return refusal(folders?.data ?? [], { hidden: await readHidden() }, folderId) !== null;
+  const list = (await local.savedList<DriveFolder[]>(user, "folders"))?.data ?? [];
+  if (folderId && !list.some((f) => f.id === folderId)) return true;
+  return refusal(list, { hidden: await readHidden() }, folderId) !== null;
 }
 
 const MAX_KEPT = 50 * 1024 * 1024;
@@ -740,11 +767,6 @@ async function keep(
     pdf ? "pdf" : /^[a-z0-9]{1,8}$/.test(extension) && extension !== "pdf" ? extension : "image",
     bytes,
   );
-  // Signed out (or into another account) meanwhile: what was being kept goes with the rest.
-  if (getOtterUser()?.id !== auth.user) {
-    await platform().files.remove(path);
-    throw new Error("Sign in to Otter to use Otter Drive.");
-  }
   return { kind: pdf ? "frame" : "image", url: platform().files.uri!(path) };
 }
 

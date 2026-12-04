@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { setPlatform, utf8Encode } from "@otter/core/extension-kit";
 
 import * as drive from "./drive.ts";
+import * as local from "./local.ts";
 
 // Drive is the Otter account's: its session comes from the relay for the account signed in.
 let user: string | null = null;
@@ -134,6 +135,8 @@ beforeEach(() => {
       await foldersWanted;
       return Response.json({ data: notes });
     }
+    const one = listing.find((a) => path === `/api/v1/artifacts/${(a as { id: string }).id}`);
+    if (one) return Response.json({ data: one });
     if (path === "/api/v1/artifacts/a2/content") {
       await contentAnswers;
       return new Response("%PDF-1.4", { headers: { "content-type": "application/pdf" } });
@@ -148,6 +151,7 @@ beforeEach(() => {
       return Response.json({
         data: { url: `${LINK}-asked`, contentType: "text/html", version: page.currentVersion },
       });
+    if (path === "/api/v1/artifacts/a1/content") await contentAnswers;
     if (path === "/api/v1/artifacts/a1/content")
       return new Response("# Hello", { headers: { "content-type": "text/markdown" } });
     return new Response(null, { status: 404 });
@@ -305,5 +309,46 @@ describe("opening a document in place", () => {
     await drive.artifacts("f1");
     expect(await drive.preview("a5", "f1", 3)).toMatchObject({ kind: "frame", url: LINK });
     expect([...files.keys()].filter((path) => path.startsWith("otter-drive/files/"))).toEqual([]);
+  });
+
+  it("asks Drive for a kept copy whose folder this device no longer has", async () => {
+    await drive.artifacts("f1");
+    await drive.preview("a2", "f1", 3);
+    local.saveList(user!, "folders", []);
+    await settle();
+    secrets.delete("otter-drive");
+    exchanged = [];
+    expect(await drive.preview("a2", "f1", 3)).toMatchObject({ kind: "frame" });
+    expect(exchanged).toEqual(["POST /v1/drive/session"]);
+  });
+
+  it("keeps no text a download finished after signing out", async () => {
+    await drive.artifacts("f1");
+    let answer = () => {};
+    contentAnswers = new Promise((resolve) => (answer = resolve));
+    const opening = drive.preview("a1", "f1", 3);
+    await settle();
+    user = null;
+    answer();
+    contentAnswers = null;
+    await opening;
+    await settle();
+    expect([...files.keys()].filter((path) => path.startsWith("otter-drive/documents/"))).toEqual(
+      [],
+    );
+  });
+
+  it("looks a document up again after a minute, and still opens it by its list's link", async () => {
+    page.preview!.expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    await drive.artifacts("f1");
+    const later = Date.now() + 2 * 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      asked = [];
+      expect(await drive.preview("a3", "f1", 3)).toMatchObject({ kind: "frame", url: LINK });
+      expect(asked).toEqual(["/api/v1/artifacts/a3", "/api/v1/folders"]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });
