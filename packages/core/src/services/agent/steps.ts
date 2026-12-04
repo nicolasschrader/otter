@@ -219,6 +219,9 @@ export function openClawStep(name: string, args: unknown): ToolStep {
   const command = arg("command");
   if ((name === "bash" || name === "exec") && command)
     return commandStep(command.replace(/^(\S*\/)?bash -l?c /, "").replace(/^(['"])(.*)\1$/s, "$2"));
+  // Code Mode's exec runs JavaScript, titled by the model.
+  if (name === "exec" && arg("code"))
+    return { kind: "command", title: arg("title") || "Ran JavaScript", detail: arg("code") };
   const path = arg("path") || arg("file_path");
   if (name === "read" && path) return readStep(path);
   if ((name === "write" || name === "edit") && path) return editStep([path]);

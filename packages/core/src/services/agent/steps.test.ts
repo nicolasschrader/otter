@@ -85,5 +85,12 @@ describe("openClawStep", () => {
       detail: "Watch CI",
     });
     expect(openClawStep("sessions_spawn", { task: "Watch CI" }).title).toBe("Started a subagent");
+    const code = "const [t]=await catalog.search('list_accounts'); return await t({});";
+    expect(openClawStep("exec", { code, title: "Locate Zentio mailbox" })).toEqual({
+      kind: "command",
+      title: "Locate Zentio mailbox",
+      detail: code,
+    });
+    expect(openClawStep("exec", { code }).title).toBe("Ran JavaScript");
   });
 });
