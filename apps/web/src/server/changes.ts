@@ -52,8 +52,8 @@ const failed =
 
 /**
  * What a write is about, from its path: a folder (with its sharing, members
- * and owner), a document (as the API finds it: by slug in the actor's
- * folder first, else by id), or what a share link opens.
+ * and owner), a document (as the API finds it: by id or slug in the actor's
+ * folder, else by id), or what a share link opens.
  */
 export async function touchedBy(
   env: Env,
@@ -65,12 +65,16 @@ export async function touchedBy(
   if (!reference) return touched
   if (kind === 'folders') touched.folders.add(reference)
   if (kind === 'artifacts') {
-    const row = await env.DB.prepare(
-      `SELECT id FROM artifact WHERE (slug = ? AND folder_id = ?) OR id = ?
-       ORDER BY (slug = ? AND folder_id = ?) DESC LIMIT 1`,
-    )
-      .bind(reference, actor.folderId, reference, reference, actor.folderId)
-      .first<{ id: string }>()
+    // The same queries as artifactRow, so the same document.
+    const row =
+      (await env.DB.prepare(
+        'SELECT id FROM artifact WHERE folder_id = ? AND (id = ? OR slug = ?) LIMIT 1',
+      )
+        .bind(actor.folderId, reference, reference)
+        .first<{ id: string }>()) ??
+      (await env.DB.prepare('SELECT id FROM artifact WHERE id = ?')
+        .bind(reference)
+        .first<{ id: string }>())
     if (row) touched.artifacts.add(row.id)
   }
   if (kind === 'links') {
@@ -159,6 +163,7 @@ export async function tellOtter(
   auth: OtterDriveAuth,
   users: string[],
 ): Promise<void> {
+  const failures: string[] = []
   for (let start = 0; start < users.length; start += AT_ONCE) {
     const now = Math.floor(Date.now() / 1000)
     const { token } = await auth.api.signJWT({
@@ -174,12 +179,14 @@ export async function tellOtter(
         },
       },
     })
+    // Each batch is tried, whatever happened to the one before.
     const response = await fetch(`${env.MAIL_AUTH_URL}/push/drive`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(10_000),
-    })
-    if (!response.ok)
-      throw new Error(`Otter's relay answered ${response.status}.`)
+    }).catch((error: unknown) => error)
+    if (!(response instanceof Response)) failures.push(String(response))
+    else if (!response.ok) failures.push(`answered ${response.status}`)
   }
+  if (failures.length) throw new Error(`Otter's relay: ${failures.join('; ')}`)
 }

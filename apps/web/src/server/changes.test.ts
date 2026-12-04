@@ -162,6 +162,16 @@ describe('who hears of a change', () => {
     expect(await told(['artifacts', 'roadmap'], () => {}, 'GET')).toEqual([])
   })
 
+  it('the document the API would change, when a slug is also an id', async () => {
+    run(
+      `INSERT INTO artifact(id,folder_id,owner_user_id,created_by_actor_type,created_by_actor_id,slug,title,state,version_count,created_at,updated_at)
+       VALUES('roadmap','other','owner','user','owner','elsewhere','Other','published',0,'x','x')`,
+    )
+    expect([
+      ...(await touchedBy(env, actor, ['artifacts', 'roadmap'])).artifacts,
+    ]).toEqual(['doc'])
+  })
+
   it('what a share link opens, for the one accepting it', async () => {
     run(
       "INSERT INTO share_link(id,folder_id,token,role,created_at) VALUES('l1','plans','link-token','viewer','x')",
@@ -211,6 +221,24 @@ describe('telling Otter', () => {
       event: 'otter.drive.changed',
       users: ['otter-owner', 'otter-member'],
     })
+  })
+
+  it('tries every batch, then says which failed', async () => {
+    const auth = createAuth(env)
+    let posts = 0
+    vi.stubGlobal('fetch', async (input: RequestInfo) => {
+      if (
+        !String(input instanceof Request ? input.url : input).startsWith(
+          'http://relay.test',
+        )
+      )
+        return new Response(null, { status: 404 })
+      posts += 1
+      return new Response(null, { status: posts === 1 ? 503 : 204 })
+    })
+    const many = Array.from({ length: 501 }, (_, i) => `otter-${i}`)
+    await expect(tellOtter(env, auth, many)).rejects.toThrow('answered 503')
+    expect(posts).toBe(2)
   })
 
   it('has no token to give a signed-in session', async () => {
