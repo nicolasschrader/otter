@@ -9,8 +9,10 @@ function mailScheme() {
 
 /** A Gmail link opens its conversation in Otter Mail when it's installed. False: it isn't. */
 export async function openInMail(href: string): Promise<boolean> {
-  if (!gmailWebLink(href)) return false;
-  return Linking.openURL(`${mailScheme()}://open?url=${encodeURIComponent(href)}`).then(
+  const link = gmailWebLink(href);
+  if (!link) return false;
+  const account = link.email ? `&account=${encodeURIComponent(link.email)}` : "";
+  return Linking.openURL(`${mailScheme()}://open?message=${link.id}${account}`).then(
     () => true,
     () => false,
   );

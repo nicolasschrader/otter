@@ -1,6 +1,5 @@
 import { mailApi } from "@otter/client/mail/api";
 import { ALL_MAIL_LABEL_ID } from "@otter/client/mail/label-names";
-import { gmailWebLink } from "@otter/client/mail/web-links";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
@@ -8,58 +7,63 @@ import { Linking, View } from "react-native";
 
 import { setPlace } from "../frame/navigation.ts";
 
-/** The conversation a Gmail link points to, in whichever of the mailboxes here has it. */
-async function find(url: string) {
-  const link = gmailWebLink(url);
-  if (!link) return null;
+/** The conversation a Gmail message is in, in whichever of the mailboxes here has it. */
+async function find(id: string, email: string | undefined) {
   const accounts = (await mailApi.listAccounts()).filter(
     (account) =>
       (account.provider ?? "gmail") === "gmail" &&
       !account.signedOut &&
-      (!link.email || account.email.toLowerCase() === link.email),
+      (!email || account.email.toLowerCase() === email),
   );
   for (const account of accounts) {
-    const message = await mailApi.getMessage(account.id, link.id).catch(() => null);
+    const message = await mailApi.getMessage(account.id, id).catch(() => null);
     if (message) {
       const label = message.labelIds.includes("INBOX") ? "INBOX" : ALL_MAIL_LABEL_ID;
       return { account: account.id, label, thread: message.threadId };
     }
-    const thread = await mailApi.getThread(account.id, link.id).catch(() => []);
+    const thread = await mailApi.getThread(account.id, id).catch(() => []);
     if (thread.length > 0) {
       const label = thread.some((entry) => entry.labelIds.includes("INBOX"))
         ? "INBOX"
         : ALL_MAIL_LABEL_ID;
-      return { account: account.id, label, thread: link.id };
+      return { account: account.id, label, thread: id };
     }
   }
   return null;
 }
 
 /**
- * A link to a message from another app (Otter Agents hands over Gmail's): its conversation
- * here, or the link where it would have gone when no mailbox here has it.
+ * A Gmail message another app links (Otter Agents, from an agent's Gmail link): its conversation
+ * here, or Gmail on the web when no mailbox here has it.
  */
 export function OpenScreen() {
-  const { url } = useLocalSearchParams<{ url: string }>();
+  const params = useLocalSearchParams<{ message?: string; account?: string }>();
+  const id = /^[0-9a-f]{12,16}$/i.test(params.message ?? "") ? params.message!.toLowerCase() : "";
+  const email = params.account?.toLowerCase();
   const router = useRouter();
   useEffect(() => {
+    if (!id) {
+      router.replace("/");
+      return;
+    }
     let active = true;
-    void find(url ?? "")
+    void find(id, email)
       .catch(() => null)
       .then((found) => {
         if (!active) return;
         if (found) {
           setPlace(found.account, found.label);
           router.replace({ pathname: "/thread", params: found });
-        } else {
-          router.replace("/");
-          if (url) void Linking.openURL(url).catch(() => {});
+          return;
         }
+        router.replace("/");
+        const user = email ? `?authuser=${encodeURIComponent(email)}` : "u/0/";
+        void Linking.openURL(`https://mail.google.com/mail/${user}#all/${id}`).catch(() => {});
       });
     return () => {
       active = false;
     };
-  }, [url, router]);
+  }, [id, email, router]);
   return (
     <View style={{ flex: 1, justifyContent: "center" }}>
       <Spinner />
