@@ -394,7 +394,7 @@ describe("keeping up with Drive", () => {
   it("keeps a folder's newest small documents ahead, but not its pages or videos", async () => {
     listing = [notes, report, page, clip];
     await drive.artifacts("f1");
-    await settle();
+    // At once, as the iPhone asks when the list comes in: before its copy on disk is written.
     await drive.prefetch("f1");
     const kept = [...files.keys()].filter(
       (path) => path.startsWith("otter-drive/files/") || path.startsWith("otter-drive/documents/"),

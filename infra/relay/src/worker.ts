@@ -907,8 +907,9 @@ app.post("/push/drive", async (c) => {
         issuer: c.env.DRIVE_ORIGIN,
         audience: "otter-relay",
         algorithms: ["RS256"],
-        requiredClaims: ["exp"],
-        clockTolerance: 60,
+        requiredClaims: ["exp", "iat"],
+        maxTokenAge: "2m",
+        clockTolerance: 5,
       },
     ));
   } catch (err) {
