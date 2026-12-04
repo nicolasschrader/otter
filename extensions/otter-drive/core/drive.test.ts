@@ -41,6 +41,7 @@ describe("documentKind", () => {
     expect(documentKind("video/mp4", "CleanShot.mp4")).toBe("video");
     expect(documentKind("application/octet-stream", "clip.mov")).toBe("video");
     expect(documentKind("image/png", "chart.png")).toBe("image");
+    expect(documentKind("", "Photo.HEIC")).toBe("image");
   });
 
   it("frames the rest: pages, sites, PDFs, audio", () => {

@@ -63,6 +63,7 @@ export default {
     slow("otterDrive:artifact", (p) => drive.getArtifact(id(p), folder(p)));
     slow("otterDrive:versions", (p) => drive.versions(id(p), folder(p)));
     slow("otterDrive:preview", (p) => drive.preview(id(p), folder(p), versionOf(p)));
+    slow("otterDrive:stream", (p) => drive.stream(id(p), folder(p), versionOf(p)));
     slow("otterDrive:rename", (p) => {
       const title = text(p?.title, 200);
       if (!title) throw new Error("Give it a title.");

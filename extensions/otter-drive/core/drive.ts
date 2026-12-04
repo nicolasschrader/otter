@@ -268,8 +268,13 @@ export async function driveStatus(): Promise<{ connected: boolean; hidden: strin
 
 let folderCache: { at: number; user: string; list: DriveFolder[] } | null = null;
 
-async function allFolders(auth: Session): Promise<DriveFolder[]> {
-  if (folderCache?.user === auth.user && Date.now() - folderCache.at < 30_000)
+/**
+ * Your folders, as Drive listed them in the last `fresh` milliseconds. Checking where a document
+ * is takes them as they were minutes ago (where folders are changes seldom; changing it here
+ * forgets them); the lists you look at, as they were moments ago.
+ */
+async function allFolders(auth: Session, fresh = 5 * 60_000): Promise<DriveFolder[]> {
+  if (folderCache?.user === auth.user && Date.now() - folderCache.at < fresh)
     return folderCache.list;
   const result = await request<{ data: DriveFolder[] }>("/api/v1/folders", {}, auth);
   const list = result.data.map(({ id, name, slug, parentId, kind, role, shared }) => ({
@@ -295,14 +300,14 @@ function driveOf(list: DriveFolder[], folder: DriveFolder): DriveFolder {
 }
 
 export async function drives(): Promise<DriveFolder[]> {
-  const list = await allFolders(await signedIn());
+  const list = await allFolders(await signedIn(), 30_000);
   return list.filter((f) => driveOf(list, f).id === f.id);
 }
 
 export async function folders(): Promise<DriveFolder[]> {
   const auth = await signedIn();
   const hidden = new Set(auth.hidden ?? []);
-  const list = await allFolders(auth);
+  const list = await allFolders(auth, 30_000);
   return list.filter((f) => !hidden.has(driveOf(list, f).id));
 }
 
@@ -359,20 +364,21 @@ async function documentAccess(
     looked.set(id, cached);
     raw.catch(() => looked.get(id) === cached && looked.delete(id));
   }
-  const raw = await cached.raw;
+  const [raw, list] = await Promise.all([cached.raw, allFolders(auth)]);
   const home = raw.folderId ?? raw.organizationId;
-  await reachable(home);
-  const list = await allFolders(auth);
+  const refused = refusal(home ? list : [], auth, home);
+  if (refused) throw new Error(refused);
   return { auth, folder: list.some((f) => f.id === home) ? home : undefined, raw };
 }
 
 /**
- * Documents looked up, or listed, in the last minute: opening one asks for it,
+ * Documents looked up, or listed, in the last four minutes: opening one asks for it,
  * its preview and its versions at once, and each needs to know where it is.
- * One opened from a list is known already. Renaming or archiving one drops it.
+ * One opened from a list is known already, with the link that opens it (good for
+ * five minutes). Renaming or archiving one drops it; listing it again renews it.
  */
 const looked = new Map<string, { at: number; user: string; raw: Promise<RawArtifact> }>();
-const LOOKED_FOR = 60_000;
+const LOOKED_FOR = 4 * 60_000;
 
 function seen(auth: Session, list: RawArtifact[]) {
   const at = Date.now();
@@ -405,6 +411,8 @@ type RawArtifact = Omit<
   archivedAt: string | null;
   thumbnailUrl?: string | null;
   currentVersion: RawVersion | null;
+  /** The current version's link, in lists that ask for it. */
+  preview?: { url: string; expiresAt: string };
 };
 
 const version = (v: RawVersion): DriveVersion => ({
@@ -447,7 +455,7 @@ export async function artifacts(folderId: string, archived = false): Promise<Dri
   const list: RawArtifact[] = [];
   let cursor: string | null = null;
   do {
-    const query = new URLSearchParams({ limit: "100" });
+    const query = new URLSearchParams({ limit: "100", preview: "true" });
     if (archived) query.set("archived", "only");
     if (cursor) query.set("cursor", cursor);
     const page = await request<{ data: RawArtifact[]; pagination: { nextCursor: string | null } }>(
@@ -555,21 +563,37 @@ export function documentKind(contentType: string, entryPath: string): DrivePrevi
   if (extension === "txt" || extension === "json" || type === "text/plain") return "text";
   if (type.startsWith("video/") || ["mp4", "m4v", "webm", "mov", "ogv"].includes(extension))
     return "video";
-  if (type.startsWith("image/")) return "image";
+  if (type.startsWith("image/") || IMAGES.has(extension)) return "image";
   return "frame";
 }
+
+const IMAGES = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "heic",
+  "heif",
+  "avif",
+  "bmp",
+  "tif",
+  "tiff",
+]);
 
 export async function preview(
   id: string,
   folderId?: string,
   versionNumber?: number,
 ): Promise<DrivePreview> {
+  // Drawn here before: a version never changes, so it's shown again with nothing asked of Drive.
+  const shownBefore = versionNumber ? await kept(id, versionNumber) : null;
+  if (shownBefore) return shownBefore;
   const { auth, folder, raw } = await documentAccess(id, folderId);
   const current = raw.currentVersion;
   const number = versionNumber ?? current?.number;
-  // Drawn here before: a version never changes.
-  const kept = number ? await local.savedDocument<DrivePreview>(id, number) : null;
-  if (kept) return kept;
+  const keptBefore = number && !versionNumber ? await kept(id, number) : null;
+  if (keptBefore) return keptBefore;
 
   let target: { number: number; entryPath: string; contentType: string };
   const known = current && current.number === number ? current : null;
@@ -581,17 +605,29 @@ export async function preview(
     known.byteSize <= MAX_WORKBOOK
   ) {
     target = { number: known.number, entryPath: known.entryPath, contentType: "" };
+  } else if (known && drawn && keeps(drawn, known.entryPath, "", known.byteSize)) {
+    return keep(auth, folder, id, known.number, known.entryPath);
   } else {
-    const query = versionNumber ? `?version=${versionNumber}` : "";
-    const page = await request<{ data: { url: string; contentType: string; version: RawVersion } }>(
-      `/api/v1/artifacts/${ref(id)}/preview${query}`,
-      {},
-      auth,
-      folder,
-    );
-    const { url, contentType } = page.data;
-    const { entryPath, byteSize } = page.data.version;
+    // The link a list came with, while it has a minute left; else Drive's for this version.
+    const listed =
+      known && raw.preview && Date.parse(raw.preview.expiresAt) > Date.now() + 60_000
+        ? { url: raw.preview.url, contentType: "", version: known }
+        : null;
+    const page =
+      listed ??
+      (
+        await request<{ data: { url: string; contentType: string; version: RawVersion } }>(
+          `/api/v1/artifacts/${ref(id)}/preview${versionNumber ? `?version=${versionNumber}` : ""}`,
+          {},
+          auth,
+          folder,
+        )
+      ).data;
+    const { url, contentType } = page;
+    const { entryPath, byteSize } = page.version;
     const kind = documentKind(contentType, entryPath);
+    if (keeps(kind, entryPath, contentType, byteSize))
+      return keep(auth, folder, id, page.version.number, entryPath);
     if (
       kind === "video" ||
       kind === "image" ||
@@ -599,7 +635,7 @@ export async function preview(
       (kind === "workbook" && byteSize > MAX_WORKBOOK)
     )
       return { kind: kind === "workbook" ? "frame" : kind, url };
-    target = { number: page.data.version.number, entryPath, contentType };
+    target = { number: page.version.number, entryPath, contentType };
   }
 
   const { entryPath } = target;
@@ -625,6 +661,83 @@ export async function preview(
         };
   local.saveDocument(id, target.number, shown);
   return shown;
+}
+
+const MAX_KEPT = 50 * 1024 * 1024;
+
+const isPdf = (entryPath: string, contentType: string) =>
+  /\.pdf$/i.test(entryPath) ||
+  contentType.split(";")[0]?.trim().toLowerCase() === "application/pdf";
+
+/**
+ * Whether this app keeps the file to draw it from where it is: where its views can load a file
+ * (the iPhone), an image or a PDF. A page stays on Drive's host, where its own files are and its
+ * scripts run walled off; a video streams (`stream`).
+ */
+const keeps = (
+  kind: DrivePreview["kind"],
+  entryPath: string,
+  contentType: string,
+  byteSize: number,
+) =>
+  platform().files.uri !== undefined &&
+  byteSize <= MAX_KEPT &&
+  (kind === "image" || (kind === "frame" && isPdf(entryPath, contentType)));
+
+async function kept(id: string, number: number): Promise<DrivePreview | null> {
+  const shown = await local.savedDocument<DrivePreview>(id, number);
+  if (shown) return shown;
+  const uri = platform().files.uri;
+  const file = uri ? await local.keptFile(id, number) : null;
+  return file && uri ? { kind: file.endsWith(".pdf") ? "frame" : "image", url: uri(file) } : null;
+}
+
+async function keep(
+  auth: Session,
+  folder: string | undefined,
+  id: string,
+  number: number,
+  entryPath: string,
+): Promise<DrivePreview> {
+  const params = new URLSearchParams({ path: entryPath, version: String(number) });
+  const response = await call(
+    `/api/v1/artifacts/${ref(id)}/content?${params}`,
+    { headers: { accept: "*/*" } },
+    auth,
+    folder,
+  );
+  const pdf = isPdf(entryPath, response.headers.get("content-type") ?? "");
+  const extension = entryPath.split(".").pop()?.toLowerCase() ?? "";
+  const path = await local.keepFile(
+    id,
+    number,
+    pdf ? "pdf" : /^[a-z0-9]{1,8}$/.test(extension) && extension !== "pdf" ? extension : "image",
+    new Uint8Array(await response.arrayBuffer()),
+  );
+  return { kind: pdf ? "frame" : "image", url: platform().files.uri!(path) };
+}
+
+/**
+ * Where the iPhone's own player streams a video from: Drive's file for the version, a part at a
+ * time, with your Drive session to send. Only the iPhone asks; the desktop's and the web's pages
+ * play Drive's link (`preview`) and never hold the session.
+ */
+export async function stream(
+  id: string,
+  folderId?: string,
+  versionNumber?: number,
+): Promise<{ url: string; headers: Record<string, string> }> {
+  if (platform().kind !== "mobile") throw new Error("Only the iPhone app plays videos itself.");
+  const { auth, folder, raw } = await documentAccess(id, folderId);
+  const number = versionNumber ?? raw.currentVersion?.number;
+  if (!number) throw new Error("This document has no version yet.");
+  return {
+    url: `${BASE}/api/v1/artifacts/${ref(id)}/content?version=${number}`,
+    headers: {
+      authorization: `Bearer ${auth.token}`,
+      ...(folder ? { "x-otterdrive-folder": folder } : {}),
+    },
+  };
 }
 
 async function workbook(bytes: Uint8Array): Promise<DrivePreview> {

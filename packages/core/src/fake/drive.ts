@@ -929,6 +929,8 @@ function pdfPage(v: Version): string {
   return `data:text/html;charset=utf-8;base64,${toBase64(utf8Encode(page))}`;
 }
 
+const previewUrl = (v: Version) => (v.contentType === "application/pdf" ? pdfPage(v) : dataUrl(v));
+
 const currentOf = (doc: Doc) => doc.versions.find((v) => v.number === doc.current) ?? null;
 
 function docJson(doc: Doc) {
@@ -1113,7 +1115,7 @@ async function answerArtifact(
     case "GET preview":
       if (!asked) return fail(404, "That version isn't there.");
       return data({
-        url: asked.contentType === "application/pdf" ? pdfPage(asked) : dataUrl(asked),
+        url: previewUrl(asked),
         contentType: asked.contentType,
         version: versionJson(asked),
       });
@@ -1404,8 +1406,20 @@ export async function answerDrive(
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       const start = Number(url.searchParams.get("cursor") ?? 0);
       const limit = Number(url.searchParams.get("limit") ?? 50);
+      const links = url.searchParams.get("preview") === "true";
       return json({
-        data: list.slice(start, start + limit).map(docJson),
+        data: list.slice(start, start + limit).map((d) => {
+          const current = currentOf(d);
+          return links && current
+            ? {
+                ...docJson(d),
+                preview: {
+                  url: previewUrl(current),
+                  expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+                },
+              }
+            : docJson(d);
+        }),
         pagination: { nextCursor: start + limit < list.length ? String(start + limit) : null },
       });
     }

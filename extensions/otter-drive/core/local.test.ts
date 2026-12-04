@@ -37,6 +37,7 @@ setPlatform({
           ? [{ name: path.slice(dir.length + 1), size: bytes.length, modifiedAt: 0 }]
           : [],
       ),
+    uri: (path: string) => `file:///app/${path}`,
   },
   secrets: {
     get: async (name: string) => secrets.get(name) ?? null,
@@ -44,6 +45,7 @@ setPlatform({
     delete: async (name: string) => void secrets.delete(name),
   },
   broadcast: () => {},
+  kind: "mobile",
 } as never);
 
 const folder = {
@@ -76,6 +78,25 @@ const notes = {
   },
 };
 
+const listed = (id: string, entryPath: string, preview?: { url: string; expiresAt: string }) => ({
+  ...notes,
+  id,
+  slug: id,
+  currentVersion: { ...notes.currentVersion, entryPath },
+  ...(preview ? { preview } : {}),
+});
+const LINK = "https://usercontent.otterware.app/raw/session/grant";
+const report = listed("a2", "report.pdf");
+const page = listed("a3", "index.html", {
+  url: LINK,
+  expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+});
+const clip = listed("a4", "clip.mp4");
+/** A lookup that Drive answers only once the folders are asked for too. */
+let foldersAsked = () => {};
+let foldersWanted = Promise.resolve();
+
+let listing: unknown[] = [];
 let asked: string[] = [];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -86,14 +107,31 @@ beforeEach(() => {
   user = crypto.randomUUID();
   exchanged = [];
   asked = [];
+  listing = [notes];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname;
     asked.push(path);
     const bearer = new Headers(init?.headers).get("authorization")?.slice(7) ?? "";
     if (!tokens.has(bearer)) return Response.json({ error: { message: "no" } }, { status: 401 });
-    if (path === "/api/v1/folders") return Response.json({ data: [folder] });
+    if (path === "/api/v1/folders") {
+      foldersAsked();
+      return Response.json({ data: [folder] });
+    }
     if (path === "/api/v1/artifacts")
-      return Response.json({ data: [notes], pagination: { nextCursor: null } });
+      return Response.json({
+        data: listing,
+        pagination: { nextCursor: null },
+      });
+    if (path === "/api/v1/artifacts/a1") {
+      await foldersWanted;
+      return Response.json({ data: notes });
+    }
+    if (path === "/api/v1/artifacts/a2/content")
+      return new Response("%PDF-1.4", { headers: { "content-type": "application/pdf" } });
+    if (path === "/api/v1/artifacts/a3/preview")
+      return Response.json({
+        data: { url: `${LINK}-asked`, contentType: "text/html", version: page.currentVersion },
+      });
     if (path === "/api/v1/artifacts/a1/content")
       return new Response("# Hello", { headers: { "content-type": "text/markdown" } });
     return new Response(null, { status: 404 });
@@ -162,5 +200,55 @@ describe("what this device keeps", () => {
     expect(files.size).toBe(0);
     expect(secrets.has("otter-drive")).toBe(false);
     expect(await drive.driveStatus()).toMatchObject({ connected: false });
+  });
+});
+
+describe("opening a document in place", () => {
+  beforeEach(() => {
+    listing = [notes, report, page, clip];
+  });
+
+  it("keeps a PDF whole, and opens it again with nothing asked of Drive or the relay", async () => {
+    await drive.artifacts("f1");
+    asked = [];
+    const shown = await drive.preview("a2", "f1", 3);
+    expect(shown).toMatchObject({ kind: "frame" });
+    expect("url" in shown && shown.url).toMatch(/^file:\/\/\/app\/otter-drive\/files\/\w+\.pdf$/);
+    expect(asked).toEqual(["/api/v1/artifacts/a2/content"]);
+    secrets.delete("otter-drive");
+    exchanged = [];
+    asked = [];
+    expect(await drive.preview("a2", "f1", 3)).toEqual(shown);
+    expect([...exchanged, ...asked]).toEqual([]);
+  });
+
+  it("opens a listed page by the link the list came with, while it has a minute left", async () => {
+    await drive.artifacts("f1");
+    asked = [];
+    expect(await drive.preview("a3", "f1", 3)).toEqual({ kind: "frame", url: LINK });
+    expect(asked).toEqual([]);
+    page.preview!.expiresAt = new Date(Date.now() + 30_000).toISOString();
+    await drive.artifacts("f1");
+    asked = [];
+    expect(await drive.preview("a3", "f1", 3)).toEqual({ kind: "frame", url: `${LINK}-asked` });
+    expect(asked).toEqual(["/api/v1/artifacts/a3/preview"]);
+  });
+
+  it("hands the iPhone's player the video's file and the session to stream it with", async () => {
+    await drive.artifacts("f1");
+    const source = await drive.stream("a4", "f1");
+    expect(source.url).toBe("https://drive.otterware.app/api/v1/artifacts/a4/content?version=3");
+    expect(source.headers["x-otterdrive-folder"]).toBe("f1");
+    expect(tokens.has(source.headers.authorization!.slice(7))).toBe(true);
+  });
+
+  it("looks a document up and lists the folders at once", async () => {
+    foldersWanted = new Promise((resolve) => (foldersAsked = resolve));
+    try {
+      expect(await drive.getArtifact("a1", "f1")).toMatchObject({ id: "a1" });
+    } finally {
+      foldersWanted = Promise.resolve();
+      foldersAsked = () => {};
+    }
   });
 });

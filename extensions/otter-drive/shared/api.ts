@@ -138,6 +138,13 @@ export const driveApi = {
     task("otterDrive:versions", { id, folderId }),
   preview: (id: string, folderId?: string, version?: number): Promise<DrivePreview> =>
     task("otterDrive:preview", { id, folderId, version }),
+  /** The iPhone's player: where it streams a video from, and the headers to send. */
+  stream: (
+    id: string,
+    folderId?: string,
+    version?: number,
+  ): Promise<{ url: string; headers: Record<string, string> }> =>
+    task("otterDrive:stream", { id, folderId, version }),
   rename: (id: string, folderId: string | undefined, title: string): Promise<DriveArtifact> =>
     task("otterDrive:rename", { id, folderId, title }),
   setArchived: (id: string, folderId: string | undefined, archived: boolean): Promise<void> =>

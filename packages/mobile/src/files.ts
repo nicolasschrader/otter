@@ -42,5 +42,6 @@ export function appFiles(root: string): Platform["files"] {
           modifiedAt: file.lastModified ?? 0,
         }));
     },
+    uri: (path) => at(path).uri,
   };
 }

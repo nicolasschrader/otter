@@ -2,6 +2,7 @@ import { platform, sha256Hex, utf8Decode, utf8Encode } from "@otter/core/extensi
 
 const LISTS = "otter-drive/lists";
 const DOCUMENTS = "otter-drive/documents";
+const FILES = "otter-drive/files";
 const MAX_DOCUMENT = 20 * 1024 * 1024;
 const MAX_DOCUMENTS = 500 * 1024 * 1024;
 
@@ -46,26 +47,54 @@ export function saveDocument(id: string, version: number, preview: unknown): voi
     const bytes = utf8Encode(JSON.stringify(preview));
     if (bytes.length > MAX_DOCUMENT) return;
     await platform().files.write(await documentPath(id, version), bytes);
-    await prune();
+    await prune(DOCUMENTS);
   })().catch(() => {});
 }
 
-async function prune() {
-  const files = await platform().files.list(DOCUMENTS);
+const fileName = (id: string, version: number) => sha256Hex(`${id}\n${version}`);
+
+/** A version's file kept whole, for the app to draw from where it is (an image, a PDF). */
+export async function keptFile(id: string, version: number): Promise<string | null> {
+  const name = `${await fileName(id, version)}.`;
+  const found = (
+    await platform()
+      .files.list(FILES)
+      .catch(() => [])
+  )
+    // A write's `.next` is a file not yet whole.
+    .find((f) => f.name.startsWith(name) && !f.name.endsWith(".next"));
+  return found ? `${FILES}/${found.name}` : null;
+}
+
+/** Kept by its extension too: the app's views know a file by it. */
+export async function keepFile(
+  id: string,
+  version: number,
+  extension: string,
+  bytes: Uint8Array,
+): Promise<string> {
+  const path = `${FILES}/${await fileName(id, version)}.${extension}`;
+  await platform().files.write(path, bytes);
+  void prune(FILES).catch(() => {});
+  return path;
+}
+
+async function prune(dir: string) {
+  const files = await platform().files.list(dir);
   let total = files.reduce((sum, f) => sum + f.size, 0);
   if (total <= MAX_DOCUMENTS) return;
   files.sort((a, b) => a.modifiedAt - b.modifiedAt);
   for (const f of files) {
     if (total <= MAX_DOCUMENTS) break;
     await platform()
-      .files.remove(`${DOCUMENTS}/${f.name}`)
+      .files.remove(`${dir}/${f.name}`)
       .catch(() => {});
     total -= f.size;
   }
 }
 
 export async function forgetAll(): Promise<void> {
-  for (const dir of [LISTS, DOCUMENTS])
+  for (const dir of [LISTS, DOCUMENTS, FILES])
     for (const f of await platform()
       .files.list(dir)
       .catch(() => []))
