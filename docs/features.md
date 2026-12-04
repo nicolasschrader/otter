@@ -550,12 +550,16 @@ the chat back.
 
 With the plugin installed, what you send goes through it, as a message on the `otter` channel
 from its owner (`otter.chat.send`, which needs full access) instead of `chat.send`, once
-Settings › Agents › OpenClaw's "Manage every scheduled task" adds `otter:owner` to the gateway's
+Settings › Agents › OpenClaw's "Send as the gateway's owner" adds `otter:owner` to the gateway's
 `commands.ownerAllowFrom` (and `plugins.entries.otter.hooks.allowConversationAccess`, so the
-plugin can tell the agent, in an Otter chat, about these targets). OpenClaw lets a configured channel owner manage every scheduled task
-from any chat, as from its Control UI; a `chat.send` turn sees only the scheduled tasks its own chat
-made. Scheduled tasks made from a chat then deliver back to it over the channel. Without the
-plugin, or before that, sends stay `chat.send`.
+plugin can tell the agent, in an Otter chat, about these targets). Scheduled tasks made from a
+chat then deliver back to it over the channel. Without the plugin, or before that, sends stay
+`chat.send`. Neither lets the agent change the prompt of a scheduled task another chat made (or
+one with no recorded owner): OpenClaw allows that to a channel owner only on channels it ships or
+installs from its catalog, and to its own apps. The agent asks Otter instead (`update_scheduled_task`,
+one of the tools the plugin lends): the app changes it over its own connection, as the user,
+after asking in the chat unless it has full access, and only from a chat, never from a scheduled
+run.
 
 Hermes connects to its API server (port 8642, usually served on the tailnet), with its
 `API_SERVER_KEY`, and the connection follows the Otter account. Each chat is a Hermes session,

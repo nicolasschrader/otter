@@ -5,9 +5,11 @@ import {
   deliveryChannels,
   cronError,
   listTasks,
+  promptedTask,
   removeTask,
   runRows,
   saveTask,
+  setTaskPrompt,
   taskModels,
   taskOf,
   taskRuns,
@@ -673,6 +675,70 @@ describe("saveTask", () => {
     ).rejects.toThrow(/paused or run/);
     await expect(removeTask(g, "hb")).rejects.toThrow(/pause it instead/);
     expect(calls.every((c) => c.method === "cron.get")).toBe(true);
+  });
+});
+
+describe("a scheduled task's prompt, changed for an agent", () => {
+  const list = (...jobs: unknown[]) => ({ jobs, hasMore: false });
+
+  it("finds it by id or by name, and replaces its prompt unless it changed since", async () => {
+    const { g, calls } = fakeGateway((method) =>
+      method === "cron.list" ? list(heartbeat, brief) : {},
+    );
+    const task = await promptedTask(g, "morning BRIEF");
+    expect(task).toEqual({
+      id: "brief",
+      name: "Morning brief",
+      payload: brief.payload,
+      revision: "sha256:rev",
+    });
+    expect(await promptedTask(g, "brief")).toEqual(task);
+    await setTaskPrompt(g, task, "Summarise my inbox and my calendar");
+    expect(calls.at(-1)).toEqual({
+      method: "cron.update",
+      params: {
+        id: "brief",
+        patch: { payload: { ...brief.payload, message: "Summarise my inbox and my calendar" } },
+        expectedConfigRevision: "sha256:rev",
+      },
+    });
+  });
+
+  it("asks which when two share the name, and says which there are when none has it", async () => {
+    const twin = { ...brief, id: "brief-2" };
+    await expect(
+      promptedTask(fakeGateway(() => list(brief, twin)).g, "Morning brief"),
+    ).rejects.toThrow("Morning brief (brief), Morning brief (brief-2). Say which by its id.");
+    await expect(promptedTask(fakeGateway(() => list(brief)).g, "Evening brief")).rejects.toThrow(
+      'No scheduled task "Evening brief". There are: Morning brief (brief).',
+    );
+  });
+
+  it("won't change OpenClaw's own, or one without a prompt", async () => {
+    await expect(promptedTask(fakeGateway(() => list(heartbeat)).g, "hb")).rejects.toThrow(
+      /paused or run/,
+    );
+    const { g } = fakeGateway(() => list({ ...brief, payload: { kind: "heartbeat" } }));
+    await expect(promptedTask(g, "brief")).rejects.toThrow(/no prompt/);
+  });
+
+  it("looks again before writing when the task has no revision", async () => {
+    const { configRevision: _, ...unrevised } = brief;
+    let now: Record<string, unknown> = unrevised;
+    const { g, calls } = fakeGateway((method) =>
+      method === "cron.list" ? list(unrevised) : method === "cron.get" ? now : {},
+    );
+    const task = await promptedTask(g, "brief");
+    now = { ...unrevised, payload: { ...brief.payload, model: "openai/gpt-6.2-sol" } };
+    await expect(setTaskPrompt(g, task, "Something else")).rejects.toThrow(
+      /changed on the gateway/,
+    );
+    now = unrevised;
+    await setTaskPrompt(g, task, "Something else");
+    expect(calls.at(-1)?.params).toEqual({
+      id: "brief",
+      patch: { payload: { ...brief.payload, message: "Something else" } },
+    });
   });
 });
 

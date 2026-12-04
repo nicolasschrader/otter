@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
  * has, and answers each with `otter.tools.result`. A device that stopped asking is gone.
  */
 
-/** Otter's tools, as core names them (`packages/core/src/services/agent/tools`). */
+/** Otter's tools, as core names them (`packages/core/src/services/agent/tools`), and the OpenClaw agent's own (`core/openclaw.ts`). */
 export const OTTER_TOOLS = [
   "list_accounts",
   "list_labels",
@@ -41,6 +41,7 @@ export const OTTER_TOOLS = [
   "browser_press",
   "browser_screenshot",
   "browser_scroll",
+  "update_scheduled_task",
 ];
 
 /** How long a device's poll stays open; it's alive until a little after it ends. */

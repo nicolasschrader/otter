@@ -63,7 +63,7 @@ export {
   runAgentTool,
 } from "./services/agent/tools/index.ts";
 export { REMOTE_TOOL_INSTRUCTIONS } from "./services/agent/instructions.ts";
-export type { ToolCaller, ToolFiles } from "./services/agent/tools/index.ts";
+export type { AgentTool, ToolCaller, ToolFiles } from "./services/agent/tools/index.ts";
 export type {
   AgentRun,
   ApprovalDecision,

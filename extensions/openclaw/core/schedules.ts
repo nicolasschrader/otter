@@ -582,6 +582,70 @@ export async function removeTask(g: CronGateway, id: string) {
   await call(g, "cron.remove", { id });
 }
 
+/** A task whose prompt can change: an agent's or a system event's, not one OpenClaw keeps itself. */
+export type PromptedTask = {
+  id: string;
+  name: string;
+  payload: Job["payload"];
+  revision?: string;
+};
+
+/** A task by its id, or by its name for an agent that knows it by that. */
+async function findJob(g: CronGateway, task: string): Promise<Job> {
+  const wanted = task.toLowerCase();
+  const jobs: Job[] = [];
+  for (let offset = 0; ;) {
+    const page = await call<{ jobs: Job[]; hasMore?: boolean; nextOffset?: number | null }>(
+      g,
+      "cron.list",
+      { includeDisabled: true, limit: PAGE, offset },
+    );
+    jobs.push(...page.jobs);
+    if (!page.hasMore || typeof page.nextOffset !== "number" || page.nextOffset <= offset) break;
+    offset = page.nextOffset;
+  }
+  const named = (job: Job) => `${job.displayName || job.name} (${job.id})`;
+  const byId = jobs.find((job) => job.id === task);
+  if (byId) return byId;
+  const byName = jobs.filter((job) => (job.displayName || job.name).toLowerCase() === wanted);
+  if (byName.length === 1) return byName[0];
+  if (byName.length > 1)
+    throw new Error(
+      `More than one scheduled task is called "${task}": ${byName.map(named).join(", ")}. Say which by its id.`,
+    );
+  throw new Error(
+    `No scheduled task "${task}". There are: ${jobs.map(named).join(", ") || "none"}.`,
+  );
+}
+
+export async function promptedTask(g: CronGateway, task: string): Promise<PromptedTask> {
+  const job = await findJob(g, task);
+  if (job.declarationKey)
+    throw new Error("OpenClaw keeps this one itself: it can be paused or run, not changed.");
+  if (promptOf(job) === undefined) throw new Error("This scheduled task has no prompt to change.");
+  return {
+    id: job.id,
+    name: job.displayName || job.name,
+    payload: job.payload,
+    ...(job.configRevision ? { revision: job.configRevision } : {}),
+  };
+}
+
+/** Replaces what the task asks, unless it changed since it was read. */
+export async function setTaskPrompt(g: CronGateway, task: PromptedTask, prompt: string) {
+  // Without a revision to name, the gateway can't refuse a stale write: look again first.
+  if (!task.revision) {
+    const now = await call<Job>(g, "cron.get", { id: task.id });
+    if (JSON.stringify(now.payload) !== JSON.stringify(task.payload)) throw new Error(CHANGED);
+  }
+  const key = task.payload.kind === "agentTurn" ? "message" : "text";
+  await call(g, "cron.update", {
+    id: task.id,
+    patch: { payload: { ...task.payload, [key]: prompt } },
+    ...(task.revision ? { expectedConfigRevision: task.revision } : {}),
+  });
+}
+
 const HISTORY_PAGES = 5;
 
 /** A run's id for Otter: the gateway's run id, or when it ran for runs logged without one. */

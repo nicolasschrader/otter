@@ -46,9 +46,8 @@ export function hostsTools(): boolean {
 /** The tools a caller can use: attachments need files on the device, and its access may leave out changes. */
 export function agentTools(caller: ToolCaller): AgentTool[] {
   const access = caller.access?.() ?? "full-access";
-  return TOOLS.filter(
+  return [...TOOLS.filter(available), ...(caller.tools ?? [])].filter(
     (t) =>
-      available(t) &&
       (!t.needsFiles || caller.files) &&
       (t.readOnly || access === "full-access" || (access === "safe" && !t.permanent)),
   );

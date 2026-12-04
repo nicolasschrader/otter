@@ -40,7 +40,8 @@
       "browser_type",
       "browser_press",
       "browser_screenshot",
-      "browser_scroll"
+      "browser_scroll",
+      "update_scheduled_task"
     ]
   },
   "channels": ["otter"],
