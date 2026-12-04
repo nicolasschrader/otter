@@ -62,6 +62,14 @@ export const artifactSchema = z.object({
   role: z.enum(['owner', 'editor', 'viewer']).optional(),
   /** Shared with people outside its drive, or through a link. */
   shared: z.boolean().optional(),
+  /** Its current version's link on the content host, in lists that ask (`preview=true`). */
+  preview: z
+    .object({
+      url: z.string().url(),
+      expiresAt: z.string().datetime(),
+      contentType: z.string(),
+    })
+    .optional(),
 })
 export type Artifact = z.infer<typeof artifactSchema>
 
