@@ -44,14 +44,25 @@ export class Database {
       async first() {
         return db.prepare(sql).get(...params) ?? null
       },
+      /** For batch: run now, so nothing else runs inside its transaction. */
+      runNow() {
+        const results = db.prepare(sql).all(...params)
+        const meta = db
+          .prepare(
+            'SELECT changes() AS changes, last_insert_rowid() AS last_row_id',
+          )
+          .get()
+        return { results, success: true, meta }
+      },
     }
     return statement
   }
+  // All at once, as D1 runs a batch: awaiting between statements would let
+  // another batch begin inside this one's transaction.
   async batch(statements: ReturnType<Database['prepare']>[]) {
     this.sqlite.exec('BEGIN')
     try {
-      const results = []
-      for (const statement of statements) results.push(await statement.all())
+      const results = statements.map((statement) => statement.runNow())
       this.sqlite.exec('COMMIT')
       return results
     } catch (error) {

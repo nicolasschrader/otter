@@ -11,6 +11,7 @@ import {
   bearer,
   deviceAuthorization,
   genericOAuth,
+  jwt,
 } from 'better-auth/plugins'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { authorizeNewUser, normalizeEmail } from './auth-policy'
@@ -25,6 +26,8 @@ export function createAuth(env: Env) {
     appName: 'Otter Drive',
     baseURL: env.APP_URL,
     basePath: '/api/auth',
+    // The jwt plugin signs only what Drive tells Otter's relay (changes.ts): no token for a session.
+    disabledPaths: ['/token'],
     database: env.DB,
     secret: env.BETTER_AUTH_SECRET,
     trustedOrigins: (request) => {
@@ -330,6 +333,10 @@ export function createAuth(env: Env) {
           ['otterdrive-cli', 'otterware-cli'].includes(clientId),
       }),
       bearer(),
+      jwt({
+        jwks: { keyPairConfig: { alg: 'RS256' } },
+        disableSettingJwtHeader: true,
+      }),
       apiKey({
         configId: 'user',
         references: 'user',
