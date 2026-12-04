@@ -6,7 +6,6 @@ import type { NativeThemeInfo } from "@otter/contracts";
 import {
   CopyIcon,
   EllipsisIcon,
-  MoveHorizontalIcon,
   PaintbrushIcon,
   PenLineIcon,
   PlusIcon,
@@ -49,27 +48,21 @@ import {
   CONTRAST,
   GLASS_OPACITY,
   DEFAULT_READING_WIDTH,
-  DEFAULT_MAIL_LAYOUT,
   INTERFACE_FONT_SIZE,
-  GROUP_MESSAGES_BY_DAY,
-  FULL_WIDTH_ROWS,
   OPEN_MESSAGES_WITH_ARROWS,
   MARK_READ_DELAY,
-  MAIL_LAYOUTS,
   READING_WIDTHS,
   setInterfaceSetting,
   setInterfaceToggle,
   setReadingWidth,
-  setMailLayout,
   useInterfaceSetting,
   useInterfaceToggle,
   useReadingWidth,
-  useMailLayout,
   type InterfaceSetting,
   type ReadingWidth,
-  type MailLayout,
 } from "../theme/interface-settings";
 import { searchableSetting } from "./settings-search";
+import { MessageListSettings } from "./message-list-settings";
 import { cn } from "@otter/ui/lib/utils";
 import {
   DropdownMenu,
@@ -698,115 +691,6 @@ export function ReadingWidthRow({ id }: { id?: string }) {
   );
 }
 
-function MailLayoutPicker() {
-  const selectedLayout = useMailLayout();
-  return (
-    <SettingsSection
-      {...searchableSetting("mail-layout")}
-      description="Choose how you browse and read your mail."
-      variant="plain"
-      headerAction={
-        selectedLayout !== DEFAULT_MAIL_LAYOUT ? (
-          <SettingsResetButton
-            label="mail layout"
-            onClick={() => setMailLayout(DEFAULT_MAIL_LAYOUT)}
-          />
-        ) : null
-      }
-    >
-      <div className="@container">
-        <div className="grid grid-cols-1 gap-2 @min-[24rem]:grid-cols-3">
-          {Object.entries(MAIL_LAYOUTS).map(([value, { label, description }]) => (
-            <button
-              key={value}
-              type="button"
-              aria-label={label}
-              aria-pressed={selectedLayout === value}
-              aria-describedby={`mail-layout-${value}-description`}
-              onClick={() => setMailLayout(value as MailLayout)}
-              className={cn(
-                "flex cursor-pointer flex-col rounded-xl border bg-card p-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                selectedLayout === value
-                  ? "border-focus-ring ring-1 ring-focus-ring"
-                  : "border-border/60 hover:border-input",
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className="relative flex h-32 w-full overflow-hidden rounded-lg border border-border/60 bg-canvas"
-              >
-                <span className="flex w-1/5 shrink-0 flex-col gap-2 border-r border-border/70 bg-sidebar-surface p-2 pt-4">
-                  <span className="h-2 rounded-sm bg-sidebar-row-active" />
-                  <span className="h-1 w-4/5 rounded-full bg-muted-foreground/25" />
-                  <span className="h-1 w-3/5 rounded-full bg-muted-foreground/25" />
-                  <span className="h-1 w-4/5 rounded-full bg-muted-foreground/25" />
-                </span>
-                <span
-                  className={cn(
-                    "flex flex-col",
-                    value !== "full" ? "w-1/3 border-r border-border/70" : "flex-1",
-                  )}
-                >
-                  <span className="flex h-6 shrink-0 items-center border-b border-border/60 px-2">
-                    <span className="h-1 w-8 rounded-full bg-muted-foreground/40" />
-                  </span>
-                  {[0, 1, 2, 3].map((row) => (
-                    <span
-                      key={row}
-                      className={cn(
-                        "flex gap-1.5 border-b border-border/40 px-2 py-2",
-                        value !== "full" ? "flex-col" : "items-center",
-                        row === 0 && value !== "full" && "bg-sidebar-row-active",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "h-1 rounded-full bg-foreground/40",
-                          value !== "full" ? "w-3/5" : "w-1/5",
-                        )}
-                      />
-                      <span
-                        className={cn(
-                          "h-1 rounded-full bg-muted-foreground/25",
-                          value !== "full" ? "w-4/5" : "flex-1",
-                        )}
-                      />
-                      {value === "full" ? (
-                        <span className="h-1 w-3 rounded-full bg-muted-foreground/25" />
-                      ) : null}
-                    </span>
-                  ))}
-                </span>
-                {value !== "full" ? (
-                  <span className="flex min-w-0 flex-1 flex-col gap-2 p-2 pt-4">
-                    <span className="h-1.5 w-4/5 rounded-full bg-foreground/50" />
-                    <span className="mt-2 h-1 w-3/5 rounded-full bg-muted-foreground/30" />
-                    <span className="h-1 w-full rounded-full bg-muted-foreground/20" />
-                    <span className="h-1 w-4/5 rounded-full bg-muted-foreground/20" />
-                    <span className="h-1 w-full rounded-full bg-muted-foreground/20" />
-                  </span>
-                ) : null}
-                {value === "auto" ? (
-                  <span className="absolute right-1.5 bottom-1.5 flex size-5 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-sm margin:shadow-none">
-                    <MoveHorizontalIcon className="size-3" />
-                  </span>
-                ) : null}
-              </span>
-              <span className="mt-2 px-2.5 text-sm font-medium text-foreground">{label}</span>
-              <span
-                id={`mail-layout-${value}-description`}
-                className="mt-1 mb-1 px-2.5 text-xs leading-relaxed text-muted-foreground"
-              >
-                {description}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-    </SettingsSection>
-  );
-}
-
 export function useColorScheme(): [ColorScheme, (next: ColorScheme) => Promise<void>] {
   const [themeInfo, setThemeInfo] = useState<NativeThemeInfo | null>(null);
 
@@ -839,8 +723,6 @@ export function AppearancePane() {
   const choice = useThemeChoice();
   const design = useThemeDesign();
   const [scheme, setScheme] = useColorScheme();
-  const groupMessagesByDay = useInterfaceToggle(GROUP_MESSAGES_BY_DAY);
-  const fullWidthRows = useInterfaceToggle(FULL_WIDTH_ROWS);
   const openMessagesWithArrows = useInterfaceToggle(OPEN_MESSAGES_WITH_ARROWS);
   const markReadDelay = useInterfaceSetting(MARK_READ_DELAY);
 
@@ -880,50 +762,7 @@ export function AppearancePane() {
         <ThemeLibrary />
       </div>
 
-      <MailLayoutPicker />
-
-      <SettingsSection title="Message list" description="These options apply to every mail layout.">
-        <SettingsRow
-          {...searchableSetting("group-messages-by-day")}
-          resetAction={
-            groupMessagesByDay !== GROUP_MESSAGES_BY_DAY.defaultValue ? (
-              <SettingsResetButton
-                label="group messages by day"
-                onClick={() =>
-                  setInterfaceToggle(GROUP_MESSAGES_BY_DAY, GROUP_MESSAGES_BY_DAY.defaultValue)
-                }
-              />
-            ) : null
-          }
-          description="Separate messages by day. Click a day heading to collapse or expand it."
-          control={
-            <Switch
-              aria-label="Group messages by day"
-              checked={groupMessagesByDay}
-              onCheckedChange={(value) => setInterfaceToggle(GROUP_MESSAGES_BY_DAY, value)}
-            />
-          }
-        />
-        <SettingsRow
-          {...searchableSetting("full-width-rows")}
-          resetAction={
-            fullWidthRows !== FULL_WIDTH_ROWS.defaultValue ? (
-              <SettingsResetButton
-                label="full-width rows"
-                onClick={() => setInterfaceToggle(FULL_WIDTH_ROWS, FULL_WIDTH_ROWS.defaultValue)}
-              />
-            ) : null
-          }
-          description="Run each message edge to edge with a line between them, instead of cards."
-          control={
-            <Switch
-              aria-label="Full-width rows"
-              checked={fullWidthRows}
-              onCheckedChange={(value) => setInterfaceToggle(FULL_WIDTH_ROWS, value)}
-            />
-          }
-        />
-      </SettingsSection>
+      <MessageListSettings />
 
       <SettingsSection title="Reading">
         <SettingsRow
