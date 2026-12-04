@@ -26,6 +26,7 @@ interface ContentFileRow {
   content_type: string
   size: number
   r2_key: string
+  sha256: string
   storage_backend_id: string | null
 }
 
@@ -298,13 +299,27 @@ export async function serveRawContent(
     )
   }
   const file = await env.DB.prepare(
-    `SELECT path, content_type, size, r2_key, storage_backend_id FROM artifact_file
+    `SELECT path, content_type, size, r2_key, sha256, storage_backend_id FROM artifact_file
      WHERE version_id = ? AND path = ?`,
   )
     .bind(versionId, path)
     .first<ContentFileRow>()
   if (!file)
     throw new HttpError(404, 'file_not_found', 'Document file not found.')
+  // A version's files never change: one the browser kept is checked for access (above) and not
+  // sent again.
+  const etag = `"${file.sha256}"`
+  const cached = `private, no-cache`
+  if (
+    request.headers
+      .get('if-none-match')
+      ?.split(',')
+      .some((tag) => tag.trim() === etag)
+  )
+    return new Response(null, {
+      status: 304,
+      headers: { etag, 'cache-control': cached },
+    })
   // Ranges let video and audio seek, and Safari won't play media without them.
   const range = requestedRange(request.headers.get('range'), file.size)
   if (range === 'unsatisfiable') {
@@ -325,10 +340,8 @@ export async function serveRawContent(
     'content-type': file.content_type,
     'content-length': String(range ? range.length : file.size),
     'accept-ranges': 'bytes',
-    // A version's files never change, and their path names it: kept only by this browser, only
-    // for the content cookie it was read with, and only as long as that cookie lasts.
-    'cache-control': `private, max-age=${SESSION_SECONDS}`,
-    vary: 'Cookie',
+    'cache-control': cached,
+    etag,
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'cross-origin-resource-policy': 'same-site',
