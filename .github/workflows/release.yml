@@ -487,6 +487,7 @@ jobs:
       IOS_APP: mail
       APP_DIR: apps/mail-mobile
       BUILD_TAG_PATTERN: "ios-v*"
+      UPDATE_TAG_PATTERN: "ios-update-*"
       RUNTIME_VERSION: ${{ needs.iphone-plan.outputs.runtime }}
       OTTER_MAIL_RUNTIME_VERSION: ${{ needs.iphone-plan.outputs.runtime }}
       OTTER_MAIL_RELEASE_BUILD: "1"
@@ -519,7 +520,7 @@ jobs:
             echo "mode=build" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          for pattern in "$BUILD_TAG_PATTERN" "$UPDATE_TAG"; do
+          for pattern in "$BUILD_TAG_PATTERN" "$UPDATE_TAG_PATTERN"; do
             while IFS= read -r tag; do
               [[ -z "$tag" ]] && continue
               if target="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" &&
@@ -741,6 +742,7 @@ jobs:
       IOS_APP: mail
       APP_DIR: apps/mail-mobile
       BUILD_TAG_PATTERN: "ios-v*"
+      UPDATE_TAG_PATTERN: "ios-update-*"
       RELEASE_APPS: iphone
       UPDATE_TAG: ios-update-${{ needs.iphone-plan.outputs.runtime }}
       OTTER_APP_VARIANT: production
@@ -765,7 +767,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --tags --force origin
-          for pattern in "$BUILD_TAG_PATTERN" "$UPDATE_TAG"; do
+          for pattern in "$BUILD_TAG_PATTERN" "$UPDATE_TAG_PATTERN"; do
             while IFS= read -r tag; do
               [[ -z "$tag" ]] && continue
               if target="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" &&
@@ -826,6 +828,7 @@ jobs:
       IOS_APP: agents
       APP_DIR: apps/agents-mobile
       BUILD_TAG_PATTERN: "ios-agents-v*"
+      UPDATE_TAG_PATTERN: "ios-agents-update-*"
       RELEASE_APPS: agents
       UPDATE_TAG: ios-agents-update-${{ needs.agents-plan.outputs.runtime }}
       OTTER_APP_VARIANT: production
@@ -852,6 +855,7 @@ jobs:
       IOS_APP: agents
       APP_DIR: apps/agents-mobile
       BUILD_TAG_PATTERN: "ios-agents-v*"
+      UPDATE_TAG_PATTERN: "ios-agents-update-*"
       RUNTIME_VERSION: ${{ needs.agents-plan.outputs.runtime }}
       OTTER_AGENTS_RUNTIME_VERSION: ${{ needs.agents-plan.outputs.runtime }}
       OTTER_AGENTS_RELEASE_BUILD: "1"

@@ -119,7 +119,7 @@ export function plan(request: Request): Record<App, boolean> {
 const lines = (text: string) => text.split("\n").filter(Boolean);
 
 export const TAGS: Record<App, readonly string[]> = {
-  desktop: ["v*-nightly.*", "v[0-9]*"],
+  desktop: ["v*-nightly.*"],
   iphone: ["ios-v*", "ios-update-*"],
   agents: ["ios-agents-v*", "ios-agents-update-*"],
 };

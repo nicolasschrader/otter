@@ -166,7 +166,9 @@ test("unreleased checks stop at both native build tags and OTA update tags", () 
 
     commitFile("apps/web/src/b.ts", "2", "web change");
     assert.deepEqual(runPlan(), { desktop: true, iphone: false, agents: false });
-    git(["tag", "-a", "v0.1.1", "-m", "stable"]);
+    git(["tag", "-a", "v0.1.1", "-m", "unreleased stable tag"]);
+    assert.deepEqual(runPlan(), { desktop: true, iphone: false, agents: false });
+    git(["tag", "-a", "v0.1.1-nightly.20261204.2", "-m", "nightly"]);
     commitFile("apps/web/package.json", '{"version":"0.1.1"}', "chore(release): v0.1.1");
     assert.deepEqual(runPlan(), { desktop: false, iphone: false, agents: false });
   } finally {
