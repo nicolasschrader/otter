@@ -1,7 +1,5 @@
 name: Relay source maps
 
-# Workers Builds deploys the relay with Sentry debug IDs injected (`pnpm --filter @otter/relay
-# run deploy`). The same build here gives the same debug IDs, so its maps match what runs.
 on:
   push:
     branches: [main]
@@ -32,12 +30,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
-        with:
-          node-version-file: package.json
-          cache: true
-          run-install: true
+      - name: Setup
+        uses: ./.github/actions/setup
 
       - name: Build
         run: pnpm --filter @otter/relay run build

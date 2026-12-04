@@ -27,22 +27,24 @@ favicon follows its build too; the hosted web app still deploys from main. iPhon
 The workflow's first job, "What to release" (`scripts/release-plan.ts`), chooses the apps and
 writes its choice to the run's summary; the other apps' jobs are skipped.
 
-- **A push to `main`** ships each app the push's commits changed. The Mac, Linux and web app is
-  built from the whole repository, less what only another part ships: `apps/mail-mobile`,
-  `apps/agents-mobile`, `packages/mobile`, `packages/ui-native`, `infra` (the relay, which
-  Cloudflare deploys), `docs`, `changelog`, `.github` and `.agents`. Otter Mail ships on
-  changes to `apps/mail-mobile` and what it bundles: `packages/core`, `client`, `contracts`,
-  `mobile`, `shared` and `ui-native`, the Translation extension's core, `patches/`, the
-  lockfile and `scripts/release-ios.ts`. Otter Agents likewise for `apps/agents-mobile`, with
-  its agent extensions instead of Translation. The lists are `scripts/release-plan.ts`'s.
+- **Scheduled (every 6 hours) and manual runs** (Actions → Release → Run workflow, or
+  `gh workflow run release.yml`) ship each app that `main` has changed since that app's last
+  release or OTA update (its newest release or `ios-update-*` / `ios-agents-update-*` tag; the releases' own
+  version-bump commits don't count). When nothing changed, the run is a ~10s no-op. The Mac,
+  Linux and web app is built from the whole repository, less what only another part ships:
+  `apps/mail-mobile`, `apps/agents-mobile`, `packages/mobile`, `packages/ui-native`, `infra`
+  (the relay, which Cloudflare deploys), `docs`, `changelog`, `.github` and `.agents`. Otter
+  Mail ships on changes to `apps/mail-mobile` and what it bundles: `packages/core`, `client`,
+  `contracts`, `mobile`, `shared` and `ui-native`, the Translation extension's core, `patches/`,
+  the lockfile and `scripts/release-ios.ts`. Otter Agents likewise for `apps/agents-mobile`,
+  with its agent extensions instead of Translation. The lists are `scripts/release-plan.ts`'s.
   A `README.md` counts for no app.
-- **A run by hand** (Actions → Release → Run workflow, or `gh workflow run release.yml`) ships
-  each app that `main` has changed since that app's last release (its newest tag; the releases'
-  own version-bump commits don't count). So a release that failed or was cancelled is finished
-  by running the workflow again, with nothing to choose.
-- `apps` (`desktop`, `iphone`, `agents`, `all`) releases those apps now, whatever changed.
-  `channel=stable` is the Mac, Linux and web app's stable release, below. `bump` and `version`
-  are the iPhone apps' ([Otter Mail for iPhone](#otter-mail-for-iphone)).
+- Merging to `main` no longer triggers a release per merge, so merging several branches in a row
+  batches cleanly into the next scheduled release or a single manual run.
+- `apps` (`desktop`, `iphone`, `agents`, `all`) releases those apps now, whatever changed (and
+  forces a native build for iPhone apps; `apps=auto` uses OTA updates when native code didn't
+  change). `channel=stable` is the Mac, Linux and web app's stable release, below. `bump` and
+  `version` are the iPhone apps' ([Otter Mail for iPhone](#otter-mail-for-iphone)).
 - A `vX.Y.Z` tag releases that commit of the Mac, Linux and web app as stable.
 
 Before publishing, the Mac, Linux and web app's commit passes the checks CI runs on pull
@@ -53,11 +55,11 @@ release runs them all.
 ## Release cycle
 
 1. Land changes on `main` through pull requests (CI must pass).
-2. **Nightly:** the Release workflow publishes on each push to `main` that changes the app, so
-   each such merged PR. Each run builds that push's exact commit; there
-   is no time gate or scheduled polling. A newer nightly cancels the checks and builds of an
-   older one still running, which then publishes nothing: pushes in quick succession end in one
-   nightly, of the last. Publishing itself is never cancelled, and runs in turn.
+2. **Nightly:** the Release workflow runs every 6 hours (UTC) and on demand
+   (`gh workflow run release.yml`), shipping only the apps with unreleased commits on `main`.
+   Merging several PRs in a row batches into one release instead of piling up runs. A newer
+   nightly cancels the checks and desktop builds of an older one still running, which then
+   publishes nothing; publishing itself is never cancelled, and runs in turn.
    For a build now, whatever changed, run Actions → Release → `apps=desktop`, or
    `gh workflow run release.yml -f apps=desktop`.
 3. A nightly previews the next patch version after the latest stable tag, for example
@@ -158,21 +160,24 @@ every Mac release. It started from the Mac app's 0.5.6, the last shared version.
 app before; the Expo app kept its App Store record, bundle IDs, version line and tags, so it
 installs over the Swift build in place.
 
-1. The Release workflow's "Otter Mail for iPhone" job runs on each push to `main` that changes
-   the Expo Mail app's native code, as a patch; a push that changes only its JavaScript ships as
-   an over-the-air update instead (below, as Otter Agents does). Its releases go one at a time.
-   While one runs, only the newest push waits. For a
-   minor or major version: Actions → Release → Run workflow, `apps=iphone` and `patch`, `minor`
-   or `major`; or `gh workflow run release.yml -f apps=iphone -f bump=minor` (or
+1. The Release workflow's "Otter Mail for iPhone" job runs on the 6-hour schedule or on demand
+   (`gh workflow run release.yml`) when `main` has unreleased changes to the Expo Mail app or
+   its dependencies: as an over-the-air update when its native code is the last build's (below),
+   else as a patch build. Its releases go one at a time, and a queued build re-checks the latest
+   tags before compiling so it won't rebuild a runtime another run already shipped. For a forced
+   build, minor, or major version: Actions → Release → Run workflow, `apps=iphone` and `patch`,
+   `minor` or `major`; or `gh workflow run release.yml -f apps=iphone -f bump=minor` (or
    `-f version=1.0.0`). The version is the latest `ios-vX.Y.Z` tag with that bump (the first
    release ships the project's version), read when the job's turn comes, so one that waited
    takes the version after the release it waited for.
 2. On GitHub's `xcode-27` runner, `scripts/release-ios.ts` generates the native project
-   (`expo prebuild`, then CocoaPods), archives the app and its notification extension with
-   `xcodebuild`, and uploads the signed build to App Store Connect. The build number is the
-   time (YYYYMMDDhhmm). Xcode's compilation cache (`COMPILATION_CACHE_ENABLE_CACHING`) keeps
-   every Swift and Clang compile by its inputs; the job restores it from GitHub's cache
-   (`xcode-cas-release-<app>-…`) and saves it after, so a build recompiles only what changed.
+   (`expo prebuild`, then CocoaPods, with CocoaPods/RN tarballs cached), archives the app and
+   its notification extension with `xcodebuild`, and uploads the signed build to App Store
+   Connect. The build number is the time (YYYYMMDDhhmm). Xcode's compilation cache
+   (`COMPILATION_CACHE_ENABLE_CACHING`) keeps every Swift and Clang compile by its inputs; the
+   job restores it from GitHub's cache keyed by native runtime fingerprint
+   (`xcode-cas-release-<app>-<runtime>`) and prunes older archives after saving so caches stay
+   well below GitHub's 10 GB limit.
 3. Only once the upload succeeded does it tag the commit `ios-vX.Y.Z` and commit the version to
    the Expo package on `main`. It makes no GitHub Release:
    the Mac app updates from the latest one.
@@ -233,8 +238,9 @@ nothing is under way (a call, a send); after 30 minutes in front it offers to in
 taps on Settings → Version check and install right away, and the row shows when the update it
 runs was published (the version alone stays the build's). When they differ (a
 native module, a config plugin, the extension, a dependency with native code), it builds as
-above, with the fingerprint as the build's runtime version. A run by hand always builds. The
-update job signs in to Expo with the `EXPO_TOKEN` secret, a robot token
+above, with the fingerprint as the build's runtime version. A manual run with `apps=auto`
+follows the same rule; naming `apps=iphone`, `apps=agents`, `apps=all`, a non-patch `bump` or
+an exact `version` forces a build. The update job signs in to Expo with the `EXPO_TOKEN` secret, a robot token
 (`otter-github-releases`). A build from this Mac (`pnpm release:ios`, `pnpm release:ios:agents`) records no
 fingerprint and takes no updates; merges keep comparing with the last build the workflow made.
 

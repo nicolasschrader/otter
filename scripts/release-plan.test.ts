@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
-import { plan, ships, type App } from "./release-plan.ts";
+import { plan, ships, TAGS, unreleased, unreleasedLogArgs, type App } from "./release-plan.ts";
 
 const release = (apps: string, files: readonly string[] | null, channel = "nightly") =>
   plan({ channel: channel as "nightly" | "stable", apps, changed: () => files });
@@ -115,4 +119,59 @@ test("a stable release is the desktop app's alone", () => {
   assert.deepEqual(release("desktop", [], "stable"), stable);
   assert.throws(() => release("iphone", [], "stable"), /stable release/);
   assert.throws(() => release("all", [], "stable"), /stable release/);
+});
+
+test("unreleased checks stop at both native build tags and OTA update tags", () => {
+  assert.ok(TAGS.iphone.includes("ios-v*"));
+  assert.ok(TAGS.iphone.includes("ios-update-*"));
+  assert.ok(TAGS.agents.includes("ios-agents-v*"));
+  assert.ok(TAGS.agents.includes("ios-agents-update-*"));
+  const args = unreleasedLogArgs(TAGS.iphone);
+  assert.deepEqual(args.slice(-4), ["HEAD", "--not", "--tags=ios-v*", "--tags=ios-update-*"]);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "otter-release-plan-test-"));
+  const git = (gitArgs: readonly string[]) =>
+    execFileSync("git", gitArgs, { cwd: tmp, encoding: "utf8" }).trim();
+  const commitFile = (rel: string, content: string, msg: string) => {
+    const full = path.join(tmp, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+    git(["add", rel]);
+    git(["commit", "-m", msg]);
+  };
+  const runPlan = () =>
+    plan({ channel: "nightly", apps: "auto", changed: (app) => unreleased(app, tmp) });
+
+  try {
+    git(["init", "-b", "main"]);
+    git(["config", "user.name", "Test"]);
+    git(["config", "user.email", "test@example.com"]);
+
+    commitFile("apps/web/src/a.ts", "1", "init");
+    assert.deepEqual(runPlan(), { desktop: true, iphone: true, agents: true });
+
+    git(["tag", "-a", "v0.1.0-nightly.20261204.1", "-m", "nightly"]);
+    git(["tag", "-a", "ios-v0.1.0", "-m", "Otter Mail runtime: aaaa"]);
+    git(["tag", "-a", "ios-agents-v0.1.0", "-m", "Otter Agents runtime: bbbb"]);
+    assert.deepEqual(runPlan(), { desktop: false, iphone: false, agents: false });
+
+    commitFile("docs/note.md", "hi", "docs");
+    assert.deepEqual(runPlan(), { desktop: false, iphone: false, agents: false });
+
+    commitFile("apps/mail-mobile/src/x.tsx", "x", "mail js change");
+    assert.deepEqual(runPlan(), { desktop: false, iphone: true, agents: false });
+
+    git(["tag", "-af", "ios-update-aaaa", "-m", "ios-update-aaaa"]);
+    assert.deepEqual(runPlan(), { desktop: false, iphone: false, agents: false });
+
+    commitFile("apps/web/src/b.ts", "2", "web change");
+    assert.deepEqual(runPlan(), { desktop: true, iphone: false, agents: false });
+    git(["tag", "-a", "v0.1.1", "-m", "unreleased stable tag"]);
+    assert.deepEqual(runPlan(), { desktop: true, iphone: false, agents: false });
+    git(["tag", "-a", "v0.1.1-nightly.20261204.2", "-m", "nightly"]);
+    commitFile("apps/web/package.json", '{"version":"0.1.1"}', "chore(release): v0.1.1");
+    assert.deepEqual(runPlan(), { desktop: false, iphone: false, agents: false });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
