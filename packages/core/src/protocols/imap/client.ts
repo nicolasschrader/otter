@@ -697,7 +697,7 @@ export class ImapClient {
       }
       this.applyCode(response);
       if (response.type === "OK") return { tagged: response, untagged };
-      if (response.code?.name === "TOOBIG") throw this.tooLarge(response);
+      if (name === "APPEND" && response.code?.name === "TOOBIG") throw this.tooLarge(response);
       throw failure(name, response, options.failure ?? "server");
     }
   }
@@ -842,7 +842,8 @@ const texts = (token: ImapToken | undefined): string[] =>
  */
 const refusesSize = (response: ImapResponse): boolean =>
   response.code?.name === "TOOBIG" ||
-  /line limit|too (?:big|large|long)|\bsize\b/i.test(response.text ?? "");
+  (response.code?.name !== "TRYCREATE" &&
+    /line limit|too (?:big|large|long)|\bsize\b/i.test(response.text ?? ""));
 
 function failure(command: string, response: ImapResponse, kind: MailErrorKind): ImapError {
   const code = response.code?.name;

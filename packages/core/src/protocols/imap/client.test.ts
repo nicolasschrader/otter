@@ -48,7 +48,8 @@ describe("ImapClient against a pretend server", () => {
     const stream = new FakeStream("* PREAUTH [CAPABILITY IMAP4rev1] hi\r\n", (text) => {
       const tag = tagOf(text);
       if (text.includes('"Big"')) return `${tag} NO command line limit exceeded\r\n`;
-      if (text.includes('"Missing"')) return `${tag} NO [TRYCREATE] No such mailbox\r\n`;
+      if (text.includes('"Missing"'))
+        return `${tag} NO [TRYCREATE] No such mailbox, whatever its size\r\n`;
       return undefined;
     });
     const client = await connectImap(options(stream, { security: "tls" }));
