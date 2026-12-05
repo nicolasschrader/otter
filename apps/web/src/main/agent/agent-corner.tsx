@@ -141,8 +141,12 @@ export const BUTTON = 36;
 
 /** The agent's button, in the corner's notch. */
 export function AgentCorner({ onOpen }: { onOpen: () => void }) {
-  const active = useChats((s) => s.conversations.find((c) => c.id === s.activeId));
-  const thread = active && !isBlank(active) ? active : null;
+  // A settled or snoozed one is behind it: opening starts a new chat (home-view's `openChat`).
+  const thread = useChats((s) => {
+    const active = s.conversations.find((c) => c.id === s.activeId);
+    const shelved = active && (active.settledAt != null || (active.snoozedUntil ?? 0) > Date.now());
+    return active && !isBlank(active) && !shelved ? active : null;
+  });
   const status = useChatStatus(thread?.id ?? "");
   return (
     <>
