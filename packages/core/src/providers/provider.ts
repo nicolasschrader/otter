@@ -181,6 +181,8 @@ export interface MailProvider {
   getSummaries(accountId: string, messageIds: string[]): Promise<MessageSummary[]>;
   getMessage(accountId: string, messageId: string): Promise<MessageDetail>;
   getThread?(accountId: string, threadId: string): Promise<MessageDetail[]>;
+  /** Where the conversation opens in the provider's own web app; absent: it has none (IMAP). */
+  webLink?(accountId: string, threadId: string, messageId: string): Promise<string | null>;
   fetchAttachment(accountId: string, messageId: string, attachmentId: string): Promise<Uint8Array>;
   getReplyHeaders(
     accountId: string,

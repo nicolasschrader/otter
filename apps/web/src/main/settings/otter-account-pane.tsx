@@ -205,7 +205,7 @@ function SignedInPane({ state }: { state: OtterAccountState }) {
       >
         <Text variant="small">
           Otter's servers forget {user.email} and its list of mailboxes, and every device signs out.
-          Nothing is deleted from Gmail, and this device keeps its mailboxes and mail.
+          Nothing is deleted from your mailboxes, and this device keeps its mailboxes and mail.
         </Text>
       </Dialog>
     </>

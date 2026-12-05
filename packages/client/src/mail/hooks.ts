@@ -600,6 +600,15 @@ export function useThreads(
   return byKey;
 }
 
+/** Fetched when asked for (Outlook asks Graph), not with every conversation shown. */
+export function webLinkQuery(accountId: string, threadId: string, messageId: string) {
+  return {
+    queryKey: ["gmail:webLink", accountId, threadId, messageId] as const,
+    queryFn: () => mailApi.getWebLink(accountId, threadId, messageId),
+    staleTime: STALE_TIME,
+  };
+}
+
 export function useMessage(accountId: string | null, messageId: string | null) {
   return useQuery<MessageDetail | null>({
     queryKey: queryKeys.message(accountId ?? "", messageId ?? ""),

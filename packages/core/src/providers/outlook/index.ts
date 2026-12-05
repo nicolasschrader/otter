@@ -44,6 +44,7 @@ export const outlookProvider: MailProvider = {
   },
   getSummaries: messages.getSummaries,
   getMessage: messages.getMessage,
+  webLink: (accountId, _threadId, messageId) => messages.getWebLink(accountId, messageId),
   fetchAttachment: messages.fetchAttachment,
   getReplyHeaders: messages.getReplyHeaders,
   getUnsubscribeHeaders: messages.getUnsubscribeHeaders,

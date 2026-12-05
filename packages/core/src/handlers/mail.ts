@@ -736,6 +736,14 @@ export function registerMailHandlers(): void {
     }
   });
 
+  handle("gmail:getWebLink", async (params: unknown) => {
+    const p = params as Record<string, unknown>;
+    const accountId = assertString(p?.accountId, "accountId");
+    const threadId = assertString(p?.threadId, "threadId");
+    const messageId = assertString(p?.messageId, "messageId");
+    return (await providerFor(accountId).webLink?.(accountId, threadId, messageId)) ?? null;
+  });
+
   handle("gmail:modifyMessage", async (params: unknown) => {
     const p = params as Record<string, unknown>;
     console.log("[gmail:modifyMessage]", {
