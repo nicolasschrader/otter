@@ -44,6 +44,25 @@ describe("ImapClient against a pretend server", () => {
     ]);
   });
 
+  it("says a draft is too large when the server refuses its literal", async () => {
+    const stream = new FakeStream("* PREAUTH [CAPABILITY IMAP4rev1] hi\r\n", (text) => {
+      const tag = tagOf(text);
+      if (text.includes('"Big"')) return `${tag} NO command line limit exceeded\r\n`;
+      if (text.includes('"Missing"'))
+        return `${tag} NO [TRYCREATE] No such mailbox, whatever its size\r\n`;
+      return undefined;
+    });
+    const client = await connectImap(options(stream, { security: "tls" }));
+    await expect(client.append("Big", "From: a\r\n\r\nhi\r\n")).rejects.toMatchObject({
+      kind: "tooLarge",
+      message: "The message is larger than imap.example.com accepts.",
+    });
+    await expect(client.append("Missing", "From: a\r\n\r\nhi\r\n")).rejects.toMatchObject({
+      kind: "server",
+      code: "TRYCREATE",
+    });
+  });
+
   it("lists folders with their special use, names decoded", async () => {
     const stream = new FakeStream(
       "* PREAUTH [CAPABILITY IMAP4rev1 SPECIAL-USE LIST-EXTENDED] hi\r\n",

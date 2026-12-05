@@ -185,9 +185,7 @@ export class SmtpClient {
       );
     }
     const limit = Number(this.extensions.get("SIZE") ?? 0);
-    if (limit > 0 && raw.length > limit) {
-      throw new SmtpError(`The message is larger than ${this.options.host} accepts.`, "server");
-    }
+    if (limit > 0 && raw.length > limit) throw this.tooLarge();
     const params: string[] = [];
     if (this.extensions.has("SIZE")) params.push(`SIZE=${raw.length}`);
     if (this.extensions.has("8BITMIME") && raw.some((byte) => byte > 0x7f))
@@ -198,7 +196,7 @@ export class SmtpClient {
       await this.command(
         `MAIL FROM:<${envelope.from}>${params.map((p) => ` ${p}`).join("")}`,
         [250],
-      );
+      ).catch(this.sizeRefused);
       if (envelope.to.length === 0) {
         throw new SmtpError("The message has no recipients.", "protocol");
       }
@@ -221,13 +219,25 @@ export class SmtpClient {
         const lost = asSmtpError(err);
         throw new SmtpError(lost.message, lost.kind, { cause: lost, uncertain: true });
       }
-      const reply = await this.expect(answer, [250], "Sending");
+      const reply = await this.expect(answer, [250], "Sending").catch(this.sizeRefused);
       return { accepted: envelope.to, response: reply.text };
     } catch (err) {
       if (!this.closed) await this.command("RSET", [250]).catch(() => {});
       throw err;
     }
   }
+
+  private tooLarge(cause?: SmtpError): SmtpError {
+    return new SmtpError(`The message is larger than ${this.options.host} accepts.`, "tooLarge", {
+      cause,
+      reply: cause?.code ? { code: cause.code, text: cause.serverText ?? "" } : undefined,
+    });
+  }
+
+  /** RFC 1870: 552 to MAIL FROM (with SIZE) or to the message itself refuses its size. */
+  private sizeRefused = (err: unknown): never => {
+    throw err instanceof SmtpError && err.code === 552 ? this.tooLarge(err) : err;
+  };
 
   async quit(): Promise<void> {
     if (this.closed) return;

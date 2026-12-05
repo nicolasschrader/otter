@@ -1187,7 +1187,7 @@ export function registerMailHandlers(): void {
     try {
       const accountId = assertString(p?.accountId, "accountId");
       const to = assertString(p?.to, "to");
-      const subject = assertString(p?.subject, "subject");
+      const subject = asString(p?.subject) ?? "";
       const body = asString(p?.body) ?? "";
       const threadId = asString(p?.threadId);
       const replyToMessageId = asString(p?.replyToMessageId);
@@ -1338,6 +1338,7 @@ export function registerMailHandlers(): void {
             if (late.error || late.uncertain) {
               broadcast("gmail:send-failed", {
                 subject,
+                reason: late.error instanceof Error ? late.error.message : undefined,
                 uncertain: late.uncertain,
                 savedToDrafts: "savedToDrafts" in late ? late.savedToDrafts : undefined,
               });

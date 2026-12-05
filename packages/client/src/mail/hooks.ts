@@ -92,7 +92,7 @@ export function useWriteFailureToasts(): void {
     });
     const offSend = listen("gmail:send-failed", (params: unknown) => {
       const p = params as
-        | { subject?: string; savedToDrafts?: boolean; uncertain?: boolean }
+        | { subject?: string; reason?: string; savedToDrafts?: boolean; uncertain?: boolean }
         | undefined;
       const what = p?.subject ? `“${p.subject}”` : "your message";
       if (p?.uncertain) {
@@ -105,6 +105,7 @@ export function useWriteFailureToasts(): void {
         title: p?.savedToDrafts
           ? `Couldn't send ${what}. It's back in Drafts`
           : `Couldn't send ${what}`,
+        body: p?.reason,
       });
       invalidateMailCaches(qc);
     });

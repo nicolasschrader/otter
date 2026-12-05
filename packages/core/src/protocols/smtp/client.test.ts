@@ -116,6 +116,32 @@ describe("SmtpClient against a pretend server", () => {
     ).rejects.toMatchObject({ code: 554, uncertain: false });
   });
 
+  it("says the message is too large when the server refuses its size", async () => {
+    const stream = new FakeStream("220 hi\r\n", (text) => {
+      if (text.startsWith("EHLO")) return "250-hi\r\n250-SIZE 69920000\r\n250 AUTH PLAIN\r\n";
+      if (text.startsWith("AUTH")) return "235 ok\r\n";
+      if (text.startsWith("MAIL")) {
+        return [
+          "552-Requested mail action aborted: exceeded storage allocation",
+          "552-Mail size limit exceeded.",
+          "552 1MVvPD-1y0Gxz0qu5-00KA4H",
+          "",
+        ].join("\r\n");
+      }
+      return "250 ok\r\n";
+    });
+    const client = await connectSmtp(options(stream, { security: "tls" }));
+    const error = await client
+      .send({ from: "a@x.com", to: ["b@x.com"] }, "Subject: x\r\n\r\nhi")
+      .catch((err) => err);
+    expect(error).toMatchObject({
+      kind: "tooLarge",
+      code: 552,
+      message: "The message is larger than smtp.example.com accepts.",
+    });
+    expect(stream.written.at(-1)).toBe("RSET\r\n");
+  });
+
   it("tells a refused login apart", async () => {
     const stream = new FakeStream("220 hi\r\n", (text) => {
       if (text.startsWith("EHLO")) return "250-hi\r\n250 AUTH PLAIN LOGIN\r\n";
