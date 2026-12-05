@@ -2,13 +2,16 @@ import { ExternalLinkIcon, FileTextIcon, PenLineIcon, SearchIcon } from "lucide-
 import type { MouseEvent } from "react";
 import { getAccountColor, getAccountDisplayName } from "@otter/client/mail/account-style";
 import { parseAddressEntry, splitAddressList } from "@otter/client/mail/address";
-import { useAccounts, useMessage } from "@otter/client/mail/hooks";
+import { mailServerName } from "@otter/client/mail/capabilities";
+import { useAccounts, useMessage, webLinkQuery } from "@otter/client/mail/hooks";
+import { useQueryClient } from "@tanstack/react-query";
 import { SenderAvatar } from "./sender-avatar";
 import type { MessageDetail, MessageSummary } from "@otter/client/mail/types";
 import { UnsubscribeLink } from "./unsubscribe-link";
 import { openLink } from "@otter/browser/ui/store";
 import { isModClick } from "../keybindings/keys";
 import { IconButton } from "@otter/ui/components/button";
+import { toast } from "@otter/ui/components/toast";
 import { HintTooltip } from "@otter/ui/components/tooltip";
 import { cn } from "@otter/ui/lib/utils";
 
@@ -31,6 +34,7 @@ export function ConversationSummary({
   onOpenFile: OpenFile;
   className?: string;
 }) {
+  const qc = useQueryClient();
   const account = useAccounts().data?.find((a) => a.id === accountId);
   const sent = rows.filter((m) => !m.labelIds.includes("DRAFT"));
   const first = sent[0] ?? rows[0];
@@ -39,10 +43,20 @@ export function ConversationSummary({
   const people = participants(sent, account?.email);
   const withFiles = sent.filter((m) => m.hasAttachments);
 
-  const openInGmail = (e: MouseEvent) => {
-    const user = encodeURIComponent(account?.email ?? accountId);
-    openLink(`https://mail.google.com/mail/u/${user}/#all/${threadId}`, { flip: isModClick(e) });
+  const webLink = () => (last ? qc.fetchQuery(webLinkQuery(accountId, threadId, last.id)) : null);
+  const openOnWeb = (e: MouseEvent) => {
+    const flip = isModClick(e);
+    void webLink()?.then(
+      (url) => {
+        if (url) openLink(url, { flip });
+      },
+      (err: unknown) =>
+        toast.error(`Couldn't open it in ${account ? mailServerName(account) : "the browser"}`, {
+          description: err instanceof Error ? err.message : String(err),
+        }),
+    );
   };
+  const openLabel = account ? `Open in ${mailServerName(account)}` : null;
 
   return (
     <div
@@ -73,9 +87,14 @@ export function ConversationSummary({
           ) : null}
         </div>
         {/* IMAP mail has no web page to open. */}
-        {account?.imap ? null : (
-          <HintTooltip label="Open in Gmail">
-            <IconButton label="Open in Gmail" onClick={openInGmail} className="-me-1.5 -mt-0.5">
+        {!openLabel || account?.imap ? null : (
+          <HintTooltip label={openLabel}>
+            <IconButton
+              label={openLabel}
+              onPointerEnter={() => void webLink()?.catch(() => {})}
+              onClick={openOnWeb}
+              className="-me-1.5 -mt-0.5"
+            >
               <ExternalLinkIcon className="size-4" />
             </IconButton>
           </HintTooltip>

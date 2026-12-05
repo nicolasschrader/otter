@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConnectionSummary } from "@otter/contracts";
 import { ipc } from "@otter/client/bridge";
-import { signInProvider } from "@otter/client/mail/capabilities";
+import { signInName, signInProvider } from "@otter/client/mail/capabilities";
 import { useAddAccount } from "@otter/client/mail/hooks";
 import { toast } from "@otter/ui/components/toast";
 import type { MailAccount } from "@otter/client/mail/types";
@@ -55,10 +55,10 @@ export function AllowAccessButton({
       (signedIn) => {
         void qc.invalidateQueries({ queryKey: ["calendar"] });
         void qc.invalidateQueries({ queryKey: CONNECTIONS });
-        // Google lets you pick another account than the one hinted: that one gets added instead.
+        // Google and Microsoft let you pick another account than the one hinted: that one gets added instead.
         if (signedIn && signedIn.email.toLowerCase() !== account.email.toLowerCase()) {
           toast.error(`You signed in to ${signedIn.email}`, {
-            description: `To allow access for ${account.email}, choose that account at Google.`,
+            description: `To allow access for ${account.email}, choose that account at ${signInName(account)}.`,
           });
         }
       },

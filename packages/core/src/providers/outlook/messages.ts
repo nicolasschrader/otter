@@ -180,6 +180,15 @@ export async function getSummaries(accountId: string, ids: string[]): Promise<Me
   return (await getApiMessages(accountId, ids)).map((m) => toSummary(accountId, m));
 }
 
+/** Graph's own link: Outlook on the web for work and personal accounts alike, taking the ids it knows. */
+export async function getWebLink(accountId: string, id: string): Promise<string | null> {
+  const message = await graph<{ webLink?: string }>(
+    accountId,
+    `${messagePath(id)}?$select=webLink`,
+  );
+  return message.webLink ?? null;
+}
+
 /** Whole messages, by MIME source; the cache keeps no copy of it, so attachments re-read it. */
 async function source(accountId: string, id: string) {
   return parseMessage(await graphBytes(accountId, `${messagePath(id)}/$value`));

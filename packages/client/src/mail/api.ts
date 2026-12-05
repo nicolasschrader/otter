@@ -319,6 +319,10 @@ export const mailApi = {
   getMessage: (accountId: string, messageId: string): Promise<MessageDetail | null> =>
     ipc("gmail:getMessage", { accountId, messageId }),
 
+  /** Where the conversation opens in its provider's web app; null: it has none. */
+  getWebLink: (accountId: string, threadId: string, messageId: string): Promise<string | null> =>
+    ipc("gmail:getWebLink", { accountId, threadId, messageId }),
+
   modifyMessage: (params: ModifyMessageParams): Promise<{ ok: boolean }> => {
     countModify(params);
     return ipc("gmail:modifyMessage", params);

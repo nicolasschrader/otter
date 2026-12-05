@@ -34,6 +34,8 @@ export const gmailProvider: MailProvider = {
   getSummaries: api.fetchMetadataForIds,
   getMessage: api.getMessage,
   getThread: api.getThread,
+  webLink: async (accountId, threadId) =>
+    `https://mail.google.com/mail/u/${encodeURIComponent(accountId)}/#all/${threadId}`,
   fetchAttachment: api.fetchAttachment,
   getReplyHeaders: api.fetchReplyHeaders,
   getUnsubscribeHeaders: api.getUnsubscribeHeaders,

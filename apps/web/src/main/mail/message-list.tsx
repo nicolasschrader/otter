@@ -260,6 +260,8 @@ type MessageRowProps = {
   /** Closes the reader — used after marking the open row unread, so the
       reader's auto mark-read doesn't immediately undo it (Gmail does this too). */
   onDeselect: () => void;
+  /** When it's the open conversation: opens the next one, or closes the reader, as it leaves the list. */
+  onAdvance: () => void;
   expanded: boolean;
   onToggleExpanded: () => void;
   onDragStart: (e: React.DragEvent<HTMLButtonElement>) => void;
@@ -273,6 +275,7 @@ type RowHandlers = {
   open: (m: MessageSummary) => void;
   deleteForever: (m: MessageSummary) => void;
   deselect: () => void;
+  advance: (m: MessageSummary) => void;
   chatAgent: (m: MessageSummary) => void;
   selectAll: () => void;
 };
@@ -294,6 +297,7 @@ const ListRow = memo(function ListRow({
   | "onOpen"
   | "onDeleteForever"
   | "onDeselect"
+  | "onAdvance"
   | "onChatAgent"
   | "onSelectAll"
 > & {
@@ -313,6 +317,7 @@ const ListRow = memo(function ListRow({
       onOpen={() => h.open(message)}
       onDeleteForever={() => h.deleteForever(message)}
       onDeselect={h.deselect}
+      onAdvance={() => h.advance(message)}
       onChatAgent={() => h.chatAgent(message)}
       onSelectAll={h.selectAll}
     />
@@ -321,7 +326,7 @@ const ListRow = memo(function ListRow({
 
 type RowActionsParams = Pick<
   MessageRowProps,
-  "message" | "selected" | "accountId" | "archiveFrom" | "viewLabelIds" | "onDeselect"
+  "message" | "selected" | "accountId" | "archiveFrom" | "viewLabelIds" | "onDeselect" | "onAdvance"
 >;
 
 /** What a row's labels say it can do. */
@@ -349,7 +354,7 @@ function rowState({ message, accountId, archiveFrom, viewLabelIds }: RowActionsP
  * menu while open, its flag. Not every row of a long list holding its own mutations.
  */
 function useRowActions(params: RowActionsParams) {
-  const { message, selected, viewLabelIds, onDeselect } = params;
+  const { message, selected, viewLabelIds, onDeselect, onAdvance } = params;
   const modifyMessage = useModifyMessage();
   const modifyThread = useModifyThread();
   const trashThread = useTrashThread();
@@ -410,6 +415,7 @@ function useRowActions(params: RowActionsParams) {
   const archive = (e?: React.MouseEvent) => {
     e?.stopPropagation();
     console.log("[MessageList:archiveToggle]", { threadId, archiveSource });
+    if (archiveSource) onAdvance();
     void modifyThread.mutateAsync({
       accountId: ownerAccountId,
       threadId,
@@ -426,6 +432,7 @@ function useRowActions(params: RowActionsParams) {
       void untrashThread.mutateAsync({ accountId: ownerAccountId, threadId });
       return;
     }
+    onAdvance();
     if (discards) {
       void discardDrafts.mutateAsync({ accountId: ownerAccountId, threadId });
       return;
@@ -456,11 +463,20 @@ function MessageRow({
   onChatAgent,
   onSelectAll,
   onDeselect,
+  onAdvance,
   expanded,
   onToggleExpanded,
   onDragStart,
 }: MessageRowProps) {
-  const actionParams = { message, selected, accountId, archiveFrom, viewLabelIds, onDeselect };
+  const actionParams = {
+    message,
+    selected,
+    accountId,
+    archiveFrom,
+    viewLabelIds,
+    onDeselect,
+    onAdvance,
+  };
   const { ownerAccountId, labelIds, unread, flagged } = rowState(actionParams);
   const look = UNREAD_LOOKS[useUnreadStyle()];
   // The hover actions mount with the pointer on the row: they're hidden until then anyway.
@@ -701,7 +717,7 @@ function MessageRow({
           accountId={ownerAccountId}
           threadId={message.threadId || message.id}
           onClose={() => setSnoozeOpen(false)}
-          onDone={selected ? onDeselect : undefined}
+          onDone={onAdvance}
         />
       )}
     </div>
@@ -1950,6 +1966,9 @@ function MessageListView({
     open: (m: MessageSummary) => onSelectMessage(m.id, m.accountId ?? accountId),
     deleteForever: (m: MessageSummary) => setConfirmDeleteRows([m]),
     deselect: () => onDeselect(),
+    advance: (m: MessageSummary) => {
+      if (m.id === openMessageId) advanceFrom(m.id);
+    },
     chatAgent: (m: MessageSummary) => {
       openMessage(m);
       onOpenChat?.();
@@ -2130,7 +2149,7 @@ function MessageListView({
             title={gmailSearch.isError ? "Search failed" : "No messages matched your search"}
             description={
               gmailSearch.isError
-                ? String(gmailSearch.error?.message ?? "Gmail didn't answer.")
+                ? String(gmailSearch.error?.message ?? "The mail server didn't answer.")
                 : "Try different words, or use Advanced search."
             }
           />
