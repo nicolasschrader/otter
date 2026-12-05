@@ -4,6 +4,7 @@ const log = vi.hoisted(() => vi.fn());
 vi.mock("./platform.ts", () => ({ platform: () => ({ log }) }));
 
 import { logger } from "./logger.ts";
+import { MailProtocolError } from "./protocols/common.ts";
 
 const levelOf = (message: string, error: Error) => {
   log.mockClear();
@@ -45,5 +46,20 @@ describe("a failure while the OpenClaw gateway restarts or is out of reach", () 
       levelOf("agent:browserView failed", new Error("unknown method: otter.browser.events")),
     ).toBe("error");
     expect(levelOf("agent:send failed", new Error("Can't reach the agent server."))).toBe("error");
+  });
+});
+
+describe("a message bigger than its server takes", () => {
+  // OTTER-MAIL-DESKTOP-1E and -1F: GMX refused a draft's APPEND and its send for their size.
+  it("is the sender's to change, not reported as an error", () => {
+    expect(
+      levelOf(
+        "gmail:sendMessage failed",
+        new MailProtocolError("The message is larger than mail.gmx.net accepts.", "tooLarge"),
+      ),
+    ).toBe("warn");
+    expect(
+      levelOf("gmail:saveDraft failed", new MailProtocolError("APPEND failed: NO", "server")),
+    ).toBe("error");
   });
 });

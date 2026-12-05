@@ -15,7 +15,8 @@ export interface ServerOptions extends Omit<MailServer, "security"> {
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
 
-export type MailErrorKind = "auth" | "network" | "timeout" | "server" | "protocol";
+/** `tooLarge`: the server refused the message for its size, which only its sender can change. */
+export type MailErrorKind = "auth" | "network" | "timeout" | "server" | "protocol" | "tooLarge";
 
 export class MailProtocolError extends Error {
   constructor(

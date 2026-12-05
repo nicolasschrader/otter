@@ -681,6 +681,8 @@ export class ImapClient {
       line = "";
       if (!plus) {
         const response = await this.untilTagged(tag, untagged, true);
+        if (response.tag !== "+" && name === "APPEND" && refusesSize(response))
+          throw this.tooLarge(response);
         if (response.tag !== "+") throw failure(name, response, options.failure ?? "server");
       }
       await this.write(part);
@@ -695,8 +697,17 @@ export class ImapClient {
       }
       this.applyCode(response);
       if (response.type === "OK") return { tagged: response, untagged };
+      if (response.code?.name === "TOOBIG") throw this.tooLarge(response);
       throw failure(name, response, options.failure ?? "server");
     }
+  }
+
+  private tooLarge(response: ImapResponse): ImapError {
+    return new ImapError(`The message is larger than ${this.options.host} accepts.`, "tooLarge", {
+      status: response.type,
+      code: response.code?.name,
+      serverText: response.text,
+    });
   }
 
   private async untilTagged(
@@ -824,6 +835,14 @@ const texts = (token: ImapToken | undefined): string[] =>
   tokenList(token)
     .map(tokenText)
     .filter((text): text is string => text !== null);
+
+/**
+ * An APPEND's literal refused before its bytes: RFC 7889's TOOBIG, or a server's own words for
+ * it (GMX: "command line limit exceeded"). Not TRYCREATE, which some servers answer here too.
+ */
+const refusesSize = (response: ImapResponse): boolean =>
+  response.code?.name === "TOOBIG" ||
+  /line limit|too (?:big|large|long)|\bsize\b/i.test(response.text ?? "");
 
 function failure(command: string, response: ImapResponse, kind: MailErrorKind): ImapError {
   const code = response.code?.name;

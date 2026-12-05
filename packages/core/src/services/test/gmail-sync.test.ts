@@ -882,6 +882,12 @@ describe("Gmail sync", { timeout: 15_000 }, () => {
       expect(sent()[0]!.header).toMatch(/^<[0-9a-f]+@gmail\.test>$/);
     });
 
+    it("sends a message with no subject", async () => {
+      const { invoke } = await saved("s0");
+      await invoke("gmail:sendMessage", { ...compose, subject: "", sessionKey: "s0" });
+      expect(sent()).toHaveLength(1);
+    });
+
     it("sends directly when saving the final draft fails, then deletes the draft", async () => {
       const { invoke, draftId } = await saved("s2");
       failures.push({ method: "PUT", path: `/drafts/${draftId}`, status: 400 });

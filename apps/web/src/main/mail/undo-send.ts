@@ -1,3 +1,4 @@
+import { readableError } from "@otter/client/errors";
 import { toast } from "@otter/ui/components/toast";
 import { MAY_HAVE_BEEN_SENT } from "@otter/client/mail/hooks";
 import { forgetUndo, registerUndo, type UndoAction } from "@otter/client/mail/undo";
@@ -70,8 +71,9 @@ export function sendWithUndo({
           toast.update(toastId, "success", "Sent", { description });
         }
       },
-      () =>
+      (error: unknown) =>
         toast.update(toastId, "error", `Couldn't send “${description}”. It's in Drafts`, {
+          description: readableError(error),
           timeout: 0,
           action: {
             label: "Open draft",
