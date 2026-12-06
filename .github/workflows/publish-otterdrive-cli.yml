@@ -89,6 +89,7 @@ jobs:
           exit 1
 
       - name: Ensure GitHub release
+        if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
