@@ -40,7 +40,7 @@ not out yet, the latest `vX.Y.Z` tag bumped the way the release will bump it.
 A note for a version not released yet stays hidden: the website shows only the
 versions up to the one `main` last released. So it's safe on `main` ahead of
 the release. The website (`apps/website`) builds `/mail/changelog` from
-`apps/website/changelog/mail/` and its `released` file.
+`changelog/`, up to the version in `apps/otter-desktop/package.json`.
 
 The note is also the GitHub Release's: the Release workflow puts it above
 GitHub's generated notes, and when it lands after the release, the Changelog
@@ -110,5 +110,4 @@ Type what you want and Enter does it: commands you name come first, and mail sea
 
 - `pnpm --filter @otter/shared test`: every note parses and every image it
   shows exists.
-- The page itself: copy the note and its images into `apps/website/changelog/mail/`,
-  then run `pnpm --filter @otter/website dev` and open `/mail/changelog/`.
+- The page itself: run `pnpm --filter @otter/website dev` and open `/mail/changelog/`.

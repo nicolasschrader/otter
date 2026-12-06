@@ -7,10 +7,6 @@ node_modules/
 .env*
 !.env.example
 apps/*/dist
-apps/otter-drive-cli/dist
-apps/otter-web-server/dist/
-apps/otter-server/dist/
-apps/otter-accounts-server/dist
 dist-electron/
 .electron-runtime/
 release/
@@ -21,8 +17,6 @@ native/*/.build/
 tmp/
 .claude/skills/synced
 .wrangler/
-apps/otter-drive-server/.wrangler/
-apps/website/.wrangler/
 apps/otter-drive-server/worker-configuration.d.ts
 .dev.vars
 apps/otter-server/.wrangler.local.jsonc

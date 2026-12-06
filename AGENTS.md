@@ -203,7 +203,7 @@ when a feature lands or goes.
   `agent/` is Otterware's agent (the Pilot): the app draws it with `AgentIcon`
   (`apps/otter-web/src/main/agent/agent-icon.tsx`), the iPhone with its `OtterAgent` image.
 - `changelog/`: notes on Mac and web releases (`<version>.md`, images in `images/`), shown on
-  otterware.app/mail/changelog (built by `apps/website` from `apps/website/changelog/mail/`) and
+  otterware.app/mail/changelog (built by `apps/website` from here, up to `apps/otter-desktop`'s version) and
   on the version's GitHub Release (workflows copy it there); the app only links there. A note is
   marketing, written only when the user asks for one (the `write-changelog` skill). Format in
   `packages/shared/src/changelog.ts`.

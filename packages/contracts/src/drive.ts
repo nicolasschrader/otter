@@ -251,6 +251,7 @@ export const driveMemberSchema = z.object({
   role: z.enum(["viewer", "editor"]),
   userId: z.string().nullable(),
 });
+export type DriveMember = z.infer<typeof driveMemberSchema>;
 export const driveMembersResponseSchema = z.object({
   data: z.array(driveMemberSchema),
 });

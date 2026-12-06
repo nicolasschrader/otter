@@ -56,7 +56,7 @@ The GitHub Workload Identity provider `github/otter-mail` trusts repository ID `
 and owner ID `334293156`, rather than a name that could be reused. The `relay-smoke` service
 account's Token Creator binding and the `gmail-push` topic's Publisher binding use
 `attribute.repository/otterware-app/otter-mail`. Remove the old owner bindings after the
-transfer. `pnpm --filter @otter-mail/relay smoke` verifies Google sign-in, Pub/Sub delivery,
+transfer. `pnpm --filter @otter/otter-server smoke` verifies Google sign-in, Pub/Sub delivery,
 the event WebSocket and account deletion using only the smoke-test service account.
 
 ## GitHub and releases

@@ -2,6 +2,7 @@ import type {
   AccessEntry,
   Artifact,
   ArtifactVersion,
+  DriveMember,
   DriveStorage,
   Folder,
   Person,
@@ -10,7 +11,6 @@ import type {
   SharingResponse,
   StorageBackend,
   StorageLocation,
-  driveMemberSchema,
 } from "@otter/contracts/drive";
 import { ipc, task } from "@otter/client/bridge";
 
@@ -41,7 +41,7 @@ export type DrivePreview =
 
 export type ShareTarget = { type: "folder" | "artifact"; id: string; folderId?: string };
 export type DrivePerson = Person;
-export type DriveMember = ReturnType<typeof driveMemberSchema.parse>;
+export type { DriveMember };
 export type ApiKey = { id: string; name: string | null; start: string | null; createdAt: string };
 export type StorageChange =
   | { action: "connect"; input: Record<string, string | boolean> }
