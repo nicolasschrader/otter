@@ -12,12 +12,9 @@ import {
 import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
-  InboxIcon,
-  CalendarDaysIcon,
   CircleHelpIcon,
   CircleUserRoundIcon,
   GlobeIcon,
-  HardDriveIcon,
   KeyboardIcon,
   MailCheckIcon,
   MessageSquareIcon,
@@ -29,6 +26,8 @@ import {
   XIcon,
 } from "lucide-react";
 import { AgentIcon } from "../agent/agent-icon";
+import { CalendarOutlineIcon, MailOutlineIcon } from "../mail/app-icons";
+import { WorkspaceIcon } from "../extensions/workspace-icon";
 import { changelogUrl } from "@otter/shared/changelog";
 import { openLink } from "@otter/browser/ui/store";
 import { ScrollArea } from "@otter/ui/components/scroll-area";
@@ -61,9 +60,9 @@ const SETTINGS_SECTION_ICONS: Readonly<
   accounts: CircleUserRoundIcon,
   appearance: PaletteIcon,
   keybindings: KeyboardIcon,
-  mail: InboxIcon,
-  calendar: CalendarDaysIcon,
-  drive: HardDriveIcon,
+  mail: MailOutlineIcon,
+  calendar: CalendarOutlineIcon,
+  drive: (props) => <WorkspaceIcon id="drive" {...props} />,
   agents: AgentIcon,
   integrations: PlugIcon,
   browser: GlobeIcon,

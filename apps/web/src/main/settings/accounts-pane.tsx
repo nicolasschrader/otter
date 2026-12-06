@@ -6,11 +6,8 @@ import { Dialog } from "@otter/ui/components/dialog";
 import { Text } from "@otter/ui/components/text";
 import {
   ArrowLeftIcon,
-  CalendarDaysIcon,
   ChevronRightIcon,
   CircleUserRoundIcon,
-  HardDriveIcon,
-  MailIcon,
   PlusIcon,
   RefreshCwIcon,
   RotateCwIcon,
@@ -18,6 +15,8 @@ import {
 import { aliasMailboxesOf, type AliasMailboxEntry } from "@otter/client/mail/alias-mailboxes";
 import { AliasMailboxEditor, MailboxEditor } from "./mailbox-settings";
 import { OtterAccountPane, OtterAvatar, useOtterServices } from "./otter-account-pane";
+import { CalendarOutlineIcon, MailOutlineIcon } from "../mail/app-icons";
+import { WorkspaceIcon } from "../extensions/workspace-icon";
 import { mailApi } from "@otter/client/mail/api";
 import { useOtterAccount } from "@otter/client/otter-account";
 import { toast } from "@otter/ui/components/toast";
@@ -264,9 +263,11 @@ function applyChosenServices(account: MailAccount, services: ResourceKind[]) {
 }
 
 const SERVICE_ICONS: Record<ResourceKind, ComponentType<{ className?: string }>> = {
-  mail: MailIcon,
-  calendar: CalendarDaysIcon,
+  mail: MailOutlineIcon,
+  calendar: CalendarOutlineIcon,
 };
+
+const DriveIcon = (props: { className?: string }) => <WorkspaceIcon id="drive" {...props} />;
 
 /** A row's services as icons, dimmed while off. */
 function ServiceIcons({
@@ -487,7 +488,7 @@ function OtterAccountRow({ onOpen }: { onOpen: () => void }) {
               <ServiceIcons
                 services={[
                   { label: "Sync", Icon: RefreshCwIcon, on: true },
-                  ...(drive === null ? [] : [{ label: "Drive", Icon: HardDriveIcon, on: drive }]),
+                  ...(drive === null ? [] : [{ label: "Drive", Icon: DriveIcon, on: drive }]),
                 ]}
               />
             ) : null}

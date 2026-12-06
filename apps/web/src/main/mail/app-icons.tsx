@@ -64,3 +64,12 @@ export const OtterMailIcon = (props: NavGlyphProps) => (
 export const OtterCalendarIcon = (props: NavGlyphProps) => (
   <NavGlyph solid={CALENDAR} outline={CALENDAR_UNSELECTED} {...props} />
 );
+
+/** The module glyphs as outlines, where they name a module rather than select it. */
+export const MailOutlineIcon = (props: NavGlyphProps) => (
+  <OtterMailIcon {...props} selected={false} />
+);
+
+export const CalendarOutlineIcon = (props: NavGlyphProps) => (
+  <OtterCalendarIcon {...props} selected={false} />
+);
