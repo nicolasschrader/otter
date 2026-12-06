@@ -1846,7 +1846,7 @@ function MailHome() {
                 onMouseEnter={() => sidebarPeek.hover(true)}
                 onMouseLeave={() => sidebarPeek.hover(false)}
                 onDragEnter={() => sidebarPeek.hover(true)}
-                className="absolute inset-y-0 left-0 z-30 w-1"
+                className="no-drag absolute inset-y-0 left-0 z-30 w-1"
               />
             )}
             <div className="h-(--workspace-topbar-height) shrink-0" />
@@ -1855,7 +1855,8 @@ function MailHome() {
               accounts={accounts}
               settingsOpen={settingsRoute !== null}
               onMode={(next) => {
-                if (fullView) setHomeAt(revealed);
+                // Full view, even under Settings: the module, not the page, when it comes back.
+                if (browserFull) setHomeAt(revealed);
                 h.switchMode(next);
               }}
               onOpenSettings={() => h.openSettings({ pane: lastPaneRef.current })}
