@@ -50,7 +50,14 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
+import {
+  Keyboard,
+  Pressable,
+  ScrollView,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
@@ -69,6 +76,7 @@ import { ComposerPanelContext } from "./composer-panel.ts";
 
 const NO_CITATIONS: Citation[] = [];
 const LINE = 22;
+const INPUT_PADDING_Y = 12;
 const COMPOSER_GAP = 7;
 const SIZE = 46;
 
@@ -81,9 +89,11 @@ export function Composer({
   input: RefObject<ComponentRef<typeof TextInput> | null>;
 }) {
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
   const agent = useChatAgent(chatId);
   const agentId = agent.id ?? "";
   const draft = useChats((s) => s.drafts[chatId] ?? "");
+  const empty = draft === "";
   const citations = useChats((s) => s.citations[chatId]) ?? NO_CITATIONS;
   const running = useChats((s) => Boolean(s.runs[chatId]));
   const compacting = useChats((s) => runCompacting(s, chatId));
@@ -296,7 +306,12 @@ export function Composer({
         <Glass
           shape={{ radius: 23 }}
           interactive
-          style={{ flex: 1, minHeight: SIZE, flexDirection: "row", alignItems: "flex-end" }}
+          style={{
+            flex: 1,
+            minHeight: SIZE,
+            flexDirection: "row",
+            alignItems: empty ? "center" : "flex-end",
+          }}
         >
           <TextInput
             ref={input}
@@ -325,10 +340,11 @@ export function Composer({
                 flex: 1,
                 color: theme.colors.foreground,
                 lineHeight: LINE,
-                maxHeight: LINE * 6 + 24,
+                // The native multiline measurement can outlive a cleared draft.
+                height: empty ? Math.ceil(LINE * fontScale) + INPUT_PADDING_Y * 2 : undefined,
+                maxHeight: LINE * 6 + INPUT_PADDING_Y * 2,
                 paddingLeft: 16,
-                paddingTop: 12,
-                paddingBottom: 12,
+                paddingVertical: INPUT_PADDING_Y,
               },
             ]}
           />

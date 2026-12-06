@@ -37,12 +37,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 
 import { SearchField } from "../chats/search-field.tsx";
+import { TabEmptyState } from "../frame/tab-empty-state.tsx";
 import { useBottomBarInset } from "../frame/tab-root.tsx";
 import { toolbarMenuItems, useFolderActions, useUpload, type ActionGroups } from "./actions.tsx";
 import { DriveMark, SharedMark } from "./drive-mark.tsx";
 import { DocumentRow, FolderRow, documentHref } from "./rows.tsx";
 
 const DRIVE_KEY = "drive:place";
+const FILTER_ROW_HEIGHT = 44;
+const LIST_HEADER_PADDING_BOTTOM = 6;
 
 /** The drive the tab last showed (a drive's id, or Shared with me): this iPhone's. */
 function readDrive(): string {
@@ -190,6 +193,7 @@ function PlaceScreen({
       <View style={{ flex: 1, backgroundColor: theme.colors.canvas }}>
         <FlashList
           data={items}
+          bounces={items.length > 0}
           keyExtractor={(item) =>
             item.kind === "folder" ? `f:${item.folder.id}` : item.artifact.id
           }
@@ -212,7 +216,7 @@ function PlaceScreen({
             />
           }
           ListHeaderComponent={
-            <View style={{ paddingBottom: 6 }}>
+            <View style={{ paddingBottom: LIST_HEADER_PADDING_BOTTOM }}>
               {searching ? (
                 <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
                   <SearchField
@@ -284,7 +288,12 @@ function FilterChips({
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ flexGrow: 0 }}
-      contentContainerStyle={{ height: 44, paddingHorizontal: 16, gap: 8, alignItems: "center" }}
+      contentContainerStyle={{
+        height: FILTER_ROW_HEIGHT,
+        paddingHorizontal: 16,
+        gap: 8,
+        alignItems: "center",
+      }}
     >
       {chooseDrive && drives.length > 0 ? (
         <ChipMenu
@@ -414,22 +423,18 @@ function Empty({
       title="No documents match"
       actions={<Button title="Show all" variant="ghost-muted" onPress={clear} />}
     />
-  ) : (
-    <EmptyState
-      icon={filters.archived ? "archivebox" : place.sharedWithMe ? "person.2" : "doc.on.doc"}
-      title={
-        filters.archived
-          ? "Nothing archived"
-          : place.sharedWithMe
-            ? "Nothing's been shared with you yet"
-            : "No documents yet"
-      }
-      description={
-        filters.archived || place.sharedWithMe
-          ? undefined
-          : "What your agents publish with the Otter Drive CLI, and what you upload, shows up here."
-      }
+  ) : filters.archived ? (
+    <EmptyState icon="archivebox" title="Nothing archived" />
+  ) : place.sharedWithMe ? (
+    <EmptyState icon="person.2" title="Nothing's been shared with you yet" />
+  ) : null;
+  if (body) return <View style={{ paddingTop: 80, alignItems: "center" }}>{body}</View>;
+  return (
+    <TabEmptyState
+      headerHeight={FILTER_ROW_HEIGHT + LIST_HEADER_PADDING_BOTTOM}
+      icon="doc.on.doc"
+      title="No documents yet"
+      description="What your agents publish with the Otter Drive CLI, and what you upload, shows up here."
     />
   );
-  return <View style={{ paddingTop: 80, alignItems: "center" }}>{body}</View>;
 }

@@ -29,8 +29,11 @@ import { useState, type ReactNode } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
+import { TabEmptyState } from "../frame/tab-empty-state.tsx";
 import { useBottomBarInset } from "../frame/tab-root.tsx";
 import { TaskRow } from "./task-row.tsx";
+
+const CONTENT_PADDING_TOP = 4;
 
 /** What the agents do on their own, on a schedule (ScheduledScreen.swift): what needs you, what's coming up, what's paused. */
 export function ScheduledScreen() {
@@ -41,6 +44,7 @@ export function ScheduledScreen() {
   const shown = tasks.filter((t) => matches(t, filter));
   const { attention, active, paused } = taskSections(shown);
   const empty = scheduledEmpty(query, agents, shown);
+  const noTasks = empty === "nothing";
   const now = useNow(30_000);
   const inset = useBottomBarInset();
   const [refreshing, setRefreshing] = useState(false);
@@ -88,10 +92,16 @@ export function ScheduledScreen() {
         />
       </Stack.Toolbar>
       <ScrollView
+        alwaysBounceVertical={!noTasks}
         contentInsetAdjustmentBehavior="automatic"
         contentInset={{ bottom: inset }}
         scrollIndicatorInsets={{ bottom: inset }}
-        contentContainerStyle={{ paddingTop: 4, paddingBottom: 24, gap: 18, flexGrow: 1 }}
+        contentContainerStyle={{
+          paddingTop: CONTENT_PADDING_TOP,
+          paddingBottom: 24,
+          gap: 18,
+          flexGrow: noTasks ? 0 : 1,
+        }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       >
         {tasks.length > 0 ? <Filters tasks={tasks} value={filter} onChange={setFilter} /> : null}
@@ -272,6 +282,25 @@ function Empty({
   onRetry: () => void;
   onShowAll: () => void;
 }) {
+  if (kind === "nothing") {
+    return (
+      <TabEmptyState
+        headerHeight={CONTENT_PADDING_TOP}
+        title="Nothing scheduled yet"
+        description="Ask an agent to do something on a schedule, or make a task here."
+        actions={
+          creatable ? (
+            <Button
+              title="New task"
+              icon="plus"
+              variant="secondary"
+              onPress={() => router.push("/scheduled/new")}
+            />
+          ) : undefined
+        }
+      />
+    );
+  }
   const body = (() => {
     switch (kind) {
       case "loading":
@@ -296,23 +325,6 @@ function Empty({
                 size="lg"
                 onPress={() => router.navigate("/settings/agents")}
               />
-            }
-          />
-        );
-      case "nothing":
-        return (
-          <EmptyState
-            title="Nothing scheduled yet"
-            description="Ask an agent to do something on a schedule, or make a task here."
-            actions={
-              creatable ? (
-                <Button
-                  title="New task"
-                  icon="plus"
-                  variant="secondary"
-                  onPress={() => router.push("/scheduled/new")}
-                />
-              ) : undefined
             }
           />
         );
