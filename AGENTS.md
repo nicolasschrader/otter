@@ -272,7 +272,7 @@ The iPhone apps release separately, each with its own version:
   promote the latest published nightly commit (an optional stable version overrides its previewed
   version). A `vX.Y.Z` tag releases that exact commit. Each release builds the DMG and .debs
   (x64, arm64). Settings → General selects Stable or Nightly on this computer; updates offer
-  "Restart to update" in the sidebar. Both channels use the same app identity and data; their
+  "Restart to update" at the foot of the window's left rail. Both channels use the same app identity and data; their
   icons change with the installed build. A release never needs a changelog note: don't write one,
   or ask about one, unless the user asks.
 - Web: each release deploys it too: a nightly, once its checks pass, to the

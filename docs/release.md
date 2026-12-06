@@ -16,7 +16,7 @@ cache and account data; switching installs the selected channel's build and icon
 channel follows the installed build until the user chooses one.
 
 Installed apps check at launch and every four hours, download updates in the background, and
-show "Restart to update" in the sidebar. macOS also installs when the app quits; Linux asks for
+show "Restart to update" at the foot of the window's left rail. macOS also installs when the app quits; Linux asks for
 the admin password on restart. The default ivory icon identifies stable, the purple night sky
 identifies nightly, and the blue blueprint identifies unpackaged development runs. The web's
 favicon follows its build too; the hosted web app still deploys from main. iPhone has only stable

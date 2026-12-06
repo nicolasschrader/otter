@@ -82,7 +82,6 @@ export function DocumentView({
   folderId,
   location,
   go,
-  setTitle,
   titleLeading,
   titleTrailing,
 }: WorkspaceMainProps & { id: string; folderId: string | undefined }) {
@@ -148,11 +147,6 @@ export function DocumentView({
 
   const a = artifact.data;
   const canEdit = a !== undefined && a.role !== "viewer";
-  const title = a?.title ?? null;
-  useEffect(() => {
-    setTitle(title);
-    return () => setTitle(null);
-  }, [setTitle, title]);
   const refresh = () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ["otter-drive", "artifact", id] }),

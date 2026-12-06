@@ -16,13 +16,15 @@
   --workspace-window-controls-width: 0px;
   --workspace-titlebar-control-size: 1.75rem;
   --workspace-titlebar-control-gap: 0.5rem;
-  --workspace-history-controls-width: calc(3 * (var(--workspace-titlebar-control-size) + 0.25rem));
+  --workspace-history-controls-width: calc(2 * (var(--workspace-titlebar-control-size) + 0.25rem));
   --workspace-titlebar-content-left: calc(
     var(--workspace-controls-left) + var(--workspace-titlebar-control-size) +
       var(--workspace-titlebar-control-gap)
   );
   --workspace-card-top: var(--workspace-topbar-height);
   --workspace-frame-inset: 0.25rem;
+  /* The modules' rail, left of the frame. */
+  --workspace-rail-width: 52px;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
   --reading-width: none;
 }
@@ -40,10 +42,6 @@ html[data-window-controls="left"][data-full-screen] {
 html[data-window-controls="none"] {
   --workspace-topbar-height: 52px;
   --workspace-controls-left: calc(var(--workspace-frame-inset) + 0.75rem);
-  --sidebar-heading-inset: calc(
-    var(--workspace-titlebar-content-left) - var(--workspace-frame-inset) -
-      var(--sidebar-content-inset)
-  );
 }
 
 .message-list-group {
