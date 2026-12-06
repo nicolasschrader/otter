@@ -34,6 +34,7 @@ async function calendarFetch(
   accountId: string,
   path: string,
   init: { method?: string; body?: string; headers?: Record<string, string> } = {},
+  tokenRefreshed = false,
 ): Promise<unknown> {
   const token = await platform().google.getAccessToken(accountId);
   const response = await fetch(path.startsWith("https://") ? path : `${CALENDAR}${path}`, {
@@ -44,6 +45,11 @@ async function calendarFetch(
       ...init.headers,
     },
   });
+  if (response.status === 401 && !tokenRefreshed) {
+    await response.body?.cancel();
+    await platform().google.getAccessToken(accountId, { forceRefresh: true });
+    return calendarFetch(accountId, path, init, true);
+  }
   if (response.status === 403 || response.status === 401) {
     const body = await response.text().catch(() => "");
     if (/insufficient|scope|PERMISSION_DENIED|accessNotConfigured|has not been used/i.test(body))

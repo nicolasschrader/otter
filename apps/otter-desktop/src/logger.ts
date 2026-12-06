@@ -69,3 +69,11 @@ export const logger = {
   warn: (scope: string, message: string, data?: unknown) => log("warn", scope, message, data),
   error: (scope: string, message: string, data?: unknown) => log("error", scope, message, data),
 };
+
+// Logging to a terminal that has gone away (a stopped `pnpm dev`, a closed ssh
+// session) must not crash the process with EPIPE.
+export function ignoreClosedStdio(): void {
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on("error", () => {});
+  }
+}
