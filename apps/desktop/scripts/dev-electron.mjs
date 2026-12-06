@@ -71,6 +71,9 @@ const electronPath = resolveElectronPath();
 const debuggingPort = Number(process.env.OTTER_REMOTE_DEBUGGING_PORT ?? 0);
 const debuggingArgs =
   debuggingPort > 0 ? [`--remote-debugging-port=${debuggingPort}`, "--remote-allow-origins=*"] : [];
+// Each checkout's dev app is its own ad hoc signed copy, so the Keychain would ask for every one.
+// Only a copy of the user's own mail (`:real`) seals its secrets with the Keychain.
+const keychainArgs = process.env.OTTER_DEV_DATA === "real" ? [] : ["--use-mock-keychain"];
 const childEnv = electronChildEnv({ VITE_DEV_SERVER_URL: devServerUrl });
 
 let shuttingDown = false;
@@ -81,11 +84,15 @@ const expectedExits = new WeakSet();
 
 function startApp() {
   if (shuttingDown || currentApp) return;
-  const app = NodeChildProcess.spawn(electronPath, [desktopDir, ...debuggingArgs], {
-    cwd: desktopDir,
-    env: childEnv,
-    stdio: "inherit",
-  });
+  const app = NodeChildProcess.spawn(
+    electronPath,
+    [desktopDir, ...debuggingArgs, ...keychainArgs],
+    {
+      cwd: desktopDir,
+      env: childEnv,
+      stdio: "inherit",
+    },
+  );
   currentApp = app;
   app.once("error", (error) => {
     console.error(`[dev-electron] Failed to start Electron: ${error.message}`);

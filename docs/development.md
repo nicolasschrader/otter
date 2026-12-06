@@ -93,10 +93,12 @@ A state directory holds the mail cache (`mail-cache.db`), accounts, Google token
 (`google-tokens.json`, encrypted with a Keychain key), settings, keybindings, Chromium's
 profile in `chromium/` and logs in `logs/main.log`. Delete it to start fresh.
 
-- Each state directory signs in to its accounts separately. Dev runs are named
-  "Otter (Dev)" and use their own Keychain key ("Otter Mail (Dev) Safe Storage": the app keeps the
-  key it had before the rename, `apps/desktop/src/paths.ts`), so they can't read the installed
-  app's tokens. `:real` is the exception (below).
+- Each state directory signs in to its accounts separately. Dev runs are named "Otter (Dev)" and
+  never touch the Keychain: they run on Chromium's mock keychain (`--use-mock-keychain`,
+  `apps/desktop/scripts/dev-electron.mjs`), a fixed key, so no worktree asks for your password and
+  they can't read the installed app's tokens. A secret sealed under another key (a home from
+  before, another Mac's) reads as missing, and its sign-in asks again. `:real` is the exception
+  (below).
 - Renderer logs are in the DevTools console (View → Toggle Developer Tools).
 
 ## Demo mailboxes
@@ -320,8 +322,8 @@ because you asked: it reads and changes your real mail.
   syncs to the account or your other devices. So do the browser's profile, caches, logs, the
   scheduled sends (the installed app sends them), its push watches and launch at login.
 - The sign-ins are sealed under the installed app's Keychain key, so this run uses that key
-  (`OTTER_DEV_DATA=real`, `apps/desktop/src/paths.ts`): macOS asks once to let "Otter (Dev)" use
-  "Otter Mail Safe Storage" (Always Allow). They only refresh with the OAuth clients that made
+  (`OTTER_DEV_DATA=real`, `apps/desktop/src/paths.ts`): macOS asks to let "Otter (Dev)" use
+  "Otter Mail Safe Storage", again for each checkout, as each runs its own ad hoc signed copy. They only refresh with the OAuth clients that made
   them, so the run uses the installed app's, read from its bundle.
 - Sending, deleting, archiving, unsubscribing and RSVPs reach your real mailboxes and the people
   in them, as in the installed app.
