@@ -56,11 +56,14 @@ export default defineConfig(({ command }) => ({
     },
     demoMailboxes(),
     thirdPartyLicensesPlugin({
-      bundleName: "web",
+      bundleName: "otter-web",
       configFile: new URL("../../third-party-licenses.config.json", import.meta.url),
       packageManifests: [
-        { bundle: "web", path: new URL("./package.json", import.meta.url) },
-        { bundle: "desktop", path: new URL("../otter-desktop/package.json", import.meta.url) },
+        { bundle: "otter-web", path: new URL("./package.json", import.meta.url) },
+        {
+          bundle: "otter-desktop",
+          path: new URL("../otter-desktop/package.json", import.meta.url),
+        },
       ],
     }),
     react(),
