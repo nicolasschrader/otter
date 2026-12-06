@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConnectionSummary } from "@otter/contracts";
 import { ipc } from "@otter/client/bridge";
-import { signInName, signInProvider } from "@otter/client/mail/capabilities";
+import { signInAgain, signInName, signInProvider } from "@otter/client/mail/capabilities";
 import { useAddAccount } from "@otter/client/mail/hooks";
 import { toast } from "@otter/ui/components/toast";
 import type { MailAccount } from "@otter/client/mail/types";
@@ -51,7 +51,7 @@ export function AllowAccessButton({
   const signIn = useAddAccount(signInProvider(account));
   const allow = () => {
     console.log("[allowAccess]", { accountId: account.id });
-    void signIn.mutateAsync(account.email).then(
+    void signIn.mutateAsync(signInAgain(account)).then(
       (signedIn) => {
         void qc.invalidateQueries({ queryKey: ["calendar"] });
         void qc.invalidateQueries({ queryKey: CONNECTIONS });

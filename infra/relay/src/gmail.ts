@@ -1,6 +1,6 @@
 // Only the relay can unseal refresh tokens; the browser keeps the sealed value and the relay stores none.
 
-import { GMAIL_SCOPES } from "@otter/contracts";
+import { gmailScopes, grantedServices, type ResourceKind } from "@otter/contracts";
 import { signInPage } from "@otter/shared/sign-in-page";
 import { EncryptJWT, jwtDecrypt, jwtVerify, SignJWT } from "jose";
 
@@ -19,7 +19,12 @@ export const callbackUrl = (env: Env) => `${env.BETTER_AUTH_URL}/v1/gmail/callba
 const key = (env: Env, purpose: "state" | "seal") =>
   derivedKey(env.BETTER_AUTH_SECRET, `otter-mail gmail ${purpose}`);
 
-export async function authorizeUrl(env: Env, userId: string, loginHint?: string): Promise<string> {
+export async function authorizeUrl(
+  env: Env,
+  userId: string,
+  loginHint?: string,
+  services?: ResourceKind[],
+): Promise<string> {
   const state = await new SignJWT({})
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
@@ -30,7 +35,7 @@ export async function authorizeUrl(env: Env, userId: string, loginHint?: string)
     client_id: clientId(env),
     redirect_uri: callbackUrl(env),
     response_type: "code",
-    scope: GMAIL_SCOPES.join(" "),
+    scope: gmailScopes(services).join(" "),
     access_type: "offline",
     // Consent every time, so Google always returns a refresh token.
     prompt: "consent",
@@ -50,6 +55,7 @@ type GoogleTokens = {
   expires_in: number;
   refresh_token?: string;
   id_token?: string;
+  scope?: string;
   error?: string;
 };
 
@@ -82,6 +88,8 @@ export type SignInResult = {
   sealed: string;
   accessToken: string;
   expiresIn: number;
+  /** What Google's consent granted (people can untick some); absent when it didn't say. */
+  granted?: ResourceKind[];
 };
 
 export async function completeSignIn(
@@ -136,6 +144,7 @@ async function sealSignIn(
     sealed,
     accessToken: tokens.access_token,
     expiresIn: tokens.expires_in,
+    granted: grantedServices(tokens.scope),
   };
 }
 

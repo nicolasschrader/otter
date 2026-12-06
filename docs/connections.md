@@ -42,9 +42,16 @@ Microsoft, an IMAP server) and the mailbox it gives. Everything else hangs off t
   refusing that operation, held in memory, and cleared when the connection signs in again.
   `NoCalendarAccess` also covers disabled APIs, so the copy says what's missing ("Only your main
   calendar is showing"), not why.
-- **Allow = sign in again for that address**, with the provider's full scope list (today's
-  working flow), never a narrower incremental grant that could drop mail access. It keeps the
-  mailbox's settings (fixed in #193) and says so when another account was chosen at Google.
+- **A sign-in asks only for the services chosen.** Adding a Google or Microsoft account first
+  asks what it's for (Mail, Calendar), and the sign-in asks for those services' scopes only
+  (contracts' `gmailScopes`, `outlookScopes`). The account records what it was granted
+  (`services`, absent: every one); an account without mail is never synced or asked for mail,
+  one without a calendar has none.
+- **Allow = sign in again for that address**, asking for what it has plus what's being allowed
+  (`servicesToAsk`), so allowing one service never drops another. It keeps the mailbox's
+  settings (fixed in #193) and says so when another account was chosen at Google. Microsoft's
+  refreshes ask for the scopes the sign-in was granted (kept with the desktop's tokens and in
+  the relay's sealed token), never more.
 - **Copy names the consequence, not the scope**: "Only your main calendar is showing · Allow
   calendar access", never `calendar.readonly`.
 - **No manifest `contributes.connections`**: extensions activate eagerly; Settings asks core.
@@ -75,8 +82,10 @@ Microsoft, an IMAP server) and the mailbox it gives. Everything else hangs off t
    provides (Mail · Calendar), Add account offers every kind (Google, Microsoft, IMAP, then other
    services), and an extension of category `connection` (Todoist) is listed there with its page,
    through a renderer contribution (`connection: { provides, status }`). Core is unchanged.
-4. **Extension connections in core**: `registerConnectionProvider` with per-instance operations, Todoist
-   onto it with a `tasks` resource and agent tools; per-resource toggles (use this account's
-   calendar or not). Sync only once ownership and per-key merging exist.
-5. Later: calendars not tied to a mailbox (iCloud CalDAV), Drive and Notion, per-connection agent
+4. **Services on or off** (done): each account's page in Settings › Accounts turns its Mail (the
+   mailbox, `mail:mailboxes`) and Calendar (`calendar:off`, which core's calendar sync, reminders
+   and the agent's calendar tools follow) on or off, on every device.
+5. **Extension connections in core**: `registerConnectionProvider` with per-instance operations, Todoist
+   onto it with a `tasks` resource and agent tools. Sync only once ownership and per-key merging exist.
+6. Later: calendars not tied to a mailbox (iCloud CalDAV), Drive and Notion, per-connection agent
    permissions, the iPhone app.

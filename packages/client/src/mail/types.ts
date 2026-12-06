@@ -3,6 +3,7 @@ import type {
   ImapSettings,
   MailCapabilities,
   MailProviderKind,
+  ResourceKind,
 } from "@otter/contracts";
 
 export type MailAccount = {
@@ -28,6 +29,8 @@ export type MailAccount = {
   /** Stale ones too: use `aliasMailboxesOf`. */
   aliasMailboxes?: AliasMailbox[];
   signedOut?: boolean;
+  /** What its sign-in was granted; absent: every service (`grantsService`). */
+  services?: ResourceKind[];
 };
 
 export type MailLabel = {

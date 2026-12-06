@@ -122,7 +122,7 @@ function AppSidebarView({
           go={workspace.go}
         />
       ) : mode === "calendar" ? (
-        <CalendarSidebar accounts={accounts} mode={labelId as CalendarMode} />
+        <CalendarSidebar mode={labelId as CalendarMode} />
       ) : mode === "agent" ? (
         <AgentSidebar chatId={labelId} onSelect={onSelectChat} onNewChat={onNewChat} />
       ) : (
@@ -156,7 +156,7 @@ function AppSidebarView({
             spaceId={composing ? null : spaceId}
             labelId={labelId}
             onGo={onGo}
-            onMailboxSettings={(id) => onOpenSettings("mailboxes", id)}
+            onMailboxSettings={(id) => onOpenSettings("mail", id)}
             searches={searches}
             onSelectSearch={onSelectSearch}
             onCloseSearch={onCloseSearch}

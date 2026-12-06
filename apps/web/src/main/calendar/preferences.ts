@@ -20,6 +20,8 @@ export type CalendarPreferences = {
   teams: Team[];
   /** Calendars, people and groups turned on or off by hand (by key); the rest follow their source. */
   shown: Record<string, boolean>;
+  /** Accounts whose calendar isn't used, by id (Settings → Accounts); core follows it too. */
+  off: string[];
 };
 
 export const CALENDAR_DEFAULTS: CalendarPreferences = {
@@ -33,6 +35,7 @@ export const CALENDAR_DEFAULTS: CalendarPreferences = {
   colors: {},
   teams: [],
   shown: {},
+  off: [],
 };
 
 const KEYS = {
@@ -46,6 +49,7 @@ const KEYS = {
   colors: "calendar:colors",
   teams: "calendar:teams",
   shown: "calendar:shown",
+  off: "calendar:off",
 } as const;
 
 const WEEK_STARTS = new Set<string>(["auto", "sunday", "monday", "saturday"]);
@@ -123,6 +127,7 @@ function read(): CalendarPreferences {
     colors: readRecord(KEYS.colors),
     teams: readTeams(),
     shown: readShown(),
+    off: readList(KEYS.off),
   };
 }
 

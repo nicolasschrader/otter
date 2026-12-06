@@ -5,7 +5,13 @@
  * never stored here; the platform's Google sign-in keeps them.
  */
 
-import type { AliasMailbox, MailProviderKind } from "@otter/contracts";
+import {
+  ACCOUNT_SERVICES,
+  parseServices,
+  type AliasMailbox,
+  type MailProviderKind,
+  type ResourceKind,
+} from "@otter/contracts";
 import type { AliasPictures } from "@otter/contracts/relay";
 
 import { readJson, writeJson } from "../json-file.ts";
@@ -14,14 +20,27 @@ import type { MailAccount } from "../types.ts";
 /** Each account's provider (and IMAP server) as last read or written, for lookups by id that can't wait. */
 const providerKinds = new Map<string, MailProviderKind>();
 const imapHosts = new Map<string, string>();
+const grantedServices = new Map<string, ResourceKind[]>();
 
 function rememberProviders(accounts: MailAccount[]): MailAccount[] {
   for (const account of accounts) {
     providerKinds.set(account.id, account.provider ?? "gmail");
     if (account.imap) imapHosts.set(account.id, account.imap.imap.host);
+    if (account.services) grantedServices.set(account.id, account.services);
+    else grantedServices.delete(account.id);
   }
   return accounts;
 }
+
+/** Whether the account's sign-in was granted `service` (accounts that never chose: every one). */
+export function grantsService(account: MailAccount | string, service: ResourceKind): boolean {
+  const services = typeof account === "string" ? grantedServices.get(account) : account.services;
+  return !services || services.includes(service);
+}
+
+/** Accounts whose sign-in has no mail: never synced or asked for mail, as a mailbox turned off. */
+export const maillessAccounts = (): string[] =>
+  [...grantedServices].filter(([, services]) => !services.includes("mail")).map(([id]) => id);
 
 export function providerKindOf(accountId: string): MailProviderKind {
   return providerKinds.get(accountId) ?? "gmail";
@@ -100,6 +119,45 @@ export async function removeAccount(accountId: string): Promise<void> {
 export async function getAccount(accountId: string): Promise<MailAccount | null> {
   const accounts = await readAccounts();
   return accounts.find((a) => a.id === accountId) ?? null;
+}
+
+/**
+ * What a sign-in asks for: the services chosen, with those the account (signing in again)
+ * already has, so allowing one never drops another. None chosen: what it has. Undefined: all.
+ */
+export async function servicesToAsk(
+  email: string | undefined,
+  chosen: unknown,
+): Promise<ResourceKind[] | undefined> {
+  const existing = email ? await getAccount(email.toLowerCase()) : null;
+  const asked = parseServices(chosen);
+  if (!asked) return existing?.services;
+  if (existing && !existing.services) return undefined;
+  const services = ACCOUNT_SERVICES.filter(
+    (s) => asked.includes(s) || existing?.services?.includes(s),
+  );
+  return services.length === ACCOUNT_SERVICES.length ? undefined : services;
+}
+
+/**
+ * Records what the account's new sign-in was granted: what its consent said (`granted`), else
+ * what it asked for. Every service is stored as none chosen.
+ */
+export async function setGrantedServices(
+  accountId: string,
+  asked: ResourceKind[] | undefined,
+  granted?: ResourceKind[],
+): Promise<MailAccount> {
+  const services = granted ?? asked;
+  const all = !services || ACCOUNT_SERVICES.every((s) => services.includes(s));
+  return change((accounts) => {
+    const index = accounts.findIndex((a) => a.id === accountId);
+    if (index < 0) throw new Error(`Account not found: ${accountId}`);
+    const account: MailAccount = { ...accounts[index], services };
+    if (all) delete account.services;
+    accounts[index] = account;
+    return account;
+  });
 }
 
 export async function updateAccount(

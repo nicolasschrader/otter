@@ -1,7 +1,13 @@
 // Microsoft rotates refresh tokens: return the resealed replacement to the browser after each refresh.
 
 import type { OutlookSignInResult, OutlookTokenResponse } from "@otter/contracts/relay";
-import { MICROSOFT_AUTHORITY, OUTLOOK_SCOPES } from "@otter/contracts";
+import {
+  MICROSOFT_AUTHORITY,
+  grantedServices,
+  outlookScopes,
+  parseServices,
+  type ResourceKind,
+} from "@otter/contracts";
 import { base64url, EncryptJWT, jwtDecrypt, jwtVerify, SignJWT } from "jose";
 
 import { popupPage } from "./gmail.ts";
@@ -20,8 +26,14 @@ export const configured = (env: Env) =>
 const key = (env: Env, purpose: "state" | "seal" | "push") =>
   derivedKey(env.BETTER_AUTH_SECRET, `otter-mail outlook ${purpose}`);
 
-export async function authorizeUrl(env: Env, userId: string, loginHint?: string): Promise<string> {
-  const state = await new SignJWT({})
+export async function authorizeUrl(
+  env: Env,
+  userId: string,
+  loginHint?: string,
+  services?: ResourceKind[],
+): Promise<string> {
+  // The code's exchange must ask for the same scopes, and every refresh after it.
+  const state = await new SignJWT(services ? { services } : {})
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
     .setExpirationTime("10m")
@@ -32,7 +44,7 @@ export async function authorizeUrl(env: Env, userId: string, loginHint?: string)
     redirect_uri: callbackUrl(env),
     response_type: "code",
     response_mode: "query",
-    scope: OUTLOOK_SCOPES.join(" "),
+    scope: outlookScopes(services).join(" "),
     prompt: "select_account",
     state,
     ...(loginHint ? { login_hint: loginHint } : {}),
@@ -40,9 +52,12 @@ export async function authorizeUrl(env: Env, userId: string, loginHint?: string)
   return url.toString();
 }
 
-export async function stateUser(env: Env, state: string): Promise<string> {
+export async function readState(
+  env: Env,
+  state: string,
+): Promise<{ userId: string; services?: ResourceKind[] }> {
   const { payload } = await jwtVerify(state, await key(env, "state"), { algorithms: ["HS256"] });
-  return payload.sub!;
+  return { userId: payload.sub!, services: parseServices(payload.services) };
 }
 
 type MicrosoftTokens = {
@@ -50,10 +65,15 @@ type MicrosoftTokens = {
   expires_in: number;
   refresh_token?: string;
   id_token?: string;
+  scope?: string;
   error?: string;
 };
 
-async function tokenRequest(env: Env, params: Record<string, string>): Promise<MicrosoftTokens> {
+async function tokenRequest(
+  env: Env,
+  params: Record<string, string>,
+  services?: ResourceKind[],
+): Promise<MicrosoftTokens> {
   if (!configured(env)) throw new MicrosoftTokenError("missing_client_secret");
   const response = await fetch(tokenUrl(env), {
     method: "POST",
@@ -61,7 +81,7 @@ async function tokenRequest(env: Env, params: Record<string, string>): Promise<M
     body: new URLSearchParams({
       client_id: env.MICROSOFT_CLIENT_ID!,
       client_secret: env.MICROSOFT_CLIENT_SECRET!,
-      scope: OUTLOOK_SCOPES.join(" "),
+      scope: outlookScopes(services).join(" "),
       ...params,
     }),
   });
@@ -77,8 +97,14 @@ export class MicrosoftTokenError extends Error {
   }
 }
 
-async function seal(env: Env, userId: string, email: string, refreshToken: string) {
-  return new EncryptJWT({ email, refreshToken })
+async function seal(
+  env: Env,
+  userId: string,
+  email: string,
+  refreshToken: string,
+  services?: ResourceKind[],
+) {
+  return new EncryptJWT({ email, refreshToken, ...(services ? { services } : {}) })
     .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
     .setSubject(userId)
     .setIssuedAt()
@@ -89,13 +115,14 @@ export async function completeSignIn(
   env: Env,
   userId: string,
   code: string,
+  services?: ResourceKind[],
 ): Promise<OutlookSignInResult> {
-  const tokens = await tokenRequest(env, {
-    grant_type: "authorization_code",
-    code,
-    redirect_uri: callbackUrl(env),
-  });
-  return sealSignIn(env, userId, tokens);
+  const tokens = await tokenRequest(
+    env,
+    { grant_type: "authorization_code", code, redirect_uri: callbackUrl(env) },
+    services,
+  );
+  return sealSignIn(env, userId, tokens, services);
 }
 
 export async function demoSignIn(
@@ -116,7 +143,8 @@ export async function demoSignIn(
 async function sealSignIn(
   env: Env,
   userId: string,
-  tokens: { access_token: string; expires_in: number; refresh_token?: string },
+  tokens: { access_token: string; expires_in: number; refresh_token?: string; scope?: string },
+  services?: ResourceKind[],
 ): Promise<OutlookSignInResult> {
   if (!tokens.refresh_token) {
     throw new MicrosoftTokenError("Microsoft did not return a refresh token.");
@@ -135,9 +163,10 @@ async function sealSignIn(
   return {
     email,
     name: me.displayName?.trim() || email,
-    sealed: await seal(env, userId, email, tokens.refresh_token),
+    sealed: await seal(env, userId, email, tokens.refresh_token, services),
     accessToken: tokens.access_token,
     expiresIn: tokens.expires_in,
+    granted: grantedServices(tokens.scope),
   };
 }
 
@@ -146,21 +175,23 @@ export async function refresh(
   userId: string,
   sealed: string,
 ): Promise<OutlookTokenResponse> {
-  const { payload } = await jwtDecrypt<{ email: string; refreshToken: string }>(
-    sealed,
-    await key(env, "seal"),
-    { subject: userId },
+  const { payload } = await jwtDecrypt<{
+    email: string;
+    refreshToken: string;
+    services?: ResourceKind[];
+  }>(sealed, await key(env, "seal"), { subject: userId });
+  const services = parseServices(payload.services);
+  const tokens = await tokenRequest(
+    env,
+    { grant_type: "refresh_token", refresh_token: payload.refreshToken },
+    services,
   );
-  const tokens = await tokenRequest(env, {
-    grant_type: "refresh_token",
-    refresh_token: payload.refreshToken,
-  });
   return {
     accessToken: tokens.access_token,
     expiresIn: tokens.expires_in,
     idToken: tokens.id_token ?? null,
     sealed: tokens.refresh_token
-      ? await seal(env, userId, payload.email, tokens.refresh_token)
+      ? await seal(env, userId, payload.email, tokens.refresh_token, services)
       : sealed,
   };
 }

@@ -559,7 +559,12 @@ function SignInScreen({ titleLeading, titleTrailing }: WorkspaceMainProps) {
         </div>
         <Button
           variant="primary"
-          onClick={() => void navigate({ to: "/settings/$pane", params: { pane: "otter" } })}
+          onClick={() =>
+            void navigate({
+              to: "/settings/$pane/$item",
+              params: { pane: "accounts", item: "otter" },
+            })
+          }
         >
           Sign in to Otter
         </Button>

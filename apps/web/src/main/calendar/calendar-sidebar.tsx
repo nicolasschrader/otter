@@ -17,7 +17,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { SidebarSection, SidebarSectionAction, SidebarBody } from "@otter/ui/components/sidebar";
-import type { MailAccount } from "@otter/client/mail/types";
+import { useAccounts } from "@otter/client/mail/hooks";
 import { useCalendar } from "./calendar-store";
 import { setCalendarPreference, useCalendarPreferences, type Teammate } from "./preferences";
 import { addTeam, removeFromTeam, removeTeam, renameTeam } from "./teams";
@@ -279,13 +279,9 @@ function LookingAt({ people, onSave }: { people: Person[]; onSave: () => void })
 /** A team being named: a new one (with the people ⌘P is showing, when saved from there), or one renamed. */
 type Naming = { id: string | null; name: string; members?: Teammate[] };
 
-export function CalendarSidebar({
-  accounts,
-  mode,
-}: {
-  accounts: MailAccount[];
-  mode: CalendarMode;
-}) {
+/** Every account's calendars, its mail on or not. */
+export function CalendarSidebar({ mode }: { mode: CalendarMode }) {
+  const accounts = useAccounts().data ?? [];
   const agenda = useCalendar((s) => s.agenda);
   const setAgenda = useCalendar((s) => s.setAgenda);
   const setPicking = useCalendar((s) => s.setPicking);

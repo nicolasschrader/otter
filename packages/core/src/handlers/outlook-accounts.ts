@@ -14,18 +14,23 @@ import type { MailAccount } from "../types.ts";
 export async function addOutlookAccount(params: unknown): Promise<MailAccount | null> {
   const auth = platform().microsoft;
   if (!auth || !(await auth.available())) throw new Error("This app can't sign in to Outlook.");
-  const email = (params as { email?: unknown } | undefined)?.email;
+  const p = params as { email?: unknown; services?: unknown } | undefined;
+  const email = typeof p?.email === "string" ? p.email : undefined;
+  const services = await accountStore.servicesToAsk(email, p?.services);
   let signIn: { email: string; name: string };
   try {
-    signIn = await auth.addAccount(typeof email === "string" ? email : undefined);
+    signIn = await auth.addAccount(email, services);
   } catch (err) {
     if (err instanceof SignInCancelledError) return null;
     throw err;
   }
-  return saveOutlookAccount(signIn);
+  return saveOutlookAccount(signIn, services);
 }
 
-export async function saveOutlookAccount(signIn: MicrosoftSignIn): Promise<MailAccount> {
+export async function saveOutlookAccount(
+  signIn: MicrosoftSignIn,
+  services?: MailAccount["services"],
+): Promise<MailAccount> {
   const auth = platform().microsoft!;
   const existing = await accountStore.getAccount(signIn.email);
   if (existing && existing.provider !== "outlook") {
@@ -41,12 +46,13 @@ export async function saveOutlookAccount(signIn: MicrosoftSignIn): Promise<MailA
     signature: existing?.signature ?? syncedSignature(signIn.email),
   };
   await accountStore.addAccount(account);
+  const saved = await accountStore.setGrantedServices(account.id, services, signIn.granted);
   forgetRefusals(account.id);
   mailSync.syncAccount(account.id, { force: true });
   void accountAdded(account);
   void refreshProfiles();
   broadcast("gmail:accounts-changed");
-  return { ...account, capabilities: OUTLOOK_CAPABILITIES };
+  return { ...saved, capabilities: OUTLOOK_CAPABILITIES };
 }
 
 export function registerOutlookAccountHandlers(): void {

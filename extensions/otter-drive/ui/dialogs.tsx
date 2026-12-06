@@ -75,7 +75,10 @@ function ConnectDrive({ onClose }: { onClose: () => void }) {
         size="sm"
         onClick={() => {
           onClose();
-          void navigate({ to: "/settings/$pane", params: { pane: "otter" } });
+          void navigate({
+            to: "/settings/$pane/$item",
+            params: { pane: "accounts", item: "otter" },
+          });
         }}
       >
         Sign in to Otter

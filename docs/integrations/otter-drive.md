@@ -49,7 +49,7 @@ Otter Drive is a built-in extension: the `extensions/otter-drive` package
   a document's and a folder's actions, one list drawn as a right-click or a More menu, and their
   dialogs; `share.tsx`: the Share dialog; `editor.tsx`: editing text and grids), ⌘K's Drive results and Drive's links in mail
   (`search.ts`, the `paletteSearch` and `bodyLinks` slots), "Save to
-  Otter Drive…" on messages (`dialogs.tsx`), its page in Settings → Connections with a switch per
+  Otter Drive…" on messages (`dialogs.tsx`), Settings → Drive with a switch per
   drive and each drive's own page, and Agents (`settings.tsx`, `drive-settings.tsx`), the Drive marks (`glyph.tsx` from the Otterware production kit,
   `drive-mark.tsx` as Otter Drive draws drives).
 - `shared/`: what the web's `ui/` and Otter Agents for iPhone both use, drawing nothing: `api.ts`

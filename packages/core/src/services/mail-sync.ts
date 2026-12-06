@@ -8,7 +8,7 @@ import { mapPool } from "../pool.ts";
 import { findProvider, isSignedIn, providerFor, signedOutMessage } from "../providers/index.ts";
 import { SyncCancelled, type MailProvider } from "../providers/provider.ts";
 import { getAttachmentData, hasCachedAttachment } from "./attachment-cache.ts";
-import { isAccountId, listAccounts } from "./account-store.ts";
+import { isAccountId, listAccounts, maillessAccounts } from "./account-store.ts";
 import { platform } from "../platform.ts";
 import * as store from "./mail-store.ts";
 import { notifyNewMail, updateDockBadge } from "./notifier.ts";
@@ -125,14 +125,16 @@ const isPushed = (accountId: string) => pushedAccounts.has(accountId) || watched
  * skips. A push or explicit request arriving mid-run runs once more after it.
  */
 /**
- * Mailboxes turned off in Settings → Connections (the renderer's synced UI
+ * Mailboxes turned off in Settings → Accounts (the renderer's synced UI
  * preference `mail:mailboxes`, which names them by address, as account ids
  * do): left unsynced, so they cost no mail traffic and raise no
  * notifications. Turning one back on syncs it at once.
  */
 let turnedOff = new Set<string>();
 
-export const turnedOffMailboxes = (): ReadonlySet<string> => turnedOff;
+/** Turned off, and those whose sign-in has no mail at all (a calendar-only account). */
+export const turnedOffMailboxes = (): ReadonlySet<string> =>
+  new Set([...turnedOff, ...maillessAccounts()]);
 
 export function followMailboxArrangement(value: string | undefined): void {
   let off: string[] = [];
@@ -163,7 +165,7 @@ export function syncAccount(
     return;
   }
   removed.delete(accountId);
-  if (turnedOff.has(accountId)) return;
+  if (turnedOffMailboxes().has(accountId)) return;
   if (!isSignedIn(accountId)) {
     stopWatch(accountId);
     update(accountId, { syncing: false, error: signedOutMessage(accountId), signInNeeded: true });

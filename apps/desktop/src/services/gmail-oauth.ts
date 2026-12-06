@@ -3,7 +3,12 @@ import * as fs from "node:fs/promises";
 import * as http from "node:http";
 import * as path from "node:path";
 
-import { GMAIL_MAIL_SCOPE, GMAIL_SCOPES } from "@otter/contracts";
+import {
+  GMAIL_MAIL_SCOPE,
+  gmailScopes,
+  grantedServices,
+  type ResourceKind,
+} from "@otter/contracts";
 import type { DemoGmailMailbox } from "@otter/contracts/demo";
 import {
   accountStore,
@@ -16,6 +21,7 @@ import {
   SignInTimedOutError,
   type MailAccount,
   type GoogleAuth,
+  type GoogleSignIn,
 } from "@otter/core";
 
 import { signInPage } from "@otter/shared/sign-in-page";
@@ -31,8 +37,6 @@ const USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
 // Web OAuth clients require this exact loopback redirect URI to be registered.
 const LOOPBACK_PORT = 42813;
 const AUTHORIZE_TIMEOUT_MS = 5 * 60_000;
-
-const SCOPES = GMAIL_SCOPES;
 
 const IDENTITY_SCOPES = ["openid", "email", "profile"];
 
@@ -175,6 +179,7 @@ function cancelSignIn(): void {
  */
 async function authorizeInBrowser(opts: {
   purpose: "mail" | "identity";
+  services?: ResourceKind[];
   loginHint?: string;
 }): Promise<{
   code: string;
@@ -248,7 +253,7 @@ async function authorizeInBrowser(opts: {
       client_id: clientId,
       redirect_uri: redirectUri,
       response_type: "code",
-      scope: (opts.purpose === "mail" ? SCOPES : IDENTITY_SCOPES).join(" "),
+      scope: (opts.purpose === "mail" ? gmailScopes(opts.services) : IDENTITY_SCOPES).join(" "),
       state,
       code_challenge: challenge,
       code_challenge_method: "S256",
@@ -274,12 +279,13 @@ async function authorizeInBrowser(opts: {
   }
 }
 
-async function addAccount(loginHint?: string): Promise<MailAccount> {
+async function addAccount(loginHint?: string, services?: ResourceKind[]): Promise<GoogleSignIn> {
   let tokens: StoredTokens;
   try {
     const { code, redirectUri, verifier } = await authorizeInBrowser({
       purpose: "mail",
       loginHint,
+      services,
     });
     tokens = toStored(
       (await getCredentials()).clientId,
@@ -295,10 +301,11 @@ async function addAccount(loginHint?: string): Promise<MailAccount> {
     throw new Error(`Google OAuth authorization failed: ${String(err)}`, { cause: err });
   }
   // The other scopes are optional: the features that need them fall back without them.
-  if (tokens.scope && !tokens.scope.split(" ").includes(GMAIL_MAIL_SCOPE)) {
+  const wantsMail = !services || services.includes("mail");
+  if (wantsMail && tokens.scope && !tokens.scope.split(" ").includes(GMAIL_MAIL_SCOPE)) {
     throw new Error(GMAIL_ACCESS_MISSING_MESSAGE);
   }
-  return saveAccount(tokens);
+  return { ...(await saveAccount(tokens)), granted: grantedServices(tokens.scope) };
 }
 
 async function addDemoAccount(mailbox: DemoGmailMailbox): Promise<MailAccount> {
@@ -394,7 +401,8 @@ async function refreshTokens(accountId: string): Promise<TokenResponse> {
       refresh_token: stored.refreshToken,
     });
   } catch (err) {
-    if (err instanceof SignInExpiredError) {
+    // Signed in again (or removed) meanwhile: that sign-in is what counts now.
+    if (err instanceof SignInExpiredError && store.get(accountId) === stored) {
       logger.warn("oauth", "Google revoked this account's sign-in", { accountId });
       store.delete(accountId);
       await saveStore();
@@ -403,12 +411,16 @@ async function refreshTokens(accountId: string): Promise<TokenResponse> {
     throw err;
   }
   const refreshed = toStored((await getCredentials()).clientId, response, stored.refreshToken);
-  // The account may have been removed while the refresh was in flight.
-  if (store.has(accountId)) {
+  // The account may have been removed, or signed in again, while the refresh was in flight.
+  if (store.get(accountId) === stored) {
     store.set(accountId, refreshed);
+    // Before the save yields, so a removal meanwhile also clears it.
+    tokenCache.set(accountId, {
+      accessToken: refreshed.accessToken,
+      expiresAt: refreshed.expiresAt,
+    });
     await saveStore();
   }
-  tokenCache.set(accountId, { accessToken: refreshed.accessToken, expiresAt: refreshed.expiresAt });
   return response;
 }
 
@@ -449,8 +461,9 @@ async function getAccessToken(
 }
 
 async function removeAccountTokens(accountId: string): Promise<void> {
-  tokenCache.delete(accountId);
   const store = await loadStore();
+  // With the store entry, so a refresh landing in between can't cache it again.
+  tokenCache.delete(accountId);
   if (store.delete(accountId)) await saveStore();
 }
 

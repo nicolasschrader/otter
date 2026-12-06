@@ -3,6 +3,7 @@ import type {
   ImapSettings,
   MailCapabilities,
   MailProviderKind,
+  ResourceKind,
 } from "@otter/contracts";
 import type { AliasPictures } from "@otter/contracts/relay";
 
@@ -30,6 +31,11 @@ export interface MailAccount {
   aliasPictures?: AliasPictures;
   /** No usable Google sign-in; set by gmail:listAccounts, never stored. */
   signedOut?: boolean;
+  /**
+   * What its Google or Microsoft sign-in was granted (only those services' scopes were asked
+   * for). Absent: every one, as for accounts added before services were chosen, and IMAP's mail.
+   */
+  services?: ResourceKind[];
 }
 
 export interface MailLabel {

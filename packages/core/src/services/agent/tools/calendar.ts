@@ -13,8 +13,10 @@ import {
   createEvent,
   eventsInRange,
   patched,
+  turnedOffCalendars,
 } from "../../calendar-sync.ts";
 import {
+  listMailboxes,
   mailbox,
   mailboxes,
   optBool,
@@ -34,12 +36,16 @@ async function calendarOf<T>(
 ): Promise<T> {
   const calendar = account.capabilities?.calendar ? providerFor(account.id).calendar : undefined;
   if (!calendar) throw new Error(`${account.email} has no calendar in Otter.`);
+  if (turnedOffCalendars().has(account.id))
+    throw new Error(
+      `The user turned off ${account.email}'s calendar in Otter (Settings → Accounts).`,
+    );
   try {
     return await work(calendar);
   } catch (error) {
     if (error instanceof NoCalendarAccess)
       throw new Error(
-        `Otter may not use ${account.email}'s calendar yet: the user can allow it by signing in to the mailbox again (Settings → Connections).`,
+        `Otter may not use ${account.email}'s calendar yet: the user can allow it by signing in to the mailbox again (Settings → Accounts).`,
         { cause: error },
       );
     throw error;
@@ -165,10 +171,12 @@ export const calendarTools: AgentTool[] = [
     },
     readOnly: true,
     async run(args) {
-      const named = Boolean(strList(args, "accounts")?.length);
-      const accounts = (await mailboxes(args)).filter(
-        (a) => named || (a.capabilities?.calendar && !a.signedOut),
-      );
+      const off = turnedOffCalendars();
+      const accounts = strList(args, "accounts")?.length
+        ? await mailboxes(args, "accounts", "calendar")
+        : (await listMailboxes()).filter(
+            (a) => a.capabilities?.calendar && !a.signedOut && !off.has(a.id),
+          );
       const fromArg = optStr(args, "from");
       const toArg = optStr(args, "to");
       const from = fromArg ? instant(fromArg, "from") : new Date();
@@ -219,7 +227,7 @@ export const calendarTools: AgentTool[] = [
     },
     readOnly: true,
     async run(args) {
-      const account = await mailbox(args);
+      const account = await mailbox(args, "account", "calendar");
       return calendarOf(account, (calendar) => calendar.getEvent(account.id, str(args, "eventId")));
     },
   },
@@ -234,7 +242,7 @@ export const calendarTools: AgentTool[] = [
       required: ["title", "start"],
     },
     async run(args, ctx) {
-      const account = await mailbox(args);
+      const account = await mailbox(args, "account", "calendar");
       const input = eventInput(args);
       if (!input.title || !input.start) throw new Error(`"title" and "start" are required.`);
       const notify = optBool(args, "notify") ?? true;
@@ -265,7 +273,7 @@ export const calendarTools: AgentTool[] = [
       required: ["eventId"],
     },
     async run(args, ctx) {
-      const account = await mailbox(args);
+      const account = await mailbox(args, "account", "calendar");
       const eventId = str(args, "eventId");
       const input = eventInput(args);
       if (Object.keys(input).length === 0) throw new Error("Nothing to change.");
@@ -306,7 +314,7 @@ export const calendarTools: AgentTool[] = [
       required: ["eventId"],
     },
     async run(args, ctx) {
-      const account = await mailbox(args);
+      const account = await mailbox(args, "account", "calendar");
       const eventId = str(args, "eventId");
       const notify = optBool(args, "notify") ?? true;
       return calendarOf(account, async (calendar) => {
@@ -344,7 +352,7 @@ export const calendarTools: AgentTool[] = [
       required: ["eventId", "response"],
     },
     async run(args, ctx) {
-      const account = await mailbox(args);
+      const account = await mailbox(args, "account", "calendar");
       const eventId = str(args, "eventId");
       const response = str(args, "response") as RsvpResponse;
       if (!RESPONSES.includes(response))

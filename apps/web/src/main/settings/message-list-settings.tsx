@@ -1,3 +1,4 @@
+import { setSidebarLayout, useSidebarLayout, type MailboxesShown } from "../mail/sidebar-layout";
 import { MoveHorizontalIcon } from "lucide-react";
 import {
   SettingsResetButton,
@@ -132,6 +133,7 @@ export function MessageListSettings() {
           />
         }
       />
+      <SidebarMailboxesRow />
     </SettingsSection>
   );
 }
@@ -283,5 +285,37 @@ function PreviewRow({
       <span className={cn("rounded-full", oneLine ? "flex-1" : "w-4/5", subject)} />
       {oneLine ? <span className={time} /> : null}
     </div>
+  );
+}
+
+const MAILBOXES_SHOWN: { value: MailboxesShown; label: string }[] = [
+  { value: "one", label: "One at a time" },
+  { value: "all", label: "All together" },
+];
+
+function SidebarMailboxesRow() {
+  const layout = useSidebarLayout();
+  const setMailboxes = (mailboxes: MailboxesShown) => setSidebarLayout({ ...layout, mailboxes });
+  return (
+    <SettingsRow
+      {...searchableSetting("sidebar-mailboxes")}
+      description="With two or more: one at a time, with a menu to switch, or all together, each with its folders."
+      control={
+        <SettingsSelect
+          ariaLabel="Mailboxes in the sidebar"
+          value={layout.mailboxes}
+          onValueChange={(value) => setMailboxes(value as MailboxesShown)}
+          options={MAILBOXES_SHOWN}
+        />
+      }
+      resetAction={
+        layout.mailboxes !== "one" ? (
+          <SettingsResetButton
+            label="mailboxes in the sidebar"
+            onClick={() => setMailboxes("one")}
+          />
+        ) : null
+      }
+    />
   );
 }

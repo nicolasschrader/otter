@@ -2,7 +2,6 @@ import type { UiExtension } from "@otter/web/extension-kit";
 import { HardDriveUploadIcon } from "lucide-react";
 
 import { manifest } from "../manifest";
-import { driveApi } from "../shared/api";
 import { OtterDriveDialogs, saveToOtterDrive } from "./dialogs";
 import { DriveGlyph } from "./glyph";
 import { OtterDriveIcon } from "./icon";
@@ -29,8 +28,4 @@ export default {
   paletteSearch,
   bodyLinks,
   Settings: OtterDriveSettingsPane,
-  connection: {
-    provides: "Files",
-    status: { queryKey: ["otter-drive", "status"], queryFn: driveApi.status },
-  },
 } satisfies UiExtension;

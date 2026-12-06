@@ -1,6 +1,6 @@
 import type { MailAccount } from "./types.ts";
 import type { DemoGmailMailbox, DemoOutlookMailbox } from "@otter/contracts/demo";
-import type { UpcomingEvent } from "@otter/contracts";
+import type { ResourceKind, UpcomingEvent } from "@otter/contracts";
 import type { SupportError } from "@otter/shared/support";
 
 export type SqlValue = string | number | bigint | null | Uint8Array;
@@ -20,12 +20,16 @@ export type FileInfo = { name: string; size: number; modifiedAt: number };
 
 export type PickedFile = { name: string; mimeType: string; bytes: Uint8Array };
 
+/** A Google sign-in's account, and what its consent granted (absent: it didn't say). */
+export type GoogleSignIn = MailAccount & { granted?: ResourceKind[] };
+
 export interface GoogleAuth {
   /** The large fake mailbox runs without Gmail quota delays during benchmarks. */
   bypassGmailQuota?: (accountId: string) => boolean;
   /** Reads stored sign-ins; call once at startup so `isSignedIn` answers right away. */
   load(): Promise<void>;
-  addAccount(loginHint?: string): Promise<MailAccount>;
+  /** Asks Google only for `services`' scopes (absent: every one's). */
+  addAccount(loginHint?: string, services?: ResourceKind[]): Promise<GoogleSignIn>;
   addDemoAccount?(mailbox: DemoGmailMailbox): Promise<MailAccount>;
   cancelSignIn(): void;
   isSignedIn(accountId: string): boolean;
@@ -35,11 +39,11 @@ export interface GoogleAuth {
   removeTokens(accountId: string): Promise<void>;
 }
 
-export type MicrosoftSignIn = { email: string; name: string };
+export type MicrosoftSignIn = { email: string; name: string; granted?: ResourceKind[] };
 
 /**
  * Outlook sign-in and tokens, per mailbox (keyed by its lowercased address):
- * Microsoft's OAuth with OUTLOOK_SCOPES. The desktop signs in itself
+ * Microsoft's OAuth with `outlookScopes`. The desktop signs in itself
  * (loopback, PKCE); the web app through the relay, which seals the refresh
  * token. Microsoft rotates refresh tokens: each refresh stores the new one.
  */
@@ -47,7 +51,8 @@ export interface MicrosoftAuth {
   available(): Promise<boolean>;
   /** Reads stored sign-ins; call once at startup so `isSignedIn` answers right away. */
   load(): Promise<void>;
-  addAccount(loginHint?: string): Promise<MicrosoftSignIn>;
+  /** Asks Microsoft only for `services`' scopes (absent: every one's). */
+  addAccount(loginHint?: string, services?: ResourceKind[]): Promise<MicrosoftSignIn>;
   addDemoAccount?(mailbox: DemoOutlookMailbox): Promise<MicrosoftSignIn>;
   cancelSignIn(): void;
   isSignedIn(accountId: string): boolean;

@@ -16,10 +16,12 @@ vi.mock("./settings-store.ts", () => ({
 vi.mock("./account-store.ts", () => ({
   listAccounts: async () => [{ id: "me@work.com", email: "me@work.com", name: "work" }],
 }));
-vi.mock("./mail-sync.ts", () => ({ turnedOffMailboxes: () => new Set() }));
 vi.mock("./notifier.ts", () => ({ accountLabel: (a: { name: string }) => a.name }));
 vi.mock("../providers/index.ts", () => ({ capabilitiesOf: () => ({ calendar: true }) }));
-vi.mock("./calendar-sync.ts", () => ({ onCalendarChanged: () => {} }));
+vi.mock("./calendar-sync.ts", () => ({
+  onCalendarChanged: () => {},
+  turnedOffCalendars: () => new Set(),
+}));
 vi.mock("./preferences.ts", () => ({
   getUiPreferences: async () => ({ "calendar:shown": JSON.stringify(shown) }),
   onUiPreferencesChanged: () => () => {},

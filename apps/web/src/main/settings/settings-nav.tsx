@@ -12,18 +12,17 @@ import {
 import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
-  CableIcon,
   InboxIcon,
   CalendarDaysIcon,
   CircleHelpIcon,
   CircleUserRoundIcon,
   GlobeIcon,
+  HardDriveIcon,
   KeyboardIcon,
   MailCheckIcon,
   MessageSquareIcon,
   PaletteIcon,
   PlugIcon,
-  PuzzleIcon,
   ScrollTextIcon,
   SearchIcon,
   Settings2Icon,
@@ -36,13 +35,13 @@ import { ScrollArea } from "@otter/ui/components/scroll-area";
 import { features } from "../features";
 import { useCommandHandlers } from "../keybindings/dispatch";
 import {
-  PLUG_IN_PANES,
+  MODULE_PANES,
   searchSettings,
   SETTINGS_SECTION_LABELS,
   type SettingsSearchItem,
 } from "./settings-search";
 import { requestProblemReport } from "../support/report-problem";
-import { hasIntegrations } from "../extensions/registry";
+import { hasCategory } from "../extensions/registry";
 import { PLACE } from "../place-menu";
 import {
   DropdownMenu,
@@ -59,21 +58,21 @@ const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPane, ComponentType<{ className?: string }>>
 > = {
   general: Settings2Icon,
-  otter: CircleUserRoundIcon,
+  accounts: CircleUserRoundIcon,
   appearance: PaletteIcon,
   keybindings: KeyboardIcon,
-  mailboxes: InboxIcon,
-  accounts: CableIcon,
+  mail: InboxIcon,
   calendar: CalendarDaysIcon,
-  browser: GlobeIcon,
+  drive: HardDriveIcon,
   agents: AgentIcon,
   integrations: PlugIcon,
-  features: PuzzleIcon,
+  browser: GlobeIcon,
 };
 
 const SETTINGS_SECTIONS = (Object.keys(SETTINGS_SECTION_LABELS) as SettingsPane[])
   .filter((id) => id !== "browser" || features.browser)
-  .filter((id) => id !== "integrations" || hasIntegrations())
+  .filter((id) => id !== "integrations" || hasCategory("integration"))
+  .filter((id) => id !== "drive" || hasCategory("drive"))
   .map((id) => ({
     id,
     label: SETTINGS_SECTION_LABELS[id],
@@ -251,7 +250,11 @@ export function SettingsNav({
             const Icon = section.icon;
             const active = section.id === pane;
             const heading =
-              section.id === PLUG_IN_PANES[0] ? <div aria-hidden className="h-4" /> : null;
+              section.id === MODULE_PANES[0] ? (
+                <div className="mt-4 flex h-7 items-center px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground">
+                  Modules
+                </div>
+              ) : null;
             return (
               <Fragment key={section.id}>
                 {heading}

@@ -7,12 +7,19 @@ const mocks = vi.hoisted(() => ({
   broadcast: vi.fn(),
 }));
 
-vi.mock("../account-store.ts", () => ({ listAccounts: async () => mocks.accounts }));
+vi.mock("../account-store.ts", () => ({
+  listAccounts: async () => mocks.accounts,
+  grantsService: (a: MailAccount, service: string) =>
+    !a.services || (a.services as string[]).includes(service),
+}));
 vi.mock("../../ipc.ts", () => ({ broadcast: mocks.broadcast }));
 vi.mock("../../logger.ts", () => ({ logger: { info: () => {} } }));
 vi.mock("../../providers/index.ts", () => ({
   isSignedIn: () => true,
-  capabilitiesOf: (a: MailAccount) => ({ calendar: a.provider !== "imap" }),
+  capabilitiesOf: (a: MailAccount) => ({
+    calendar: a.provider !== "imap" && (!a.services || a.services.includes("calendar")),
+  }),
+  providerCapabilitiesOf: (a: MailAccount) => ({ calendar: a.provider !== "imap" }),
   findProvider: (a: MailAccount) =>
     a.provider === "imap" ? {} : { calendar: { listCalendars: mocks.listCalendars } },
 }));
@@ -45,6 +52,16 @@ describe("listConnections", () => {
       ["me@icloud.com", "imap", ["mail"]],
     ]);
     expect(connections.flatMap((c) => c.resources.flatMap((r) => r.needs))).toEqual([]);
+  });
+
+  it("says which services a sign-in was granted, offering the others to allow", async () => {
+    mocks.listCalendars.mockResolvedValue([]);
+    mocks.accounts = [{ ...gmail, services: ["calendar"] }];
+    const [connection] = await listConnections();
+    expect(connection!.resources.map((r) => [r.kind, r.granted])).toEqual([
+      ["mail", false],
+      ["calendar", true],
+    ]);
   });
 
   it("asks once whether the calendar may list every calendar, and says what's missing", async () => {

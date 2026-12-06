@@ -239,7 +239,7 @@ export function ChatView({
               onClick={() =>
                 void appApi.openSettings(
                   signedOut && !chat.provider
-                    ? { pane: "otter" }
+                    ? { pane: "accounts", item: "otter" }
                     : { pane: "agents", item: chat.provider?.id },
                 )
               }

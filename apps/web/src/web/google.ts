@@ -5,6 +5,7 @@ import {
   SignInCancelledError,
   type MailAccount,
   type GoogleAuth,
+  type GoogleSignIn,
   type Platform,
 } from "@otter/core";
 
@@ -42,9 +43,12 @@ export function webGoogleAuth(deps: {
         body: JSON.stringify({ sealed: stored.sealed }),
       });
       if (response.status === 410) {
-        tokens.delete(accountId);
-        await save();
-        broadcast("gmail:accounts-changed");
+        // Signed in again meanwhile: that sign-in is what counts now.
+        if (tokens.get(accountId) === stored) {
+          tokens.delete(accountId);
+          await save();
+          broadcast("gmail:accounts-changed");
+        }
         throw new Error(SIGNED_OUT_MESSAGE);
       }
       if (!response.ok)
@@ -54,7 +58,7 @@ export function webGoogleAuth(deps: {
         expiresIn: number;
         idToken: string | null;
       };
-      if (tokens.has(accountId)) {
+      if (tokens.get(accountId) === stored) {
         tokens.set(accountId, {
           ...stored,
           accessToken: body.accessToken,
@@ -68,7 +72,7 @@ export function webGoogleAuth(deps: {
     return pending;
   }
 
-  async function keep(result: GoogleSignInResult): Promise<MailAccount> {
+  async function keep(result: GoogleSignInResult): Promise<GoogleSignIn> {
     tokens.set(result.email, {
       sealed: result.sealed,
       accessToken: result.accessToken,
@@ -84,7 +88,7 @@ export function webGoogleAuth(deps: {
       picture: result.picture ?? undefined,
     };
     await accountStore.addAccount(account);
-    return account;
+    return { ...account, granted: result.granted };
   }
 
   return {
@@ -93,12 +97,14 @@ export function webGoogleAuth(deps: {
       if (bytes) tokens = new Map(Object.entries(JSON.parse(new TextDecoder().decode(bytes))));
     },
 
-    async addAccount(loginHint) {
-      const result = await page.request("googleSignIn", { loginHint }).catch((err: unknown) => {
-        throw err instanceof Error && err.message === SIGN_IN_CANCELLED
-          ? new SignInCancelledError()
-          : err;
-      });
+    async addAccount(loginHint, services) {
+      const result = await page
+        .request("googleSignIn", { loginHint, services })
+        .catch((err: unknown) => {
+          throw err instanceof Error && err.message === SIGN_IN_CANCELLED
+            ? new SignInCancelledError()
+            : err;
+        });
       return keep(result);
     },
 

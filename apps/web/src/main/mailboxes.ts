@@ -12,6 +12,7 @@ import {
   parseCustomMailboxes,
   type CustomMailbox,
 } from "@otter/client/mail/custom-mailboxes";
+import { grantsService } from "@otter/client/mail/capabilities";
 import { useAccounts } from "@otter/client/mail/hooks";
 import type { MailAccount } from "@otter/client/mail/types";
 import { setSyncedPreference, type SyncedKey } from "@otter/client/preferences";
@@ -145,12 +146,13 @@ export function tabDetail(tab: MailboxTab): string | undefined {
 export const arrangementKey = (tab: MailboxTab): string =>
   tab.custom ? tab.custom.id : (tab.alias?.id ?? tab.account.email);
 
-/** `accounts`: all of them, turned off too. */
+/** `accounts`: all of them, turned off too; those signed in without mail have no mailbox. */
 export function arrangeMailboxes(
-  accounts: MailAccount[],
+  allAccounts: MailAccount[],
   arrangement: MailboxArrangement,
   customs: CustomMailbox[] = [],
 ): MailboxTab[] {
+  const accounts = allAccounts.filter((a) => grantsService(a, "mail"));
   const on = accounts.filter((a) => !arrangement.off.includes(a.email));
   const onAliases = on.flatMap((account) =>
     aliasMailboxesOf(account, accounts).filter((alias) => !arrangement.off.includes(alias.id)),
@@ -206,6 +208,13 @@ export function saveCustomMailbox(mailbox: CustomMailbox): void {
       ? customs.map((c) => (c.id === mailbox.id ? mailbox : c))
       : [...customs, mailbox],
   );
+}
+
+/** Turns one mailbox on or off (by its arrangement key: an account's address, an alias's or custom's id). */
+export function setMailboxOn(key: string, on: boolean): void {
+  const arrangement = readArrangement();
+  const off = arrangement.off.filter((k) => k !== key);
+  setMailboxArrangement({ ...arrangement, off: on ? off : [...off, key] });
 }
 
 export function deleteCustomMailbox(id: string): void {

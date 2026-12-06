@@ -6,6 +6,7 @@ import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { isModClick } from "../keybindings/keys";
 import { isTypingTarget } from "../mail/keyboard";
 import type { MailAccount } from "@otter/client/mail/types";
+import { useAccounts } from "@otter/client/mail/hooks";
 import {
   calendarKey,
   personKey,
@@ -134,19 +135,19 @@ function AllowCalendarAccess({ accounts }: { accounts: MailAccount[] }) {
   );
 }
 
+/** Every account's calendars, its mail on or not. */
 export function CalendarView({
   mode,
-  accounts,
   titleLeading,
   titleTrailing,
   onMode,
 }: {
   mode: CalendarMode;
-  accounts: MailAccount[];
   titleLeading?: ReactNode;
   titleTrailing?: ReactNode;
   onMode: (mode: CalendarMode) => void;
 }) {
+  const accounts = useAccounts().data ?? [];
   const date = useCalendar((s) => s.date);
   const setDate = useCalendar((s) => s.setDate);
   const selection = useCalendar((s) => s.selection);

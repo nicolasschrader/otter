@@ -60,16 +60,15 @@ const indexRoute = createRoute({
 
 const SETTINGS_PANES = new Set<string>([
   "general",
+  "accounts",
   "appearance",
   "keybindings",
-  "mailboxes",
-  "accounts",
+  "mail",
   "calendar",
+  "drive",
   "agents",
-  "browser",
   "integrations",
-  "features",
-  "otter",
+  "browser",
 ]);
 
 export type SettingsSearch = { target?: string };

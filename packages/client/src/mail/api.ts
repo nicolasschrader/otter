@@ -1,6 +1,6 @@
 import { ipc, task } from "../bridge.ts";
 import { count, track, trackSetting, type ConnectFailure, type MailProvider } from "../usage.ts";
-import type { AliasMailbox, ImapSettings } from "@otter/contracts";
+import type { AliasMailbox, ImapSettings, ResourceKind } from "@otter/contracts";
 import type { NotificationConnection } from "@otter/contracts/relay";
 import type { AgentNotificationsMode } from "../agents/api.ts";
 import type {
@@ -241,6 +241,11 @@ function countModify({
   if (addLabelIds.some((id) => !SYSTEM_LABELS.has(id))) count("labelled");
 }
 
+const signInParams = (email?: string, services?: ResourceKind[]) =>
+  email || services
+    ? { ...(email ? { email } : {}), ...(services ? { services } : {}) }
+    : undefined;
+
 export const mailApi = {
   notificationConnections: (): Promise<{
     connections: NotificationConnection[];
@@ -252,12 +257,13 @@ export const mailApi = {
     ipc("otter:disconnectNotifications", { accountId }),
   listAccounts: (): Promise<MailAccount[]> => ipc("gmail:listAccounts"),
 
-  addAccount: (email?: string): Promise<MailAccount | null> =>
-    added("gmail", ipc("gmail:addAccount", email ? { email } : undefined)),
+  /** `services`: what to ask Google for (absent: every service, or what the account has). */
+  addAccount: (email?: string, services?: ResourceKind[]): Promise<MailAccount | null> =>
+    added("gmail", ipc("gmail:addAccount", signInParams(email, services))),
   refreshSignatures: (): Promise<void> => ipc("gmail:refreshSignatures"),
   cancelAddAccount: (): Promise<void> => ipc("gmail:cancelAddAccount"),
-  addOutlookAccount: (email?: string): Promise<MailAccount | null> =>
-    added("outlook", ipc("gmail:addOutlookAccount", email ? { email } : undefined)),
+  addOutlookAccount: (email?: string, services?: ResourceKind[]): Promise<MailAccount | null> =>
+    added("outlook", ipc("gmail:addOutlookAccount", signInParams(email, services))),
   mailProviders: (): Promise<{ outlook: boolean }> => ipc("gmail:mailProviders"),
 
   discoverImap: (email: string): Promise<ImapSettings | null> =>

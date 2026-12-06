@@ -25,6 +25,7 @@ import {
   TUNNEL_CLOSE,
 } from "@otter/contracts/relay";
 import type { MailProviderKind } from "@otter/contracts/mail";
+import { parseServices } from "@otter/contracts";
 import {
   AGENT_SYNC_BATCH,
   type AgentMutation,
@@ -340,7 +341,12 @@ authed.route("/", notificationConnections.routes());
 authed.route("/", agentChannels.routes());
 authed.get("/gmail/authorize", (c) =>
   gmail
-    .authorizeUrl(c.env, c.var.session.user.id, c.req.query("login_hint"))
+    .authorizeUrl(
+      c.env,
+      c.var.session.user.id,
+      c.req.query("login_hint"),
+      parseServices(c.req.query("services")),
+    )
     .then((url) => c.redirect(url)),
 );
 
@@ -401,7 +407,12 @@ authed.get("/outlook/authorize", async (c) => {
   if (!outlook.configured(c.env))
     throw new HTTPException(503, { message: "Outlook sign-in is not configured." });
   return c.redirect(
-    await outlook.authorizeUrl(c.env, c.var.session.user.id, c.req.query("login_hint")),
+    await outlook.authorizeUrl(
+      c.env,
+      c.var.session.user.id,
+      c.req.query("login_hint"),
+      parseServices(c.req.query("services")),
+    ),
   );
 });
 
@@ -411,11 +422,10 @@ authed.get("/outlook/callback", async (c) => {
     if (error === "access_denied")
       return outlook.popupResponse(c.env, { error: GMAIL_SIGN_IN_CANCELLED });
     if (error || !code || !state) throw new Error(error ?? "missing code");
-    if ((await outlook.stateUser(c.env, state)) !== c.var.session.user.id) {
-      throw new Error("signed in as someone else");
-    }
+    const { userId, services } = await outlook.readState(c.env, state);
+    if (userId !== c.var.session.user.id) throw new Error("signed in as someone else");
     return outlook.popupResponse(c.env, {
-      result: await outlook.completeSignIn(c.env, c.var.session.user.id, code),
+      result: await outlook.completeSignIn(c.env, userId, code, services),
     });
   } catch (err) {
     console.warn("Outlook sign-in failed", String(err));

@@ -25,7 +25,7 @@ async function request<T>(
   options: { token?: string; form?: URLSearchParams; retried?: boolean } = {},
 ): Promise<T> {
   const token = options.token ?? (await todoistAccessToken());
-  if (!token) throw new Error("Connect Todoist in Settings → Integrations first.");
+  if (!token) throw new Error("Connect Todoist in Settings → Accounts first.");
   let response: Response;
   try {
     response = await fetch(`${API}${path}`, {
@@ -50,7 +50,7 @@ async function request<T>(
   }
   if (!response.ok) {
     if (response.status === 401)
-      throw new Error("Todoist rejected this token. Reconnect in Settings → Integrations.");
+      throw new Error("Todoist rejected this token. Reconnect in Settings → Accounts.");
     if (response.status === 403)
       throw new Error("Todoist did not allow this action. Check your project permissions.");
     if (response.status === 429)

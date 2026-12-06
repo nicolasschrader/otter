@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OtterAccountState, OtterDevice } from "@otter/contracts";
-import { LaptopIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowLeftIcon, LaptopIcon } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@otter/ui/components/avatar";
 import { Dialog } from "@otter/ui/components/dialog";
@@ -11,6 +12,12 @@ import { useAccounts, useAddAccount } from "@otter/client/mail/hooks";
 import { toast } from "@otter/ui/components/toast";
 import { otterApi, useOtterAccount } from "@otter/client/otter-account";
 import { searchableSetting } from "./settings-search";
+import { Switch } from "@otter/ui/components/switch";
+import {
+  availableExtensions,
+  setExtensionEnabled,
+  useDisabledExtensions,
+} from "../extensions/registry";
 import { Button } from "@otter/ui/components/button";
 import { cn } from "@otter/ui/lib/utils";
 import {
@@ -78,6 +85,67 @@ export function SignInControl() {
   );
 }
 
+const DRIVE = "otter-drive";
+
+/** What the Otter account gives: Sync always, Drive while its plugin is on (null where it isn't offered). */
+export function useOtterServices(): { drive: boolean | null } {
+  const disabled = useDisabledExtensions();
+  const offered = availableExtensions().some((e) => e.manifest.id === DRIVE);
+  return { drive: offered ? !disabled.has(DRIVE) : null };
+}
+
+function OtterServices({ realtime }: { realtime: OtterAccountState["realtime"] }) {
+  const navigate = useNavigate();
+  const { drive } = useOtterServices();
+  const status = REALTIME_STATUS[realtime];
+  return (
+    <SettingsSection
+      {...searchableSetting("otter-services")}
+      description="What your Otter account gives Otter, on every device you sign in on."
+    >
+      <SettingsRow
+        title="Sync"
+        description="Your mailboxes, agents, chats and preferences on every device."
+        status={
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className={cn("size-1.5 rounded-full", status.dot)} />
+            {status.text}
+          </span>
+        }
+      />
+      {drive === null ? null : (
+        <SettingsRow
+          title="Drive"
+          description={
+            drive
+              ? "Your Otter Drive documents in Drive, and attachments saved from mail."
+              : "Turned off: Drive isn't shown and nothing is saved to it."
+          }
+          control={
+            <div className="flex items-center gap-3">
+              {drive ? (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    void navigate({ to: "/settings/$pane", params: { pane: "drive" } })
+                  }
+                >
+                  Settings
+                </Button>
+              ) : null}
+              <Switch
+                checked={drive}
+                onCheckedChange={(on) => setExtensionEnabled(DRIVE, on)}
+                aria-label="Use Otter Drive"
+              />
+            </div>
+          }
+        />
+      )}
+    </SettingsSection>
+  );
+}
+
 const REALTIME_STATUS = {
   live: { text: "Connected: new mail arrives as it lands", dot: "bg-primary" },
   connecting: { text: "Connecting…", dot: "bg-muted-foreground/60" },
@@ -135,7 +203,6 @@ function SignedInPane({ state }: { state: OtterAccountState }) {
   const mailboxes = useAccounts().data?.length ?? 0;
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const status = REALTIME_STATUS[state.realtime];
 
   const run = (action: () => Promise<unknown>, failure: string) => {
     setBusy(true);
@@ -158,12 +225,6 @@ function SignedInPane({ state }: { state: OtterAccountState }) {
           description={`${user.email} · ${
             mailboxes === 1 ? "Your mailbox follows" : `Your ${mailboxes} mailboxes follow`
           } you to every device`}
-          status={
-            <span className="flex items-center gap-1.5">
-              <span aria-hidden className={cn("size-1.5 rounded-full", status.dot)} />
-              {status.text}
-            </span>
-          }
           control={
             <Button
               size="sm"
@@ -176,6 +237,7 @@ function SignedInPane({ state }: { state: OtterAccountState }) {
         />
       </SettingsGroup>
 
+      <OtterServices realtime={state.realtime} />
       <DevicesSection />
 
       <SettingsSection title="Delete account">
@@ -214,11 +276,32 @@ function SignedInPane({ state }: { state: OtterAccountState }) {
 
 export function OtterAccountPane() {
   const state = useOtterAccount();
+  const navigate = useNavigate();
   return (
-    <SettingsPageContainer
-      title="Account"
-      description="Your Otter account brings your mailboxes, agents and chats to every device, with new mail pushed as it arrives."
-    >
+    <SettingsPageContainer className="space-y-8">
+      <div className="space-y-5 px-[17px]">
+        <Button
+          size="sm"
+          variant="ghost-muted"
+          className="-ml-2.5"
+          onClick={() => void navigate({ to: "/settings/$pane", params: { pane: "accounts" } })}
+        >
+          <ArrowLeftIcon />
+          Accounts
+        </Button>
+        <header>
+          <h1
+            data-slot="settings-page-title"
+            className="text-2xl font-medium leading-7 tracking-[-0.01em] text-foreground"
+          >
+            Otter account
+          </h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Your Otter account brings your mailboxes, agents and chats to every device, with new
+            mail pushed as it arrives.
+          </p>
+        </header>
+      </div>
       {!state ? null : state.user ? (
         <SignedInPane state={state} />
       ) : (

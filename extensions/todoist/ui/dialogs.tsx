@@ -111,7 +111,7 @@ function ConnectTodoist({ onClose }: { onClose: () => void }) {
           onClose();
           void navigate({
             to: "/settings/$pane/$item",
-            params: { pane: "integrations", item: "todoist" },
+            params: { pane: "accounts", item: "todoist" },
           });
         }}
       >

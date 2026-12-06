@@ -63,8 +63,9 @@ when a feature lands or goes.
   `package.json` carries its manifest (`otter`); its halves are `./core` (`activate(context)`:
   handlers, an agent; core's `src/extensions.ts`), `./ui` (what it contributes to the screens'
   slots: cards, actions, commands, settings, an agent's form, a workspace; `apps/web/src/main/extensions`;
-  Settings lists them by manifest `category` in Agents, Connections (what you sign in to: the
-  mail accounts, then Todoist, Otter Drive), Integrations (hidden while empty) and Features, each with a
+  Settings lists them by manifest `category` in Agents, Accounts (what you sign in to: the
+  mail accounts, then Todoist), Mail (its plugins), Drive (its settings on the page) and
+  Integrations (hidden while empty), each with a
   page) and
   `./desktop` (Claude, Codex). A workspace (Otter Drive's Drive) is declared in the manifest's
   `contributes.workspaces` (VS Code's view containers: known without running it) and drawn by the

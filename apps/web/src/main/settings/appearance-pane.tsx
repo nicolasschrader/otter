@@ -31,7 +31,6 @@ import {
 } from "@otter/shared/themes";
 import { getThemeModes, removeCustomTheme, serializeThemeFile } from "../theme/themePalette";
 import { Button } from "@otter/ui/components/button";
-import { Switch } from "@otter/ui/components/switch";
 import { Dialog } from "@otter/ui/components/dialog";
 import { HintTooltip, TooltipProvider } from "@otter/ui/components/tooltip";
 import { ThemeImportDialog } from "./theme/ThemeImportDialog";
@@ -49,20 +48,17 @@ import {
   GLASS_OPACITY,
   DEFAULT_READING_WIDTH,
   INTERFACE_FONT_SIZE,
-  OPEN_MESSAGES_WITH_ARROWS,
-  MARK_READ_DELAY,
   READING_WIDTHS,
   setInterfaceSetting,
-  setInterfaceToggle,
   setReadingWidth,
   useInterfaceSetting,
-  useInterfaceToggle,
   useReadingWidth,
   type InterfaceSetting,
   type ReadingWidth,
 } from "../theme/interface-settings";
 import { searchableSetting } from "./settings-search";
 import { MessageListSettings } from "./message-list-settings";
+import { CalendarLookSection } from "./calendar-pane";
 import { cn } from "@otter/ui/lib/utils";
 import {
   DropdownMenu,
@@ -540,7 +536,7 @@ function ThemeLibrary() {
   );
 }
 
-function SettingSlider({
+export function SettingSlider({
   id,
   label,
   value,
@@ -723,8 +719,6 @@ export function AppearancePane() {
   const choice = useThemeChoice();
   const design = useThemeDesign();
   const [scheme, setScheme] = useColorScheme();
-  const openMessagesWithArrows = useInterfaceToggle(OPEN_MESSAGES_WITH_ARROWS);
-  const markReadDelay = useInterfaceSetting(MARK_READ_DELAY);
 
   const panelAnimationDurationMs = usePanelAnimationDurationMs();
 
@@ -761,61 +755,6 @@ export function AppearancePane() {
 
         <ThemeLibrary />
       </div>
-
-      <MessageListSettings />
-
-      <SettingsSection title="Reading">
-        <SettingsRow
-          {...searchableSetting("open-messages-with-arrows")}
-          resetAction={
-            openMessagesWithArrows !== OPEN_MESSAGES_WITH_ARROWS.defaultValue ? (
-              <SettingsResetButton
-                label="open messages with arrow keys"
-                onClick={() =>
-                  setInterfaceToggle(
-                    OPEN_MESSAGES_WITH_ARROWS,
-                    OPEN_MESSAGES_WITH_ARROWS.defaultValue,
-                  )
-                }
-              />
-            ) : null
-          }
-          description="When no email is open, arrows and J/K open messages as you browse. Turn off to highlight rows, then press Enter or click to open."
-          control={
-            <Switch
-              aria-label="Open messages with arrow keys"
-              checked={openMessagesWithArrows}
-              onCheckedChange={(value) => setInterfaceToggle(OPEN_MESSAGES_WITH_ARROWS, value)}
-            />
-          }
-        />
-        <SettingsRow
-          {...searchableSetting("mark-read-delay")}
-          description="How long to wait before marking an email read when browsing with the keyboard. Clicking or pressing Enter marks it read immediately."
-          control={
-            <div className="w-full sm:w-52">
-              <SettingSlider
-                id="mark-read-delay-slider"
-                label="Mark as read delay"
-                value={markReadDelay}
-                valueLabel={`${markReadDelay / 1000} s`}
-                min={MARK_READ_DELAY.min}
-                max={MARK_READ_DELAY.max}
-                step={MARK_READ_DELAY.step}
-                onChange={(value) => setInterfaceSetting(MARK_READ_DELAY, value)}
-              />
-            </div>
-          }
-          resetAction={
-            markReadDelay !== MARK_READ_DELAY.defaultValue ? (
-              <SettingsResetButton
-                label="mark as read delay"
-                onClick={() => setInterfaceSetting(MARK_READ_DELAY, MARK_READ_DELAY.defaultValue)}
-              />
-            ) : null
-          }
-        />
-      </SettingsSection>
 
       <SettingsSection title="Interface">
         <PercentSettingRow
@@ -866,6 +805,9 @@ export function AppearancePane() {
           }
         />
       </SettingsSection>
+
+      <MessageListSettings />
+      <CalendarLookSection />
       <p className="px-4 text-xs text-muted-foreground">
         The sea otter behind a new chat is{" "}
         <button

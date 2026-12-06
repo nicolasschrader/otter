@@ -43,8 +43,9 @@ export type CalendarGroup = {
 /** A group's own on/off, in the same record as its calendars'; core's reminders read it too. */
 export const groupKey = (id: string) => `group:${id}`;
 
-export const calendarAccounts = (accounts: MailAccount[]) =>
-  accounts.filter((a) => a.capabilities?.calendar && !a.signedOut);
+/** `off`: the accounts whose calendar is turned off (preferences' `off`). */
+export const calendarAccounts = (accounts: MailAccount[], off: string[]) =>
+  accounts.filter((a) => a.capabilities?.calendar && !a.signedOut && !off.includes(a.id));
 
 /** Shows and hides calendars and groups, by key. */
 export function setShown(changes: Record<string, boolean>): void {
@@ -119,7 +120,7 @@ export function calendarModel(
 export function useCalendars(accounts: MailAccount[]) {
   const preferences = useCalendarPreferences();
   const looking = useCalendar((s) => s.team);
-  const mailboxes = calendarAccounts(accounts);
+  const mailboxes = calendarAccounts(accounts, preferences.off);
   const listsQuery = useCalendarLists(mailboxes.map((a) => a.id));
   return {
     mailboxes,

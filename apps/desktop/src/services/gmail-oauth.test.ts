@@ -79,6 +79,26 @@ it("adds a mailbox that allowed Gmail, even without the optional permissions", a
   expect(saved).toHaveLength(1);
 });
 
+it("asks Google only for the services chosen, and adds a calendar-only account", async () => {
+  let asked = "";
+  requestMain.mockImplementation(async (kind: string, params: { url?: string; text?: string }) => {
+    if (kind === "seal") return params.text;
+    if (kind === "openExternal") {
+      const consent = new URL(params.url!).searchParams;
+      asked = consent.get("scope") ?? "";
+      await realFetch(`${consent.get("redirect_uri")}?state=${consent.get("state")}&code=code`);
+    }
+  });
+  grantedScope = "openid email profile https://www.googleapis.com/auth/calendar.readonly";
+  await expect(googleAuth.addAccount("me@example.com", ["calendar"])).resolves.toMatchObject({
+    id: "me@example.com",
+    granted: ["calendar"],
+  });
+  expect(asked).toContain("https://www.googleapis.com/auth/calendar.readonly");
+  expect(asked).not.toContain("https://mail.google.com/");
+  expect(asked).not.toContain("contacts");
+});
+
 describe("a refresh while Google's token endpoint is failing", () => {
   const mailbox: DemoGmailMailbox = {
     provider: "gmail",

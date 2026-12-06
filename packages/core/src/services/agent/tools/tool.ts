@@ -1,7 +1,8 @@
 import { registeredHandlers } from "../../../ipc.ts";
 import { turnedOffMailboxes } from "../../mail-sync.ts";
 import type { AgentAccess } from "@otter/contracts/agent-tokens";
-import type { ChatChange } from "@otter/contracts";
+import type { ChatChange, ResourceKind } from "@otter/contracts";
+import { grantsService } from "../../account-store.ts";
 
 import type { MailAccount } from "../../../types.ts";
 import type { Emit, RuntimeMode } from "../types.ts";
@@ -97,8 +98,13 @@ export function listMailboxes(): Promise<MailAccount[]> {
   return invoke<MailAccount[]>("gmail:listAccounts", {});
 }
 
-export async function mailbox(args: ToolArgs, key = "account"): Promise<MailAccount> {
-  const accounts = await listMailboxes();
+/** The account named by `key`, among those whose sign-in has `service` (mail, unless a calendar's). */
+export async function mailbox(
+  args: ToolArgs,
+  key = "account",
+  service: ResourceKind = "mail",
+): Promise<MailAccount> {
+  const accounts = (await listMailboxes()).filter((a) => grantsService(a, service));
   const wanted = optStr(args, key)?.toLowerCase();
   if (!wanted && accounts.length === 1) return accounts[0];
   const found = accounts.find(
@@ -111,11 +117,15 @@ export async function mailbox(args: ToolArgs, key = "account"): Promise<MailAcco
   );
 }
 
-export async function mailboxes(args: ToolArgs, key = "accounts"): Promise<MailAccount[]> {
+export async function mailboxes(
+  args: ToolArgs,
+  key = "accounts",
+  service: ResourceKind = "mail",
+): Promise<MailAccount[]> {
   const wanted = strList(args, key);
   if (!wanted?.length) {
     const off = turnedOffMailboxes();
     return (await listMailboxes()).filter((a) => !off.has(a.id));
   }
-  return Promise.all(wanted.map((account) => mailbox({ account })));
+  return Promise.all(wanted.map((account) => mailbox({ account }, "account", service)));
 }

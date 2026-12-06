@@ -75,7 +75,7 @@ export async function todoistAccessToken(rejectedToken?: string): Promise<string
   if (session.accessToken !== rejectedToken && session.expiresAt > Date.now() + 60000)
     return session.accessToken;
   if (!session.refreshToken)
-    throw new Error("Your Todoist sign-in expired. Connect again in Settings → Integrations.");
+    throw new Error("Your Todoist sign-in expired. Connect again in Settings → Accounts.");
   refreshing ??= exchange(
     session.clientId,
     { grant_type: "refresh_token", refresh_token: session.refreshToken },

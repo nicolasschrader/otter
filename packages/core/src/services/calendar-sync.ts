@@ -17,8 +17,8 @@ import { listAccounts } from "./account-store.ts";
 import * as store from "./calendar-store.ts";
 import { generationOf, noteAllowed, noteRefused } from "./connections.ts";
 import { linkedAccountIds } from "./linked-accounts.ts";
-import { turnedOffMailboxes } from "./mail-sync.ts";
 import { getOtterUser, relayRequest } from "./otter-account.ts";
+import { getUiPreferences, onUiPreferencesChanged } from "./preferences.ts";
 import { getRealtimeState } from "./realtime.ts";
 import { syncFailed, syncSucceeded, syncTags } from "./sync-health.ts";
 
@@ -85,10 +85,30 @@ function calendarOf(accountId: string): Calendar {
 const background = <T>(accountId: string, run: () => Promise<T>): Promise<T> =>
   findProvider(accountId)?.background("sync", run) ?? run();
 
+/**
+ * Accounts whose calendar is turned off in Settings → Accounts (the renderer's synced UI
+ * preference `calendar:off`, by account id): not synced, kept or reminded of.
+ */
+let turnedOff = new Set<string>();
+
+export const turnedOffCalendars = (): ReadonlySet<string> => turnedOff;
+
+function followCalendarsOff(value: string | undefined): void {
+  let off: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(value ?? "[]");
+    if (Array.isArray(parsed)) off = parsed.filter((e): e is string => typeof e === "string");
+  } catch {
+    // Unreadable: treat every calendar as on.
+  }
+  const was = turnedOff;
+  turnedOff = new Set(off);
+  for (const id of turnedOff) if (!was.has(id)) forgetCalendarAccount(id);
+  if ([...was].some((id) => !turnedOff.has(id))) void syncDueCalendars("asked");
+}
+
 const syncable = (account: MailAccount) =>
-  Boolean(capabilitiesOf(account)?.calendar) &&
-  isSignedIn(account) &&
-  !turnedOffMailboxes().has(account.email.toLowerCase());
+  Boolean(capabilitiesOf(account)?.calendar) && isSignedIn(account) && !turnedOff.has(account.id);
 
 /**
  * Throws Superseded when the account went (since `epoch`, by default now), or, for a calendar,
@@ -460,7 +480,9 @@ export async function syncDueCalendars(reason: "timer" | "asked" | "push"): Prom
   }
 }
 
-export function startCalendarSync(): void {
+export async function startCalendarSync(): Promise<void> {
+  followCalendarsOff((await getUiPreferences())["calendar:off"]);
+  onUiPreferencesChanged((ui) => followCalendarsOff(ui["calendar:off"]));
   void syncDueCalendars("timer");
   timer ??= setInterval(() => void syncDueCalendars("timer"), TICK_MS);
 }
