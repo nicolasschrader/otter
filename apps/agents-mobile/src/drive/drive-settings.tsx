@@ -19,7 +19,7 @@ const KIND_TEXT = { personal: "Your drive", shared: "Shared drive", folder: "Sha
 export function DriveSettingsRow() {
   return (
     <SettingsRow
-      title="Otter Drive"
+      title="Drive"
       icon="externaldrive"
       onPress={() => router.push("/settings/drive")}
     />

@@ -13,7 +13,7 @@ const openAgent = (id: string) =>
   router.push({ pathname: "/settings/agents/[id]", params: { id } });
 
 /** Your agents, each with its state, a gateway's agents with a switch each, and Add agent. */
-export function AgentsSection({ title, footer }: { title?: string; footer?: string }) {
+export function AgentsSection({ footer }: { footer?: string }) {
   const state = useAgentProviders().data;
   const update = useUpdateAgents();
   const choose = useChooseAgent(openAgent);
@@ -32,7 +32,7 @@ export function AgentsSection({ title, footer }: { title?: string; footer?: stri
     );
   });
   return (
-    <SettingsSection title={title} footer={footer}>
+    <SettingsSection footer={footer}>
       {rows}
       <MenuButton
         key="add"

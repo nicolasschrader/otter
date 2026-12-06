@@ -54,6 +54,11 @@ macOS's Internet Accounts does, and Google or Microsoft is asked to allow only t
 service it wasn't allowed signs in again to allow it. With every account's Mail off, Mail says so
 and links to Accounts. Settings › Mail is what the sidebar shows, in its order (each account's
 mailbox, alias mailboxes and custom mailboxes), how mail is checked and read, and the mail plugins.
+On iPhone, both apps' Settings follow one order: your Otter account (its page: devices, sign out,
+delete), Accounts (Otter Mail: each account opens to its sign-in, its Mail, on or off on every
+device, notifications, name, color, signature and removal; Add account offers Google, Microsoft
+or IMAP; accounts used only for Calendar aren't listed), Appearance, Modules (Mail; Agents and
+Drive), each a page with its settings, then Privacy and About.
 
 | Feature                                                                                                                                                  | Mac                | Web                                 | iPhone                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------- | ----------------------------------------- |

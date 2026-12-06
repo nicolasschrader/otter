@@ -25,13 +25,10 @@ export function SettingsPage({ children, ...props }: ScrollViewProps & { childre
 /** A group of rows on a card, with a title over it and a footer under it; rows are divided for you. */
 export function SettingsSection({
   title,
-  headline = false,
   footer,
   children,
 }: {
   title?: string;
-  /** The title bold and as large as a row's, as a SwiftUI Form section's `sectionHeader()`. */
-  headline?: boolean;
   /** Text, or paragraphs of `SettingsFooterText`. */
   footer?: ReactNode;
   children: ReactNode;
@@ -42,9 +39,9 @@ export function SettingsSection({
     <View style={{ gap: 7 }}>
       {title ? (
         <Text
-          size={headline ? "lg" : "sm"}
-          weight={headline ? "semibold" : "medium"}
-          color={headline ? "foreground" : "mutedForeground"}
+          size="sm"
+          weight="medium"
+          color="mutedForeground"
           accessibilityRole="header"
           style={{ paddingHorizontal: 8 }}
         >

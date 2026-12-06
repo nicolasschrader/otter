@@ -30,8 +30,8 @@ export type LiquidTabItem = {
   /** Filled SF Symbol when selected. */
   activeIcon?: IconName;
   badge?: string;
-  badgeVariant?: "primary" | "destructive";
-  dot?: boolean;
+  /** A dot where there's nothing to count: something on the tab needs a look. */
+  dot?: "primary" | "error";
   onPress: () => void;
   onLongPress?: () => void;
 };
@@ -188,10 +188,10 @@ export function LiquidTabRow({
           <View key={item.id} style={styles.badgeCell}>
             {item.badge ? (
               <View style={styles.badge}>
-                <Badge variant={item.badgeVariant ?? "primary"}>{item.badge}</Badge>
+                <Badge>{item.badge}</Badge>
               </View>
             ) : item.dot ? (
-              <View style={[styles.dot, { backgroundColor: theme.colors.primary }]} />
+              <View style={[styles.dot, { backgroundColor: theme.colors[item.dot] }]} />
             ) : null}
           </View>
         ))}
@@ -226,10 +226,10 @@ const styles = StyleSheet.create({
   badge: { position: "absolute", top: 4, transform: [{ translateX: 16 }] },
   dot: {
     position: "absolute",
-    top: 8,
-    transform: [{ translateX: 14 }],
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    top: 13,
+    transform: [{ translateX: 8 }],
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
 });

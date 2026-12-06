@@ -1,12 +1,13 @@
 import { useAgentProviders } from "@otter/client/agents/agent-providers";
 import { formatAgo, lastChecked } from "@otter/client/agents/agent-settings";
-import { SettingsPage } from "@otter/ui-native/components/settings";
-import { Stack } from "expo-router";
+import { SettingsPage, SettingsRow, SettingsSection } from "@otter/ui-native/components/settings";
+import { Stack, router } from "expo-router";
 import { useState } from "react";
 
 import { AgentsSection } from "./agents-section.tsx";
+import { NotificationsSection } from "./notifications-settings.tsx";
 
-/** Your agents: each one and its state, a gateway's agents, and Add agent. */
+/** Settings › Agents, as the Mac's Agents pane: your agents, then chat and notifications. */
 export function AgentsScreen() {
   const providers = useAgentProviders().data?.providers ?? [];
   const checked = lastChecked(providers);
@@ -16,6 +17,14 @@ export function AgentsScreen() {
       <Stack.Screen options={{ title: "Agents" }} />
       <SettingsPage>
         <AgentsSection footer={checked ? `Checked ${formatAgo(now - checked)}` : undefined} />
+        <SettingsSection>
+          <SettingsRow
+            title="Chat"
+            icon="bubble.left.and.bubble.right"
+            onPress={() => router.push("/settings/chat")}
+          />
+        </SettingsSection>
+        <NotificationsSection />
       </SettingsPage>
     </>
   );

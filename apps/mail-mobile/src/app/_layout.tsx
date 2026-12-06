@@ -18,7 +18,7 @@ import { useFollowNavigation } from "../frame/navigation.ts";
 import { useMailboxes } from "../mail/mailboxes.ts";
 import { useFollowTranslationSettings } from "../mail/translation.ts";
 import { useMailNotifications } from "../notifications/use-mail-notifications.ts";
-import { followColorScheme } from "../settings/preferences.ts";
+import { followColorScheme } from "@otter/mobile/settings/general";
 
 export { ErrorBoundary } from "expo-router";
 

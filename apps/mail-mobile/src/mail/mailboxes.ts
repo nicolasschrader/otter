@@ -6,6 +6,7 @@ import {
   type CustomMailbox,
   type CustomMember,
 } from "@otter/client/mail/custom-mailboxes";
+import { grantsService } from "@otter/client/mail/capabilities";
 import { useAccounts } from "@otter/client/mail/hooks";
 import type { MailAccount } from "@otter/client/mail/types";
 
@@ -27,7 +28,7 @@ export function useMailboxes() {
   const accounts = useAccounts();
   const arrangement = useMailboxArrangement();
   const customValue = usePreference("mail:custom-mailboxes");
-  const all = accounts.data ?? [];
+  const all = (accounts.data ?? []).filter((account) => grantsService(account, "mail"));
   const positions = new Map(arrangement.order.map((id, index) => [id, index]));
   const isEnabled = (id: string) => !arrangement.off.includes(id);
   const sort = (a: string, b: string) =>

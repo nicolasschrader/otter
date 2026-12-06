@@ -27,7 +27,7 @@ import { Stack } from "expo-router";
 import { useState } from "react";
 import { TextInput } from "react-native";
 
-import { PickerRow } from "./menus.tsx";
+import { PickerRow } from "@otter/ui-native/components/picker-row";
 
 /** Settings › Chat (SettingsScreen.swift's ChatSettings): the agent new chats start with, follow-ups, settling. */
 export function ChatSettings() {

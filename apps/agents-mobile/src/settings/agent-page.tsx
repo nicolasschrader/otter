@@ -23,7 +23,8 @@ import { TextInput, View } from "react-native";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
 import { agentKind } from "./agent-kinds.ts";
-import { Confirmation, MenuButton, PickerRow } from "./menus.tsx";
+import { PickerRow } from "@otter/ui-native/components/picker-row";
+import { Confirmation, MenuButton } from "./menus.tsx";
 import { QRScanner, type Scanning } from "./qr-scanner.tsx";
 
 /** An agent's page (AgentSettings.swift): its name, picture, switch, connection, and Remove. */

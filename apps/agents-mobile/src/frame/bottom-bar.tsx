@@ -16,7 +16,6 @@ import { useTheme } from "@otter/ui-native/theme";
 import { router } from "expo-router";
 import { Pressable } from "react-native";
 
-import { AgentAvatar } from "../agents/agent-avatar.tsx";
 import { showCard } from "./frame-store.ts";
 import { useAsk } from "./navigation.ts";
 import { TABS, type Tab } from "./tabs.ts";
@@ -24,25 +23,25 @@ import { TABS, type Tab } from "./tabs.ts";
 export const TABS_HEIGHT = FLOATING_TABS_HEIGHT;
 export const BAR_HEIGHT = FLOATING_BAR_HEIGHT;
 
-/** What the tabs show: how many chats are unread or wait on you, and "!" while a task fails. */
-function useBadges(): Partial<Record<Tab, string>> {
+/** How many chats are unread or wait on you, and whether a scheduled task fails. */
+function useBadges() {
   const unread = useChats((s) => unreadChats(s).size);
   const failing = scheduledSummary(useScheduledTasks().data ?? []).failing;
-  return { chats: unread > 0 ? String(unread) : undefined, scheduled: failing ? "!" : undefined };
+  return { unread: unread > 0 ? String(unread) : undefined, failing };
 }
 
 /**
  * Floating Liquid Glass ask bar above the frameless native Liquid Glass tab bar.
  */
 export function BottomBar({ tab, hidden }: { tab: Tab; hidden: boolean }) {
-  const badges = useBadges();
+  const { unread, failing } = useBadges();
   const items: LiquidTabItem[] = TABS.map((t) => ({
     id: t.id,
     label: t.name,
     icon: t.icon,
     activeIcon: t.activeIcon,
-    badge: badges[t.id],
-    badgeVariant: t.id === "scheduled" ? "destructive" : "primary",
+    badge: t.id === "chats" ? unread : undefined,
+    dot: t.id === "scheduled" && failing ? "error" : undefined,
     onPress: () => router.navigate(t.href),
     onLongPress: () => showCard({ kind: "recents", tab: t.id }),
   }));
@@ -51,8 +50,8 @@ export function BottomBar({ tab, hidden }: { tab: Tab; hidden: boolean }) {
 }
 
 /**
- * The floating composer pill over the tabs: the agent a new chat goes to (tap to choose another),
- * the words to ask it, and New chat (touch and hold for drafts).
+ * The floating composer pill over the tabs: the words to ask the agent a new chat goes to (touch
+ * and hold to choose another), and New chat (touch and hold for drafts).
  */
 function AskBar() {
   const theme = useTheme();
@@ -63,24 +62,20 @@ function AskBar() {
   return (
     <DockPill>
       <Pressable
-        onPress={() => showCard({ kind: "agents" })}
-        accessibilityRole="button"
-        accessibilityLabel={`Agent, ${agent?.name ?? "none"}`}
-        accessibilityHint="Chooses the agent new chats go to"
-        style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center" }}
-      >
-        {agent ? (
-          <AgentAvatar agent={agent.id} size={28} />
-        ) : (
-          <Icon name="person.crop.circle" size={22} color="mutedForeground" />
-        )}
-      </Pressable>
-      <Pressable
         onPress={ask}
+        onLongPress={() => {
+          haptics.impact();
+          showCard({ kind: "agents" });
+        }}
+        delayLongPress={400}
         accessibilityRole="button"
         accessibilityLabel={words}
+        accessibilityActions={[{ name: "activate" }, { name: "agent", label: "Choose agent" }]}
+        onAccessibilityAction={(event) =>
+          event.nativeEvent.actionName === "agent" ? showCard({ kind: "agents" }) : ask()
+        }
         testID="New chat"
-        style={{ flex: 1, minHeight: 38, justifyContent: "center", paddingLeft: 6 }}
+        style={{ flex: 1, minHeight: 38, justifyContent: "center", paddingLeft: 14 }}
       >
         <Text size="base" color="mutedForeground" numberOfLines={1}>
           {words}

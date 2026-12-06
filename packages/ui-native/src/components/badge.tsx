@@ -14,8 +14,8 @@ const LOOK: Record<BadgeVariant, { fill: ColorToken | null; border?: boolean }> 
 };
 
 /**
- * A count or a word in a pill: the tab's unread count (`primary`, 11pt semibold, 16 high), the
- * scheduled tab's "!" (`destructive`), a model's DEFAULT (`secondary`).
+ * A count or a word in a pill: the tab's unread count (`primary`, 11pt semibold, 16 high), a
+ * model's DEFAULT (`secondary`).
  */
 export function Badge({
   children,

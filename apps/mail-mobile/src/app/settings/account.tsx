@@ -1,1 +1,1 @@
-export { AccountScreen as default } from "../../account/account-screen.tsx";
+export { OtterAccountScreen as default } from "@otter/mobile/settings/otter-account";

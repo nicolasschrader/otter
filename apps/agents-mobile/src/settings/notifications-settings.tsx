@@ -11,7 +11,7 @@ import {
 import { Stack } from "expo-router";
 
 import { useDeviceNotifications } from "../notifications/device.ts";
-import { PickerRow } from "./menus.tsx";
+import { PickerRow } from "@otter/ui-native/components/picker-row";
 
 export function NotificationsSection() {
   const { mode, update } = useAgentNotificationsMode();

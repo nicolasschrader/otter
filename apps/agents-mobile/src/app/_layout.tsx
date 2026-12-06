@@ -17,7 +17,7 @@ import { DEV_TOOLS, coreStarted } from "../core.ts";
 import { useFollowNavigation } from "../frame/navigation.ts";
 import { Notices } from "../frame/notices.tsx";
 import { useStackOptions } from "../frame/stack-options.ts";
-import { followSchemePreference } from "../frame/theme-preference.ts";
+import { followColorScheme } from "@otter/mobile/settings/general";
 import { AgentNotificationDevice, useFollowAgentNotifications } from "../notifications/follow.ts";
 
 export { ErrorBoundary } from "expo-router";
@@ -62,7 +62,7 @@ function useFollowCore() {
   useFollowNavigation();
   useChatEvents();
   useEffect(() => startSyncedPreferences(), []);
-  useEffect(() => followSchemePreference(), []);
+  useEffect(() => followColorScheme(), []);
 }
 
 /** Signed out of Otter, the welcome alone; signed in, the tabs. */

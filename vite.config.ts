@@ -181,7 +181,7 @@ export default defineConfig({
       {
         files: [
           "apps/*-mobile/**/*.{ts,tsx}",
-          "packages/mobile/**/*.ts",
+          "packages/mobile/**/*.{ts,tsx}",
           "packages/ui-native/**/*.{ts,tsx}",
           "extensions/*/mobile/**/*.{ts,tsx}",
         ],
