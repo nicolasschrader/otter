@@ -160,13 +160,13 @@ export function AgentCorner({ onOpen }: { onOpen: () => void }) {
           data-tour="chats"
           onClick={onOpen}
           style={{ width: BUTTON, height: BUTTON }}
-          className="absolute right-1 bottom-1 z-40 flex cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus-ring in-data-window-glass:surface-glass in-data-window-glass:right-3 in-data-window-glass:bottom-3 in-data-window-glass:rounded-pill"
+          className="absolute right-1 bottom-1 z-40 flex cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none not-in-data-window-glass:hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus-ring in-data-window-glass:surface-glass in-data-window-glass:right-3 in-data-window-glass:bottom-3 in-data-window-glass:rounded-pill"
         >
           <AgentIcon className="size-4" />
           {thread ? (
             <StatusDot
               status={status}
-              className="absolute top-1.5 right-1.5 ring-2 ring-sidebar-surface"
+              className="absolute top-1.5 right-1.5 ring-2 ring-sidebar-surface in-data-window-glass:ring-popover"
             />
           ) : null}
         </button>

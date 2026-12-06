@@ -256,7 +256,7 @@ export function DriveSidebar({ location, item, go }: WorkspaceProps) {
             </button>
           </div>
         ) : null}
-        <div className="scroll-fade-x -mx-(--sidebar-content-inset) flex gap-1.5 overflow-x-auto px-(--sidebar-content-inset) [scrollbar-width:none]">
+        <div className="no-drag scroll-fade-x -mx-(--sidebar-content-inset) flex gap-1.5 overflow-x-auto px-(--sidebar-content-inset) [scrollbar-width:none]">
           <DropdownMenu>
             <DropdownMenuTrigger className={chip(f.kind !== null)}>
               {f.kind ? KINDS[f.kind].label : "Type"}
