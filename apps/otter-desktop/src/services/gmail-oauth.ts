@@ -67,10 +67,20 @@ async function readStore(): Promise<Map<string, StoredTokens>> {
   const store = new Map<string, StoredTokens>();
   try {
     const file = JSON.parse(await fs.readFile(tokenFilePath(), "utf-8")) as TokenFile;
-    const { clientId } = await getCredentials();
-    for (const [accountId, sealed] of Object.entries(file.accounts ?? {})) {
+    const entries = Object.entries(file.accounts ?? {});
+    if (entries.length === 0) return store;
+    const [{ clientId }, plains] = await Promise.all([
+      getCredentials(),
+      requestMain("unsealMany", { items: entries.map(([, sealed]) => sealed) }),
+    ]);
+    for (let i = 0; i < entries.length; i++) {
+      const accountId = entries[i]![0];
+      const plain = plains[i];
+      if (!plain) {
+        logger.warn("oauth", "Couldn't load stored Google sign-in", { accountId });
+        continue;
+      }
       try {
-        const plain = await requestMain("unseal", { sealed });
         const tokens = JSON.parse(plain) as StoredTokens;
         // Google only refreshes a grant for the client that issued it; another's needs a new sign-in.
         if (tokens.clientId === clientId) store.set(accountId, tokens);

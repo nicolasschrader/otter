@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -192,15 +193,23 @@ export function ChatWorkspace({
     onSelectChatRef.current(there ? activeId : newChat(selectedKind));
   }, [missing, chatId, selectedKind, onSelectChatRef]);
 
-  const open = (ref: ChatTabRef, title: string) => openChatTab(chatId, ref, title);
+  const open = useCallback(
+    (ref: ChatTabRef, title: string) => openChatTab(chatId, ref, title),
+    [chatId],
+  );
   const queryClient = useQueryClient();
+  const convoProvider = convo?.provider;
+  const convoSessionId = convo?.sessionId;
   // The agent may have rewritten the file since its tab first loaded it.
-  const openFile = (href: string) => {
-    open({ kind: "file", href }, fileTabTitle(href));
-    void queryClient.invalidateQueries({
-      queryKey: chatFileKey(convo?.provider, convo?.sessionId, href),
-    });
-  };
+  const openFile = useCallback(
+    (href: string) => {
+      open({ kind: "file", href }, fileTabTitle(href));
+      void queryClient.invalidateQueries({
+        queryKey: chatFileKey(convoProvider, convoSessionId, href),
+      });
+    },
+    [open, queryClient, convoProvider, convoSessionId],
+  );
   const openChange = async (change: ChatChange) => {
     const tab = chatChangeTab(change, features.browser);
     if (tab) open(tab.ref, tab.title);
@@ -230,6 +239,16 @@ export function ChatWorkspace({
   });
 
   const recentRef = useRef<string[]>([]);
+  const [livePageChatId, setLivePageChatId] = useState(chatId);
+  if (livePageChatId !== chatId) {
+    setLivePageChatId(chatId);
+    if (livePage !== undefined) setLivePage(undefined);
+  }
+  /* oxlint-disable react/exhaustive-effect-dependencies -- Reset recent tab history when switching chats. */
+  useEffect(() => {
+    recentRef.current = [];
+  }, [chatId]);
+  /* oxlint-enable react/exhaustive-effect-dependencies */
   const shownId = shown?.id;
   useEffect(() => {
     if (!shownId) return;

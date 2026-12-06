@@ -118,7 +118,12 @@ export function TimeGrid({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => setColW((el.clientWidth - GUTTER_PX) / visible));
+    const measure = () => {
+      const next = (el.clientWidth - GUTTER_PX) / visible;
+      if (next > 0) setColW((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
   }, [visible]);
@@ -208,6 +213,19 @@ export function TimeGrid({
 
   const timed = events.filter((e) => !e.allDay && e.endMs - e.startMs < DAY);
   const allDay = events.filter((e) => e.allDay || e.endMs - e.startMs >= DAY);
+  const timedByDay = days.map((day) => {
+    const dayStart = day.getTime();
+    const dayEnd = dayStart + DAY;
+    const list: CalEvent[] = [];
+    for (const e of timed) {
+      const item =
+        preview && preview.key === eventKey(e)
+          ? { ...e, startMs: preview.startMs, endMs: preview.endMs }
+          : e;
+      if (item.endMs > dayStart && item.startMs < dayEnd) list.push(item);
+    }
+    return list;
+  });
 
   const pointAt = (clientX: number, clientY: number) => {
     const rect = columnsRef.current!.getBoundingClientRect();
@@ -439,12 +457,7 @@ export function TimeGrid({
             {days.map((day, i) => {
               const dayStart = day.getTime();
               const dayEnd = dayStart + DAY;
-              const shown = timed
-                .map((e) => {
-                  const p = preview?.key === eventKey(e) ? preview : null;
-                  return p ? { ...e, startMs: p.startMs, endMs: p.endMs } : e;
-                })
-                .filter((e) => e.endMs > dayStart && e.startMs < dayEnd);
+              const shown = timedByDay[i]!;
               const layout = layoutDay(shown);
               const weekend = day.getDay() === 0 || day.getDay() === 6;
               return (
@@ -726,9 +739,11 @@ export function useNow(): Date {
   return now;
 }
 
-function zoneLabel(): string {
-  const part = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
+const CACHED_ZONE_LABEL =
+  new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
     .formatToParts(new Date())
-    .find((p) => p.type === "timeZoneName");
-  return part?.value ?? "";
+    .find((p) => p.type === "timeZoneName")?.value ?? "";
+
+function zoneLabel(): string {
+  return CACHED_ZONE_LABEL;
 }

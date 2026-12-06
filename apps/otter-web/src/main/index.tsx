@@ -31,7 +31,9 @@ window.desktopBridge.on("window:fullScreen", (fullScreen: unknown) => {
   document.documentElement.toggleAttribute("data-full-screen", fullScreen === true);
 });
 
-const { startClient } = await import("./client-host");
+const [{ startClient }, { mountApp }] = await Promise.all([
+  import("./client-host"),
+  import("./app"),
+]);
 await startClient();
-
-await import("./app");
+mountApp();

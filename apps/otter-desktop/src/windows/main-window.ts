@@ -7,7 +7,13 @@ import { isDriveContent } from "../services/drive-content.ts";
 import { addContextMenu } from "./context-menu.ts";
 import { followHistoryButtons } from "./history-buttons.ts";
 import { getPreloadPath, getWindowUrl } from "./window-paths.ts";
-import { saveOpenWindows, savedFrame, savedOpenWindows, trackFrame } from "./window-state.ts";
+import {
+  flushWindowFrames,
+  saveOpenWindows,
+  savedFrame,
+  savedOpenWindows,
+  trackFrame,
+} from "./window-state.ts";
 
 /**
  * The app's windows: the main one, and those opened on a place.
@@ -36,6 +42,16 @@ export function rememberWindowsForUpdate(): void {
 app.on("before-quit", () => {
   quitting = true;
   if (!updating) saveOpenWindows([lastKey]);
+  flushWindowFrames();
+  // Hide and destroy app windows immediately on quit so the user sees the app
+  // vanish instantly and Chromium skips its ~110ms graceful unload handshake.
+  if (!updating) {
+    for (const win of windows.slice()) {
+      if (win.isDestroyed()) continue;
+      win.hide();
+      win.destroy();
+    }
+  }
 });
 
 function freeKey(): number {
@@ -134,6 +150,10 @@ function createAppWindow(
   // paint: the window is there as the app launches, and the page draws into it.
   if (maximized && !hidden) win.maximize();
   else if (!hidden) win.show();
+
+  const url = `${getWindowUrl("index.html")}${hash}`;
+  logger.info("main", "Loading window", { url });
+  const loaded = win.loadURL(url);
   // The last window hides instead of closing: its page follows the agents' chats,
   // which is what notifies about them while the app runs in the background.
   win.on("close", (event) => {
@@ -155,9 +175,7 @@ function createAppWindow(
     if (windows[0] && key === lastKey) lastKey = keys.get(windows[0]) ?? lastKey;
   });
 
-  const url = `${getWindowUrl("index.html")}${hash}`;
-  logger.info("main", "Loading window", { url });
-  return { win, loaded: win.loadURL(url) };
+  return { win, loaded };
 }
 
 /** `hidden`: a launch at login, which waits in the background until asked for. */

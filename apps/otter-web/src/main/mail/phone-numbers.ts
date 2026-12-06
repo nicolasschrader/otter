@@ -6,6 +6,7 @@ export type PhoneMatch = { start: number; end: number; text: string; number: str
 export type FindPhones = (text: string) => PhoneMatch[];
 
 const CANDIDATE = /\d[\d\s()./-]{5,}\d/;
+export const hasPhoneCandidate = (text: string): boolean => CANDIDATE.test(text);
 const NOT_A_PHONE =
   /,|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/;
 

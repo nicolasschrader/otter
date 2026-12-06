@@ -49,7 +49,12 @@ import {
   ListChecksIcon,
 } from "lucide-react";
 import { AgentIcon } from "../agent/agent-icon";
+import { useQueryClient } from "@tanstack/react-query";
+import { mailApi } from "@otter/client/mail/api";
 import {
+  messageQuery,
+  queryKeys,
+  threadQuery,
   useMessages,
   useCombinedMessages,
   useCombinedCounts,
@@ -164,6 +169,18 @@ export type SearchMode = {
   messageOpen: boolean;
 };
 
+const DAY_HEADER_FORMAT_SAME_YEAR = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
+const DAY_HEADER_FORMAT_OTHER_YEAR = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
 function MessageDayGroup({
   group,
   collapsed,
@@ -178,20 +195,17 @@ function MessageDayGroup({
   const bodyId = useId();
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
+  const todayMs = today.getTime();
+  const yesterdayMs = todayMs - 86_400_000;
   const date = new Date(group.day);
   const label =
-    group.day === today.getTime()
+    group.day === todayMs
       ? "Today"
-      : group.day === yesterday.getTime()
+      : group.day === yesterdayMs
         ? "Yesterday"
-        : date.toLocaleDateString([], {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
-            ...(date.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
-          });
+        : date.getFullYear() === today.getFullYear()
+          ? DAY_HEADER_FORMAT_SAME_YEAR.format(date)
+          : DAY_HEADER_FORMAT_OTHER_YEAR.format(date);
   const unread = group.messages.filter((message) => message.threadUnread ?? message.unread).length;
   return (
     <section data-message-day={group.day}>
@@ -265,6 +279,8 @@ type MessageRowProps = {
   expanded: boolean;
   onToggleExpanded: () => void;
   onDragStart: (e: React.DragEvent<HTMLButtonElement>) => void;
+  onPrefetch: () => void;
+  unreadStyle: UnreadStyle;
 };
 
 type RowHandlers = {
@@ -273,6 +289,7 @@ type RowHandlers = {
   dragStart: (e: React.DragEvent, m: MessageSummary) => void;
   rowClick: (e: React.MouseEvent, m: MessageSummary) => void;
   open: (m: MessageSummary) => void;
+  prefetch: (m: MessageSummary) => void;
   deleteForever: (m: MessageSummary) => void;
   deselect: () => void;
   advance: (m: MessageSummary) => void;
@@ -295,6 +312,7 @@ const ListRow = memo(function ListRow({
   | "onDragStart"
   | "onRowClick"
   | "onOpen"
+  | "onPrefetch"
   | "onDeleteForever"
   | "onDeselect"
   | "onAdvance"
@@ -315,6 +333,7 @@ const ListRow = memo(function ListRow({
       onDragStart={(e) => h.dragStart(e, message)}
       onRowClick={(e) => h.rowClick(e, message)}
       onOpen={() => h.open(message)}
+      onPrefetch={() => h.prefetch(message)}
       onDeleteForever={() => h.deleteForever(message)}
       onDeselect={h.deselect}
       onAdvance={() => h.advance(message)}
@@ -467,6 +486,8 @@ function MessageRow({
   expanded,
   onToggleExpanded,
   onDragStart,
+  onPrefetch,
+  unreadStyle,
 }: MessageRowProps) {
   const actionParams = {
     message,
@@ -478,9 +499,10 @@ function MessageRow({
     onAdvance,
   };
   const { ownerAccountId, labelIds, unread, flagged } = rowState(actionParams);
-  const look = UNREAD_LOOKS[useUnreadStyle()];
+  const look = UNREAD_LOOKS[unreadStyle];
   // The hover actions mount with the pointer on the row: they're hidden until then anyway.
   const [hovered, setHovered] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const threadCount = message.threadCount ?? 1;
 
@@ -493,11 +515,6 @@ function MessageRow({
   const hiddenLabelCount = messageLabels.length - shownLabels.length;
 
   const rowRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const row = rowRef.current;
-    if (selected && row && !row.closest("[inert]"))
-      row.scrollIntoView({ block: "nearest", behavior: "instant" });
-  }, [selected]);
 
   const isDraft = message.labelIds.includes("DRAFT");
   // A conversation is named by everyone who wrote in it, as in Gmail, with its draft after them;
@@ -526,10 +543,13 @@ function MessageRow({
   return (
     <div
       className="group/row relative"
-      onPointerEnter={() => setHovered(true)}
+      onPointerEnter={() => {
+        setHovered(true);
+        onPrefetch();
+      }}
       onPointerLeave={() => setHovered(false)}
     >
-      <ContextMenu>
+      <ContextMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <ContextMenuTrigger
           render={
             <button
@@ -544,6 +564,7 @@ function MessageRow({
               data-read={!unread || undefined}
               data-selected={selected || undefined}
               data-checked={checked || undefined}
+              onPointerDown={onPrefetch}
               onClick={onRowClick}
               draggable
               onDragStart={onDragStart}
@@ -700,16 +721,18 @@ function MessageRow({
           <RowHoverActions {...actionParams} onSnooze={() => setSnoozeOpen(true)} />
         )}
         <ContextMenuContent>
-          {selectionMenu ?? (
-            <RowMenu
-              {...actionParams}
-              onOpen={onOpen}
-              onSelectAll={onSelectAll}
-              onChatAgent={onChatAgent}
-              onSnooze={() => setSnoozeOpen(true)}
-              onDeleteForever={onDeleteForever}
-            />
-          )}
+          {menuOpen
+            ? (selectionMenu ?? (
+                <RowMenu
+                  {...actionParams}
+                  onOpen={onOpen}
+                  onSelectAll={onSelectAll}
+                  onChatAgent={onChatAgent}
+                  onSnooze={() => setSnoozeOpen(true)}
+                  onDeleteForever={onDeleteForever}
+                />
+              ))
+            : null}
         </ContextMenuContent>
       </ContextMenu>
       {snoozeOpen && (
@@ -1042,6 +1065,8 @@ function MessageListView({
   const groupByDay = useInterfaceToggle(GROUP_MESSAGES_BY_DAY);
   const fullWidthRows = useInterfaceToggle(FULL_WIDTH_ROWS);
   const openMessagesWithArrows = useInterfaceToggle(OPEN_MESSAGES_WITH_ARROWS);
+  const qc = useQueryClient();
+  const unreadStyle = useUnreadStyle();
   const [cursor, setCursor] = useState<{ messageId: string; focusId?: string } | null>(null);
   const selectedMessageId = openMessageId ?? cursor?.messageId ?? null;
   const focusedMessageId = openMessageId ? openFocusedMessageId : (cursor?.focusId ?? null);
@@ -1155,7 +1180,9 @@ function MessageListView({
   const listTrashMessage = useTrashMessage();
   const listUntrashMessage = useUntrashMessage();
 
+  const keyboardNavRef = useRef(false);
   const selectForNavigation = (row: MessageSummary, focusId?: string) => {
+    keyboardNavRef.current = true;
     setCursor({ messageId: row.id, focusId });
     if (openMessageId || openMessagesWithArrows) {
       onSelectMessage(row.id, row.accountId ?? accountId, focusId, { autoFocusDraft: false });
@@ -1226,7 +1253,7 @@ function MessageListView({
   const anchorRef = useRef<string | null>(null);
   const extentRef = useRef<string | null>(null);
   const clearChecked = () => {
-    setChecked(new Set());
+    setChecked((prev) => (prev.size > 0 ? new Set() : prev));
     anchorRef.current = null;
     extentRef.current = null;
   };
@@ -1246,13 +1273,13 @@ function MessageListView({
     }
   };
   const clearCheckedForEffect = useLatest(clearChecked);
-  /* oxlint-disable react/exhaustive-effect-dependencies -- Explicit DOM and reset triggers must re-run this lifecycle. */
+  /* oxlint-disable react/exhaustive-effect-dependencies, react/set-state-in-effect -- Reset view-local state when the list scope changes. */
   useEffect(() => {
     clearCheckedForEffect.current();
-    // oxlint-disable-next-line react/set-state-in-effect -- A new mailbox, folder or search clears the previous selection.
-    setExpanded(new Set());
-    setCollapsedDays(new Set());
-    setCursor(null);
+    // Skip state setters when already empty so folder switches don't trigger a redundant second render.
+    setExpanded((prev) => (prev.size > 0 ? new Set() : prev));
+    setCollapsedDays((prev) => (prev.size > 0 ? new Set() : prev));
+    setCursor((prev) => (prev !== null ? null : prev));
   }, [
     accountId,
     labelId,
@@ -1263,7 +1290,7 @@ function MessageListView({
     unreadOnly,
     clearCheckedForEffect,
   ]);
-  /* oxlint-enable react/exhaustive-effect-dependencies */
+  /* oxlint-enable react/exhaustive-effect-dependencies, react/set-state-in-effect */
 
   const checkedRef = useLatest(checked);
   // Capture phase: Escape clears the multi-selection before home-view's
@@ -1928,18 +1955,257 @@ function MessageListView({
   });
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const maybeLoadMore = () => {
+  const listInnerRef = useRef<HTMLDivElement>(null);
+  const scrollTopRef = useRef(0);
+  const viewportHeightRef = useRef(900);
+  const [rowHeights, setRowHeights] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [heightsForCompact, setHeightsForCompact] = useState(fullWidthRows);
+  if (heightsForCompact !== fullWidthRows) {
+    setHeightsForCompact(fullWidthRows);
+    if (rowHeights.size > 0) setRowHeights(new Map());
+  }
+
+  // Flatten day headers + message rows so both grouped and ungrouped views virtualize uniformly.
+  type VirtualEntry =
+    | { kind: "day"; key: string; group: MessageDay; collapsed: boolean }
+    | { kind: "message"; key: string; message: MessageSummary };
+  const virtualItems = useMemo<VirtualEntry[]>(() => {
+    if (!groupByDay) {
+      return visibleMessages.map((message) => ({
+        kind: "message" as const,
+        key: `${message.accountId ?? accountId}:${message.id}`,
+        message,
+      }));
+    }
+    const out: VirtualEntry[] = [];
+    for (const group of dayGroups) {
+      const collapsed = collapsedDays.has(group.day);
+      out.push({ kind: "day", key: `day:${group.day}`, group, collapsed });
+      if (!collapsed) {
+        for (const message of group.messages) {
+          out.push({
+            kind: "message",
+            key: `${message.accountId ?? accountId}:${message.id}`,
+            message,
+          });
+        }
+      }
+    }
+    return out;
+  }, [groupByDay, dayGroups, collapsedDays, visibleMessages, accountId]);
+
+  const defaultRowHeight = fullWidthRows ? 44 : 84;
+  const virtualLayout = useMemo(() => {
+    const n = virtualItems.length;
+    const offsets = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) {
+      const item = virtualItems[i]!;
+      const measured = rowHeights.get(item.key);
+      const est =
+        measured ??
+        (item.kind === "day"
+          ? 40
+          : defaultRowHeight +
+            (expanded.has(
+              `${item.message.accountId ?? accountId}:${item.message.threadId || item.message.id}`,
+            )
+              ? 140
+              : 0));
+      offsets[i + 1] = offsets[i]! + est;
+    }
+    return { offsets, total: offsets[n] ?? 0 };
+  }, [virtualItems, defaultRowHeight, expanded, accountId, rowHeights]);
+
+  const OVERSCAN_PX = 750;
+  const computeRange = useCallback(
+    (top: number, height: number, n: number, offsets: Float64Array) => {
+      if (n === 0) return { startIdx: 0, endIdx: 0 };
+      if (n <= 40) return { startIdx: 0, endIdx: n };
+      const minY = Math.max(0, top - OVERSCAN_PX);
+      const maxY = top + height + OVERSCAN_PX;
+      let lo = 0;
+      let hi = n;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (offsets[mid + 1]! < minY) lo = mid + 1;
+        else hi = mid;
+      }
+      const start = lo;
+      lo = start;
+      hi = n;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (offsets[mid]! < maxY) lo = mid + 1;
+        else hi = mid;
+      }
+      return { startIdx: start, endIdx: Math.min(n, Math.max(lo, start + 30)) };
+    },
+    [],
+  );
+
+  const layoutRef = useLatest({ n: virtualItems.length, offsets: virtualLayout.offsets });
+  const [visibleRange, setVisibleRange] = useState(() =>
+    computeRange(0, 900, virtualItems.length, virtualLayout.offsets),
+  );
+
+  const syncVisibleRange = useCallback(() => {
+    const { n, offsets } = layoutRef.current;
+    const next = computeRange(scrollTopRef.current, viewportHeightRef.current, n, offsets);
+    setVisibleRange((prev) =>
+      prev.startIdx === next.startIdx && prev.endIdx === next.endIdx ? prev : next,
+    );
+  }, [computeRange, layoutRef]);
+
+  /* oxlint-disable react/exhaustive-effect-dependencies -- Re-sync virtual slice when list geometry or scope resets. */
+  useLayoutEffect(() => {
+    syncVisibleRange();
+  }, [virtualItems.length, virtualLayout, syncVisibleRange]);
+
+  useEffect(() => {
+    scrollTopRef.current = 0;
     const el = scrollRef.current;
-    if (!el || el.closest("[inert]") || el.clientHeight === 0 || !hasNextPage || isFetchingNextPage)
-      return;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) {
+    if (el && el.scrollTop !== 0) el.scrollTop = 0;
+    syncVisibleRange();
+  }, [
+    accountId,
+    labelId,
+    combined?.id,
+    searching,
+    search?.id,
+    searchQuery,
+    unreadOnly,
+    syncVisibleRange,
+  ]);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const syncSize = () => {
+      const h = el.clientHeight;
+      if (h > 0 && h !== viewportHeightRef.current) {
+        viewportHeightRef.current = h;
+        syncVisibleRange();
+      }
+    };
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [syncVisibleRange]);
+  /* oxlint-enable react/exhaustive-effect-dependencies */
+
+  const startIdx = Math.min(visibleRange.startIdx, virtualItems.length);
+  const endIdx = Math.min(visibleRange.endIdx, virtualItems.length);
+  const paddingTop = virtualLayout.offsets[startIdx] ?? 0;
+  const paddingBottom = Math.max(0, virtualLayout.total - (virtualLayout.offsets[endIdx] ?? 0));
+
+  const onListScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    scrollTopRef.current = el.scrollTop;
+    syncVisibleRange();
+  }, [syncVisibleRange]);
+
+  useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    if (virtualItems.length > 0 && endIdx >= virtualItems.length - 12) {
       console.log("[MessageList:autoLoadMore]");
-      // The scroll handler and the effect can both fire before a re-render:
-      // never cancel an in-flight page to start the same one again.
       void messagesQuery.fetchNextPage({ cancelRefetch: false });
     }
-  };
-  useEffect(maybeLoadMore);
+  }, [endIdx, virtualItems.length, hasNextPage, isFetchingNextPage, messagesQuery]);
+
+  // Keep keyboard-selected row scrolled into view without forcing layout on mouse clicks.
+  /* oxlint-disable react/exhaustive-effect-dependencies -- scrollRef is a stable ref object. */
+  useEffect(() => {
+    if (!selectedMessageId || !keyboardNavRef.current) return;
+    keyboardNavRef.current = false;
+    const idx = virtualItems.findIndex(
+      (item) => item.kind === "message" && item.message.id === selectedMessageId,
+    );
+    if (idx < 0) return;
+    const top = virtualLayout.offsets[idx]!;
+    const bottom = virtualLayout.offsets[idx + 1]!;
+    const raf = requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (!el || el.closest("[inert]")) return;
+      if (top < el.scrollTop) {
+        el.scrollTop = top;
+      } else if (bottom > el.scrollTop + el.clientHeight) {
+        el.scrollTop = Math.max(0, bottom - el.clientHeight);
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedMessageId, virtualItems, virtualLayout]);
+  /* oxlint-enable react/exhaustive-effect-dependencies */
+
+  // Warm React Query from local SQLite for visible top rows in a single zero-network IPC
+  // so clicking any visible email hits memory immediately without spending provider quota.
+  const prefetchSig = visibleMessages
+    .slice(0, 15)
+    .map((m) => m.id)
+    .join(",");
+  const visibleMessagesRef = useLatest(visibleMessages);
+  /* oxlint-disable react/exhaustive-effect-dependencies -- Re-run batch local prefetch only when visible top ids change. */
+  useEffect(() => {
+    const top = visibleMessagesRef.current.slice(0, 15);
+    if (top.length === 0) return;
+    const missing = top.filter(
+      (m) => qc.getQueryData(queryKeys.message(m.accountId ?? accountId, m.id)) === undefined,
+    );
+    if (missing.length === 0) return;
+    let cancelled = false;
+    void mailApi
+      .getCachedMessages({
+        items: missing.map((m) => ({
+          accountId: m.accountId ?? accountId,
+          messageId: m.id,
+          threadId: m.threadId || m.id,
+        })),
+        alias,
+      })
+      .then((res) => {
+        if (cancelled) return;
+        for (const entry of res.messages) {
+          qc.setQueryData(queryKeys.message(entry.accountId, entry.messageId), entry.detail);
+        }
+        for (const entry of res.threads) {
+          qc.setQueryData(queryKeys.thread(entry.accountId, entry.threadId, alias), entry.messages);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [prefetchSig, accountId, alias, qc, visibleMessagesRef]);
+
+  // Measure unmeasured visible rows asynchronously in a single rAF batch so scrolling never thrashes layout.
+  useEffect(() => {
+    const container = listInnerRef.current;
+    if (!container || virtualItems.length <= 40) return;
+    const raf = requestAnimationFrame(() => {
+      const additions: [string, number][] = [];
+      let changed = false;
+      for (const child of container.children) {
+        const key = (child as HTMLElement).dataset.virtualKey;
+        if (!key || rowHeights.has(key)) continue;
+        const h = (child as HTMLElement).offsetHeight;
+        if (h > 0) {
+          additions.push([key, h]);
+          const est = key.startsWith("day:") ? 40 : defaultRowHeight;
+          if (Math.abs(h - est) > 4) changed = true;
+        }
+      }
+      if (changed && additions.length > 0) {
+        setRowHeights((prev) => {
+          const next = new Map(prev);
+          for (const [k, h] of additions) next.set(k, h);
+          return next;
+        });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [startIdx, endIdx, virtualItems.length, defaultRowHeight, rowHeights]);
+  /* oxlint-enable react/exhaustive-effect-dependencies */
 
   const isLoading = messagesQuery.isLoading;
 
@@ -1964,6 +2230,11 @@ function MessageListView({
     dragStart: (e: React.DragEvent, m: MessageSummary) => handleRowDragStart(e, m),
     rowClick: (e: React.MouseEvent, m: MessageSummary) => handleRowClick(e, m),
     open: (m: MessageSummary) => onSelectMessage(m.id, m.accountId ?? accountId),
+    prefetch: (m: MessageSummary) => {
+      const owner = m.accountId ?? accountId;
+      void qc.prefetchQuery(messageQuery(owner, m.id));
+      void qc.prefetchQuery(threadQuery(owner, m.threadId || m.id, alias));
+    },
     deleteForever: (m: MessageSummary) => setConfirmDeleteRows([m]),
     deselect: () => onDeselect(),
     advance: (m: MessageSummary) => {
@@ -1996,43 +2267,47 @@ function MessageListView({
     );
   };
 
-  const renderMessage = (message: MessageSummary) => (
-    <div className="message-list-group" key={`${message.accountId ?? accountId}:${message.id}`}>
-      <ListRow
-        viewLabelIds={viewLabelIdsFor(message.accountId ?? accountId)}
-        message={message}
-        selected={selectedMessageId === message.id && !focusedMessageId}
-        checked={checked.has(message.id)}
-        selecting={checked.size > 0}
-        selectionMenu={checked.has(message.id) ? selectionMenu : undefined}
-        expanded={expanded.has(threadKey(message))}
-        accountId={accountId}
-        ownAddresses={ownAddressesOf(message.accountId ?? accountId)}
-        resolveLabel={resolveLabel}
-        combined={combined}
-        accounts={accounts}
-        showInboxChip={!inInboxContext}
-        archiveFrom={archiveSourceOf}
-        handlers={rowHandlers}
-      />
-      {threadMessagesOf(message).length > 0 ? (
-        <div className="message-list-thread-messages flex flex-col px-2 pb-1">
-          {threadMessagesOf(message).map((m) => (
-            <ThreadMessageRow
-              key={m.id}
-              message={m}
-              selected={selectedMessageId === message.id && focusedMessageId === m.id}
-              onClick={() => {
-                clearChecked();
-                console.log("[MessageList:selectThreadMessage]", { messageId: m.id });
-                openMessage(message, m);
-              }}
-            />
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
+  const renderMessage = (message: MessageSummary) => {
+    const key = `${message.accountId ?? accountId}:${message.id}`;
+    return (
+      <div className="message-list-group" key={key} data-virtual-key={key}>
+        <ListRow
+          viewLabelIds={viewLabelIdsFor(message.accountId ?? accountId)}
+          message={message}
+          selected={selectedMessageId === message.id && !focusedMessageId}
+          checked={checked.has(message.id)}
+          selecting={checked.size > 0}
+          selectionMenu={checked.has(message.id) ? selectionMenu : undefined}
+          expanded={expanded.has(threadKey(message))}
+          accountId={accountId}
+          ownAddresses={ownAddressesOf(message.accountId ?? accountId)}
+          resolveLabel={resolveLabel}
+          combined={combined}
+          accounts={accounts}
+          showInboxChip={!inInboxContext}
+          archiveFrom={archiveSourceOf}
+          unreadStyle={unreadStyle}
+          handlers={rowHandlers}
+        />
+        {threadMessagesOf(message).length > 0 ? (
+          <div className="message-list-thread-messages flex flex-col px-2 pb-1">
+            {threadMessagesOf(message).map((m) => (
+              <ThreadMessageRow
+                key={m.id}
+                message={m}
+                selected={selectedMessageId === message.id && focusedMessageId === m.id}
+                onClick={() => {
+                  clearChecked();
+                  console.log("[MessageList:selectThreadMessage]", { messageId: m.id });
+                  openMessage(message, m);
+                }}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
 
   return (
     <div data-mail-list-pane="" className="relative flex h-full min-w-0 flex-col">
@@ -2102,7 +2377,7 @@ function MessageListView({
         ref={scrollRef}
         data-group-messages-by-day={groupByDay || undefined}
         data-full-width-rows={fullWidthRows || undefined}
-        onScroll={maybeLoadMore}
+        onScroll={onListScroll}
         className="flex-1 rounded-xl"
         contentClassName={filteredMessages.length === 0 ? "h-full" : undefined}
         viewportClassName={[
@@ -2169,19 +2444,22 @@ function MessageListView({
             }
           />
         ) : (
-          <>
-            {groupByDay
-              ? dayGroups.map((group) => (
+          <div ref={listInnerRef} style={{ paddingTop, paddingBottom }}>
+            {virtualItems.slice(startIdx, endIdx).map((entry) =>
+              entry.kind === "day" ? (
+                <div key={entry.key} data-virtual-key={entry.key}>
                   <MessageDayGroup
-                    key={group.day}
-                    group={group}
-                    collapsed={collapsedDays.has(group.day)}
-                    onToggle={() => toggleDay(group)}
+                    group={entry.group}
+                    collapsed={entry.collapsed}
+                    onToggle={() => toggleDay(entry.group)}
                   >
-                    {collapsedDays.has(group.day) ? null : group.messages.map(renderMessage)}
+                    {null}
                   </MessageDayGroup>
-                ))
-              : visibleMessages.map(renderMessage)}
+                </div>
+              ) : (
+                renderMessage(entry.message)
+              ),
+            )}
             {isFetchingNextPage ? (
               <div className="flex items-center justify-center gap-1.5 py-3">
                 <span
@@ -2191,7 +2469,7 @@ function MessageListView({
                 <span className="text-xs text-muted-foreground">Loading more</span>
               </div>
             ) : null}
-          </>
+          </div>
         )}
       </ScrollArea>
 

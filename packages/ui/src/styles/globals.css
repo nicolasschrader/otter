@@ -283,6 +283,7 @@
   background: color-mix(in srgb, var(--popover) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  contain: layout style;
   --tw-inset-shadow: var(--glass-rim);
   --tw-shadow: var(--glass-control-shadow);
   box-shadow: var(--tw-inset-shadow), var(--tw-shadow);
@@ -292,6 +293,7 @@
   background: color-mix(in srgb, var(--sidebar-surface) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  contain: layout style;
   border: 1px solid var(--overlay-edge);
   --tw-inset-shadow: var(--glass-rim);
   --tw-shadow: var(--shadow-overlay);

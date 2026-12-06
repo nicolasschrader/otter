@@ -6,7 +6,7 @@ import { broadcast } from "../ipc.ts";
 import { readJson, writeJson } from "../json-file.ts";
 import { logger } from "../logger.ts";
 import { runs } from "../modules.ts";
-import { platform } from "../platform.ts";
+import { platform, type Platform } from "../platform.ts";
 import { readKeybindings, writeKeybindings } from "./keybindings-store.ts";
 import { configureAutoSync, followMailboxArrangement } from "./mail-sync.ts";
 import { getOtterUser, relayRequest } from "./otter-account.ts";
@@ -23,20 +23,29 @@ import type { AliasMailbox } from "@otter/contracts";
 const UI_FILE = "ui-preferences.json";
 export type UiPreferences = Record<string, string>;
 
+const uiCache = new WeakMap<Platform, UiPreferences>();
+
 export async function getUiPreferences(initialize = false): Promise<UiPreferences> {
-  const cached = (await readJson<UiPreferences>(UI_FILE)) ?? {};
+  const p = platform();
+  let cached = uiCache.get(p);
+  if (!cached) {
+    cached = (await readJson<UiPreferences>(UI_FILE)) ?? {};
+    uiCache.set(p, cached);
+  }
   // A new browser has no palette yet. Fetch it before its first render instead
   // of waiting for the event stream; returning browsers keep the local fast path.
   if (
     initialize &&
-    platform().relaySession === "cookie" &&
+    p.relaySession === "cookie" &&
     getOtterUser() &&
     Object.keys(cached).length === 0
   ) {
     await pullPreferences().catch((err: unknown) =>
       logger.failure("preferences", "Couldn't load initial appearance", err),
     );
-    return (await readJson<UiPreferences>(UI_FILE)) ?? cached;
+    const refreshed = (await readJson<UiPreferences>(UI_FILE)) ?? cached;
+    uiCache.set(p, refreshed);
+    return refreshed;
   }
   return cached;
 }
@@ -50,6 +59,7 @@ export function onUiPreferencesChanged(listener: (ui: UiPreferences) => void): (
 }
 
 async function writeUiPreferences(ui: UiPreferences): Promise<void> {
+  uiCache.set(platform(), ui);
   await writeJson(UI_FILE, ui);
   for (const listener of uiListeners) listener(ui);
   if (runs("mail")) {

@@ -256,10 +256,15 @@ export function useMailboxes(): {
     const tab = all.find((t) => t.id === id);
     return tab ? arrangementKey(tab) : id;
   };
+  const accounts = useMemo(
+    () => tabs.flatMap((tab) => (tab.account && !tab.alias ? [tab.account] : [])),
+    [tabs],
+  );
+  const aliases = useMemo(() => tabs.flatMap((tab) => (tab.alias ? [tab.alias] : [])), [tabs]);
   return {
-    accounts: tabs.flatMap((tab) => (tab.account && !tab.alias ? [tab.account] : [])),
+    accounts,
     tabs,
-    aliases: tabs.flatMap((tab) => (tab.alias ? [tab.alias] : [])),
+    aliases,
     isLoading: query.isLoading,
     move: (id, target, after) =>
       setMailboxArrangement(

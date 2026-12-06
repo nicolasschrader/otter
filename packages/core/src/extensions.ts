@@ -23,34 +23,36 @@ const agents = new Map<string, AgentType>();
  * agent can't be taken twice.
  */
 export async function activateExtensions(extensions: readonly CoreExtension[]): Promise<void> {
-  for (const { manifest, activate } of extensions) {
-    const channels: string[] = [];
-    let agent: string | null = null;
-    const context: ExtensionContext = {
-      manifest,
-      handle(channel, handler) {
-        if (registeredHandlers().has(channel))
-          throw new Error(`${manifest.id}: the channel ${channel} is already taken.`);
-        handle(channel, handler);
-        channels.push(channel);
-      },
-      registerAgent(type) {
-        if (type.kind !== manifest.id)
-          throw new Error(`${manifest.id} can only contribute the agent "${manifest.id}".`);
-        if (agents.has(type.kind))
-          throw new Error(`${manifest.id}: the agent ${type.kind} is already registered.`);
-        agents.set(type.kind, type as unknown as AgentType);
-        agent = type.kind;
-      },
-    };
-    try {
-      await activate(context);
-    } catch (error) {
-      for (const channel of channels) unhandle(channel);
-      if (agent) agents.delete(agent);
-      logger.error("extensions", `${manifest.id} didn't activate`, error);
-    }
-  }
+  await Promise.all(
+    extensions.map(async ({ manifest, activate }) => {
+      const channels: string[] = [];
+      let agent: string | null = null;
+      const context: ExtensionContext = {
+        manifest,
+        handle(channel, handler) {
+          if (registeredHandlers().has(channel))
+            throw new Error(`${manifest.id}: the channel ${channel} is already taken.`);
+          handle(channel, handler);
+          channels.push(channel);
+        },
+        registerAgent(type) {
+          if (type.kind !== manifest.id)
+            throw new Error(`${manifest.id} can only contribute the agent "${manifest.id}".`);
+          if (agents.has(type.kind))
+            throw new Error(`${manifest.id}: the agent ${type.kind} is already registered.`);
+          agents.set(type.kind, type as unknown as AgentType);
+          agent = type.kind;
+        },
+      };
+      try {
+        await activate(context);
+      } catch (error) {
+        for (const channel of channels) unhandle(channel);
+        if (agent) agents.delete(agent);
+        logger.error("extensions", `${manifest.id} didn't activate`, error);
+      }
+    }),
+  );
 }
 
 /** The kinds of agent this backend runs, by kind. */

@@ -26,7 +26,7 @@ export function SenderAvatar({
     queryFn: () => mailApi.getSenderAvatar(accountId!, normalizedEmail),
     enabled: !!accountId && normalizedEmail.includes("@"),
     staleTime: Infinity,
-    gcTime: 60 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
     retry: false,
   });
   const photo = photoQuery.data?.dataUrl ?? null;

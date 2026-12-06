@@ -1,4 +1,5 @@
 import { readJson, writeJson } from "../json-file.ts";
+import { platform, type Platform } from "../platform.ts";
 
 import { DEFAULT_SETTINGS, type AppSettings } from "@otter/contracts";
 export {
@@ -8,8 +9,18 @@ export {
   type NotificationsMode,
 } from "@otter/contracts";
 
+const settingsCache = new WeakMap<Platform, AppSettings>();
+
 export async function getSettings(): Promise<AppSettings> {
-  return { ...DEFAULT_SETTINGS, ...(await readJson<Partial<AppSettings>>("settings.json")) };
+  const p = platform();
+  const cached = settingsCache.get(p);
+  if (cached) return cached;
+  const loaded = {
+    ...DEFAULT_SETTINGS,
+    ...(await readJson<Partial<AppSettings>>("settings.json")),
+  };
+  settingsCache.set(p, loaded);
+  return loaded;
 }
 
 type SettingsListener = (settings: AppSettings, patch: Partial<AppSettings>) => void;
@@ -32,6 +43,7 @@ export function updateSettings(
     const settings = await getSettings();
     const patch = typeof change === "function" ? change(settings) : change;
     const updated = { ...settings, ...patch };
+    settingsCache.set(platform(), updated);
     await writeJson("settings.json", updated);
     for (const listener of listeners) listener(updated, patch);
     return updated;

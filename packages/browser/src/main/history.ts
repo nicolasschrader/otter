@@ -24,8 +24,19 @@ function load(): Visit[] {
 function save(): void {
   saving ??= setTimeout(() => {
     saving = null;
-    fs.writeFileSync(file(), JSON.stringify(load()));
+    void fs.promises.writeFile(file(), JSON.stringify(load())).catch(() => {});
   }, 2000);
+}
+
+function flushHistory(): void {
+  if (!saving) return;
+  clearTimeout(saving);
+  saving = null;
+  try {
+    fs.writeFileSync(file(), JSON.stringify(load()));
+  } catch {
+    // Best-effort flush on quit.
+  }
 }
 
 function visit(url: string, title: string): void {
@@ -70,33 +81,25 @@ export function searchHistory(query: string, limit: number): Visit[] {
 export function suggestFromHistory(typed: string): Visit[] {
   const text = typed.trim().toLowerCase();
   if (!text) return [];
-  const pages = new Map<string, Visit & { count: number }>();
+  const pages = new Map<string, Visit & { count: number; starts: boolean }>();
   for (const v of load()) {
     const plain = v.url.replace(/^https?:\/\/(www\.)?/, "").toLowerCase();
-    if (!plain.startsWith(text) && !v.title.toLowerCase().includes(text) && !plain.includes(text)) {
+    const starts = plain.startsWith(text);
+    if (!starts && !v.title.toLowerCase().includes(text) && !plain.includes(text)) {
       continue;
     }
     const seen = pages.get(v.url);
     if (seen) seen.count++;
-    else pages.set(v.url, { ...v, count: 1 });
+    else pages.set(v.url, { ...v, count: 1, starts });
   }
   return [...pages.values()]
-    .toSorted((a, b) => {
-      const aStarts = a.url
-        .replace(/^https?:\/\/(www\.)?/, "")
-        .toLowerCase()
-        .startsWith(text);
-      const bStarts = b.url
-        .replace(/^https?:\/\/(www\.)?/, "")
-        .toLowerCase()
-        .startsWith(text);
-      return Number(bStarts) - Number(aStarts) || b.count - a.count || b.time - a.time;
-    })
+    .toSorted((a, b) => Number(b.starts) - Number(a.starts) || b.count - a.count || b.time - a.time)
     .slice(0, 6)
     .map(({ url, title, time }) => ({ url, title, time }));
 }
 
 export function setupHistory(): void {
+  app.on("before-quit", flushHistory);
   ipcMain.handle("browser:history", (_event, params: unknown) => {
     const { query } = (params ?? {}) as { query?: unknown };
     return searchHistory(typeof query === "string" ? query : "", 300);

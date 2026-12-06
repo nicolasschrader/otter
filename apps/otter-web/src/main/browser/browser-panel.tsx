@@ -1,3 +1,4 @@
+import { useLatest } from "@otter/client/use-latest";
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import {
   ArrowUpLeftIcon,
@@ -437,15 +438,19 @@ export function BrowserPanel({
     "tab.previous": (event) => inBrowser(event) && step(false),
     "tab.switchBack": (event) => inBrowser(event) && step(true),
   });
+  const stepRef = useLatest(step);
+  const pickRef = useLatest(pick);
+  const closeRef = useLatest(close);
+
   useEffect(() => {
     const offs = [
       window.desktopBridge.on("browser:switchTabs", (params) =>
-        step((params as { back?: boolean }).back === true),
+        stepRef.current((params as { back?: boolean }).back === true),
       ),
-      window.desktopBridge.on("browser:switchTabsDone", () => pick()),
+      window.desktopBridge.on("browser:switchTabsDone", () => pickRef.current()),
     ];
     const keyUp = (event: KeyboardEvent) => {
-      if (event.key === "Control") pick();
+      if (event.key === "Control") pickRef.current();
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && switchingRef.current) {
@@ -460,17 +465,17 @@ export function BrowserPanel({
       window.removeEventListener("keyup", keyUp, true);
       window.removeEventListener("keydown", escape, true);
     };
-  });
+  }, [stepRef, pickRef, switchingRef, setChoice]);
   useEffect(() => {
     closeTabRef.current = () => {
       const shown = useBrowser.getState().activeId;
-      if (shown) close(shown);
+      if (shown) closeRef.current(shown);
       return true;
     };
     return () => {
       closeTabRef.current = null;
     };
-  });
+  }, [closeTabRef, closeRef]);
 
   return (
     <div ref={panelRef} className="relative flex h-full min-w-0 flex-col">
@@ -484,7 +489,7 @@ export function BrowserPanel({
       />
       {switching ? <TabSwitcher switching={switching} onPick={pick} home={full?.home} /> : null}
       {activeId ? (
-        <PageSlot key={activeId} tabId={activeId} className="rounded-xl" />
+        <PageSlot tabId={activeId} className="rounded-xl" />
       ) : (
         <div className="min-h-0 flex-1" />
       )}

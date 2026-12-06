@@ -41,6 +41,8 @@ type ExtensionAction = {
 };
 
 const ACTIONS_KEY = ["browser-extension-actions"];
+let actionSubscribers = 0;
+let stopActionListeners: (() => void) | null = null;
 
 export function useExtensionActions(): ExtensionAction[] {
   const queryClient = useQueryClient();
@@ -49,12 +51,22 @@ export function useExtensionActions(): ExtensionAction[] {
     queryFn: () => ipc<ExtensionAction[]>("browser:extensionActions"),
   });
   useEffect(() => {
-    const refresh = () => void queryClient.invalidateQueries({ queryKey: ACTIONS_KEY });
-    const offs = [
-      desktopBridge().on("browser:extensionActionsChanged", refresh),
-      desktopBridge().on("browser:extensionsChanged", refresh),
-    ];
-    return () => offs.forEach((off) => off());
+    actionSubscribers++;
+    if (actionSubscribers === 1) {
+      const refresh = () => void queryClient.invalidateQueries({ queryKey: ACTIONS_KEY });
+      const offs = [
+        desktopBridge().on("browser:extensionActionsChanged", refresh),
+        desktopBridge().on("browser:extensionsChanged", refresh),
+      ];
+      stopActionListeners = () => {
+        offs.forEach((off) => off());
+        stopActionListeners = null;
+      };
+    }
+    return () => {
+      actionSubscribers--;
+      if (actionSubscribers === 0) stopActionListeners?.();
+    };
   }, [queryClient]);
   return query.data ?? [];
 }

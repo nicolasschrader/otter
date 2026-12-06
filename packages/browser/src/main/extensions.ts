@@ -25,7 +25,7 @@ import * as path from "node:path";
 import { getBrowserSession, isPageUrl, preparePage } from "./browser.ts";
 import { host } from "./host.ts";
 import { browserOS } from "./os/index.ts";
-import { leavingTab, trackThumbnail } from "./thumbnails.ts";
+import { leavingTab, setThumbnailActiveTab, trackThumbnail } from "./thumbnails.ts";
 import { downloadItem, listDownloads } from "./downloads.ts";
 import { agentDrives } from "./agent.ts";
 import { enableNativeMessaging } from "./native-messaging-ipc.ts";
@@ -237,6 +237,7 @@ export function setActiveTab(tabId: number): void {
   if (!tabs.has(tabId) || tabId === activeTabId) return;
   if (activeTabId >= 0) leavingTab(activeTabId);
   activeTabId = tabId;
+  setThumbnailActiveTab(tabId);
   emit(() => ["tabs.onActivated", [{ tabId, windowId: host().mainWindow()?.id ?? -1 }]]);
   actionsChanged();
 }
@@ -375,10 +376,16 @@ function iconFile(icons: string | { [size: number]: string } | undefined, size: 
   return best === undefined ? undefined : icons[best];
 }
 
+const iconDataUrlCache = new Map<string, string | null>();
+
 function iconDataUrl(extension: Extension, file: string | undefined): string | null {
   if (!file) return null;
+  const key = `${extension.id}\0${extension.version}\0${file}`;
+  if (iconDataUrlCache.has(key)) return iconDataUrlCache.get(key) ?? null;
   const image = nativeImage.createFromPath(path.join(extension.path, file.replace(/^\//, "")));
-  return image.isEmpty() ? null : image.toDataURL();
+  const result = image.isEmpty() ? null : image.toDataURL();
+  iconDataUrlCache.set(key, result);
+  return result;
 }
 
 function resolvedAction(extension: Extension, tabId = activeTabId) {

@@ -45,7 +45,6 @@ import { MAX_ATTACHMENT_TOTAL_BYTES, pickComposeAttachments } from "../services/
 import * as mailStore from "../services/mail-store.ts";
 import {
   IPC_WRITE_BUDGET_MS,
-  atMost,
   finishInBackground,
   runAsTask,
   settleWrite,
@@ -615,7 +614,7 @@ export function registerMailHandlers(): void {
       const labelId = labelIds?.[0] ?? "INBOX";
       const offset = pageToken ? Number.parseInt(pageToken, 10) || 0 : 0;
 
-      if (offset === 0) await atMost(reconcileUnread(accountId, labelId), 1000);
+      if (offset === 0) void reconcileUnread(accountId, labelId);
 
       mailSync.syncAccount(accountId);
 
@@ -715,6 +714,46 @@ export function registerMailHandlers(): void {
       console.log("[gmail:countCombinedMessages] error", { error: String(err) });
       throw err;
     }
+  });
+
+  handle("gmail:getCachedMessages", async (params: unknown) => {
+    const p = params as Record<string, unknown>;
+    const items = Array.isArray(p?.items)
+      ? (p.items as Array<{ accountId?: unknown; messageId?: unknown; threadId?: unknown }>)
+      : [];
+    const alias = asString(p?.alias)?.toLowerCase();
+    const messages: Array<{
+      accountId: string;
+      messageId: string;
+      detail: NonNullable<ReturnType<typeof mailStore.getMessageDetail>>;
+    }> = [];
+    const threads: Array<{
+      accountId: string;
+      threadId: string;
+      messages: ReturnType<typeof mailStore.getThreadMessages>;
+    }> = [];
+    const seenThreads = new Set<string>();
+    for (const item of items.slice(0, 20)) {
+      if (typeof item.accountId !== "string" || typeof item.messageId !== "string") continue;
+      const detail = mailStore.getMessageDetail(item.accountId, item.messageId);
+      if (detail) {
+        messages.push({ accountId: item.accountId, messageId: item.messageId, detail });
+      }
+      const tid =
+        typeof item.threadId === "string" && item.threadId ? item.threadId : item.messageId;
+      const tkey = `${item.accountId}:${tid}`;
+      if (!seenThreads.has(tkey)) {
+        seenThreads.add(tkey);
+        const thread =
+          providerKindOf(item.accountId) === "imap"
+            ? mailStore.getThreadForReading(item.accountId, tid, alias)
+            : mailStore.getThreadMessages(item.accountId, tid);
+        if (thread.length > 0) {
+          threads.push({ accountId: item.accountId, threadId: tid, messages: thread });
+        }
+      }
+    }
+    return { messages, threads };
   });
 
   handle("gmail:getMessage", async (params: unknown) => {

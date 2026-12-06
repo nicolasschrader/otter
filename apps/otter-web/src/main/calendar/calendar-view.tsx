@@ -178,7 +178,7 @@ export function CalendarView({
   const setPeek = useCalendar((s) => s.setPeek);
   const weekends = showWeekends || mode === "day";
   const days = visibleDays(mode, date, free, weekends, firstWeekday);
-  const buffer = mode === "month" ? 0 : Math.max(7, days.length * 3);
+  const buffer = mode === "month" ? 0 : 7;
   const strip = buffer
     ? Array.from({ length: days.length + buffer * 2 }, (_, i) =>
         stepDays(days[0], i - buffer, weekends),
@@ -228,8 +228,7 @@ export function CalendarView({
 
   const go = (by: number) => {
     select(null);
-    if (mode !== "month" && stepGrid.current) stepGrid.current(by * days.length);
-    else setDate(step(mode, date, by));
+    setDate(step(mode, date, by));
   };
   const openDay = (day: Date) => {
     select(null);

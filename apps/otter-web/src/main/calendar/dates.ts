@@ -109,30 +109,47 @@ export function step(mode: CalendarMode, date: Date, by: number): Date {
   return new Date(date.getFullYear(), date.getMonth() + by, 1);
 }
 
-export const weekdayShort = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short" });
+const WEEKDAY_SHORT_FMT = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const MONTH_TITLE_FMT = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+const TIME_24_FMT = new Intl.DateTimeFormat(undefined, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+const TIME_12_FMT = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+const HOUR_12_FMT = new Intl.DateTimeFormat(undefined, { hour: "numeric", hour12: true });
+const LOCALE_HOUR12 =
+  new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? false;
 
-export const monthTitle = (d: Date) =>
-  d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+export const weekdayShort = (d: Date) => WEEKDAY_SHORT_FMT.format(d);
+
+export const monthTitle = (d: Date) => MONTH_TITLE_FMT.format(d);
 
 function hour12(): boolean {
   const chosen = calendarPreferences().timeFormat;
   if (chosen !== "auto") return chosen === "12";
-  return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? false;
+  return LOCALE_HOUR12;
 }
 
 export function timeLabel(d: Date): string {
-  if (!hour12())
-    return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
-  return d
-    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true })
-    .replace(/:00(?=\s|$)/, "");
+  if (!hour12()) return TIME_24_FMT.format(d);
+  return TIME_12_FMT.format(d).replace(/:00(?=\s|$)/, "");
 }
 
+const HOUR_LABELS_12 = Array.from({ length: 24 }, (_, h) =>
+  HOUR_12_FMT.format(new Date(2000, 0, 1, h)),
+);
+const HOUR_LABELS_24 = Array.from({ length: 24 }, (_, h) =>
+  TIME_24_FMT.format(new Date(2000, 0, 1, h)),
+);
+
 export function hourLabel(hour: number): string {
-  const d = new Date(2000, 0, 1, hour);
-  return hour12()
-    ? d.toLocaleTimeString(undefined, { hour: "numeric", hour12: true })
-    : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+  const h = ((hour % 24) + 24) % 24;
+  return hour12() ? HOUR_LABELS_12[h]! : HOUR_LABELS_24[h]!;
 }
 
 export function durationLabel(ms: number): string {

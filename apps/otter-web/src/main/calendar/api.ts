@@ -9,7 +9,8 @@ import {
 import { ipc, task } from "@otter/client/bridge";
 import { track } from "@otter/client/usage";
 import { toast } from "@otter/ui/components/toast";
-import { DAY, addDays } from "./dates";
+import { DAY, addDays, startOfDay, stepDays, visibleDays, weekStart } from "./dates";
+import { calendarPreferences } from "./preferences";
 
 export type RsvpResponse = "accepted" | "declined" | "tentative";
 
@@ -135,6 +136,48 @@ export function useCalendarLists(accountIds: string[]) {
   });
 }
 
+/** Warms calendar lists and the current week's 4-week bucket on idle so opening Calendar is instant. */
+export async function prefetchCalendar(qc: QueryClient, accountIds: string[]): Promise<void> {
+  if (accountIds.length === 0) return;
+  const lists = await qc
+    .ensureQueryData({
+      queryKey: ["calendar", "lists", accountIds],
+      queryFn: () => ipc<AccountCalendars[]>("calendar:listCalendars", { accountIds }),
+      staleTime: Infinity,
+    })
+    .catch(() => null);
+  if (!lists) return;
+  const prefs = calendarPreferences();
+  const refs: CalendarRef[] = accountIds.flatMap((accountId) => {
+    const infos = lists.find((l) => l.accountId === accountId)?.calendars ?? [];
+    const groupHidden = prefs.shown[`group:${accountId}`] === false;
+    return infos
+      .filter((c) => {
+        const key = calendarKey({ accountId, calendarId: c.id });
+        return !groupHidden && (prefs.shown[key] ?? !c.hiddenByDefault);
+      })
+      .map((c) => ({ accountId, calendarId: c.id, writable: c.writable }));
+  });
+  if (refs.length === 0) return;
+  const today = startOfDay(new Date());
+  const firstWeekday = weekStart(prefs.weekStart);
+  const days = visibleDays("week", today, false, prefs.showWeekends, firstWeekday);
+  const buffer = 7;
+  const stripFirst = stepDays(days[0]!, -buffer, prefs.showWeekends);
+  const stripLast = stepDays(days[0]!, days.length + buffer - 1, prefs.showWeekends);
+  const from = stripFirst.getTime();
+  const to = addDays(stripLast, 1).getTime();
+  const bucketFrom = Math.floor((from - 7 * DAY) / BUCKET_MS) * BUCKET_MS;
+  const bucketTo = Math.ceil((to + 7 * DAY) / BUCKET_MS) * BUCKET_MS;
+  await qc
+    .prefetchQuery({
+      queryKey: rangeKey(refs, bucketFrom, bucketTo),
+      queryFn: () => fetchRange(refs, bucketFrom, bucketTo),
+      staleTime: fresh,
+    })
+    .catch(() => {});
+}
+
 export type BusyBlock = { start: string; end: string; title: string | null };
 
 type TeammateSchedule = {
@@ -248,15 +291,26 @@ const rangeKey = (refs: CalendarRef[], from: number, to: number) => [
 const fresh = (query: { state: { data?: Cached } }) =>
   query.state.data?.failed.length ? 0 : Infinity;
 
-/** The calendars' events in [from, to). */
+const BUCKET_MS = 28 * DAY;
+
+/** The calendars' events in [from, to), backed by 4-week cache buckets so week/day navigation hits memory. */
 export function useCalendarEvents(refs: CalendarRef[], from: number, to: number) {
-  return useQuery({
-    queryKey: rangeKey(refs, from, to),
-    queryFn: () => fetchRange(refs, from, to),
+  const bucketFrom = Math.floor((from - 7 * DAY) / BUCKET_MS) * BUCKET_MS;
+  const bucketTo = Math.ceil((to + 7 * DAY) / BUCKET_MS) * BUCKET_MS;
+  const query = useQuery({
+    queryKey: rangeKey(refs, bucketFrom, bucketTo),
+    queryFn: () => fetchRange(refs, bucketFrom, bucketTo),
     enabled: refs.length > 0,
     placeholderData: keepPreviousData,
     staleTime: fresh,
   });
+  const data = query.data
+    ? {
+        failed: query.data.failed,
+        events: query.data.events.filter((e) => e.endMs > from && e.startMs < to),
+      }
+    : undefined;
+  return { ...query, data };
 }
 
 function findCachedEvent(

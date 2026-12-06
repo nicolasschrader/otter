@@ -1,6 +1,6 @@
 import { ARCHIVE_LABEL_ID } from "@otter/contracts";
 
-import { platform, type SqlDatabase } from "../platform.ts";
+import { platform, type SqlDatabase, type SqlStatement } from "../platform.ts";
 import { ALL_MAIL_LABEL_ID } from "../types.ts";
 import { withPendingLabelIds, withPendingLabels } from "./pending-label-writes.ts";
 import type {
@@ -11,12 +11,40 @@ import type {
   ContactSuggestion,
 } from "../types.ts";
 
+const MAIL_SCHEMA_VERSION = 1;
+
 let db: SqlDatabase | null = null;
+const stmtCache = new WeakMap<SqlDatabase, Map<string, SqlStatement>>();
+
+function stmt(d: SqlDatabase, sql: string): SqlStatement {
+  let map = stmtCache.get(d);
+  if (!map) {
+    map = new Map();
+    stmtCache.set(d, map);
+  }
+  let s = map.get(sql);
+  if (!s) {
+    s = d.prepare(sql);
+    map.set(sql, s);
+  }
+  return s;
+}
+
+const SUMMARY_COLUMNS =
+  "m.accountId, m.id, m.threadId, m.fromName, m.fromEmail, m.toField, m.cc, m.subject, m.snippet, m.date, m.unread, m.starred, m.hasAttachments, m.labelIds";
 
 function getDb(): SqlDatabase {
-  if (db) return db;
-
   const handle = platform().database();
+  if (db === handle) return db;
+
+  const versionRow = handle.prepare("PRAGMA user_version").get() as
+    | { user_version?: number }
+    | undefined;
+  if (versionRow?.user_version === MAIL_SCHEMA_VERSION) {
+    db = handle;
+    return handle;
+  }
+
   handle.exec(`
     CREATE TABLE IF NOT EXISTS messages (
       accountId      TEXT NOT NULL,
@@ -224,6 +252,7 @@ function getDb(): SqlDatabase {
     handle.exec("INSERT INTO messages_fts(messages_fts) VALUES('rebuild');");
   }
 
+  handle.exec(`PRAGMA user_version = ${MAIL_SCHEMA_VERSION};`);
   db = handle;
   return handle;
 }
@@ -748,7 +777,7 @@ function threadPageQuery(pageSql: string, listed: boolean): string {
        WHERE 1 ${kept(listed, "t")}
        GROUP BY page.accountId, page.threadId
     )
-    SELECT m.*, agg.sortDate AS sortDate, agg.threadCount AS threadCount,
+    SELECT ${SUMMARY_COLUMNS}, agg.sortDate AS sortDate, agg.threadCount AS threadCount,
            agg.threadUnread AS threadUnread,
            agg.threadStarred AS threadStarred,
            -- CROSS JOIN pins the order: the thread's messages first (indexed by
@@ -799,7 +828,7 @@ function matchedPage(matchedSql: string, draftsView: boolean, listed: boolean): 
 }
 
 const hasStaleThreads = (d: SqlDatabase) =>
-  d.prepare("SELECT 1 FROM stale_threads LIMIT 1").get() !== undefined;
+  stmt(d, "SELECT 1 FROM stale_threads LIMIT 1").get() !== undefined;
 
 /**
  * Brings `thread_labels` up to date for the threads changed since: a row for each label a
@@ -928,20 +957,19 @@ export function getThreadsPage(
                     WHERE m.accountId = tl.accountId AND m.threadId = tl.threadId
                       ${inLabel} ${kept(listed, "m")} AND ${own.clause} LIMIT 1)`
     : "";
-  const rows = d
-    .prepare(
-      threadPageQuery(
-        `
+  const rows = stmt(
+    d,
+    threadPageQuery(
+      `
         SELECT tl.accountId AS accountId, tl.threadId AS threadId, tl.sortDate AS sortDate
           FROM thread_labels tl
          WHERE tl.accountId = ? AND tl.labelId = ? ${ownSql}
          ORDER BY tl.sortDate DESC, tl.threadId DESC
          LIMIT ? OFFSET ?
       `,
-        listed,
-      ),
-    )
-    .all(accountId, labelId, ...(own?.params ?? []), limit + 1, offset) as unknown as ThreadRow[];
+      listed,
+    ),
+  ).all(accountId, labelId, ...(own?.params ?? []), limit + 1, offset) as unknown as ThreadRow[];
 
   const hasMore = rows.length > limit;
   return { messages: rows.slice(0, limit).map(rowToThreadSummary), hasMore };
@@ -1013,11 +1041,10 @@ export function getThreadForReading(
   threadId: string,
   alias?: string,
 ): MessageSummary[] {
-  const rows = getDb()
-    .prepare(
-      "SELECT * FROM messages WHERE accountId = ? AND threadId = ? ORDER BY date ASC, id ASC",
-    )
-    .all(accountId, threadId) as unknown as MessageRow[];
+  const rows = stmt(
+    getDb(),
+    `SELECT ${SUMMARY_COLUMNS}, m.deliveredTo, m.messageIdHeader FROM messages m WHERE m.accountId = ? AND m.threadId = ? ORDER BY m.date ASC, m.id ASC`,
+  ).all(accountId, threadId) as unknown as MessageRow[];
   const shown = new Map<string, { row: MessageRow; unread: boolean }>();
   for (const row of rows) {
     const key = row.messageIdHeader ?? row.id;
@@ -1105,11 +1132,10 @@ export function getThreadSummaries(accountId: string, threadIds: string[]): Mess
 
 export function getThreadMessages(accountId: string, threadId: string): MessageSummary[] {
   const d = getDb();
-  const rows = d
-    .prepare(
-      "SELECT * FROM messages WHERE accountId = ? AND threadId = ? ORDER BY date ASC, id ASC",
-    )
-    .all(accountId, threadId) as unknown as MessageRow[];
+  const rows = stmt(
+    d,
+    `SELECT ${SUMMARY_COLUMNS} FROM messages m WHERE m.accountId = ? AND m.threadId = ? ORDER BY m.date ASC, m.id ASC`,
+  ).all(accountId, threadId) as unknown as MessageRow[];
   return rows.map(rowToSummary);
 }
 
@@ -1129,9 +1155,10 @@ export function deleteThread(accountId: string, threadId: string): void {
 
 export function getMessageDetail(accountId: string, messageId: string): MessageDetail | null {
   const d = getDb();
-  const row = d
-    .prepare("SELECT * FROM messages WHERE accountId = ? AND id = ?")
-    .get(accountId, messageId) as unknown as MessageRow | undefined;
+  const row = stmt(d, "SELECT * FROM messages WHERE accountId = ? AND id = ?").get(
+    accountId,
+    messageId,
+  ) as unknown as MessageRow | undefined;
   if (!row || row.detailFetched !== 1) return null;
   return rowToDetail(row);
 }
@@ -1639,14 +1666,15 @@ export function searchMessages(
     conds.push("m.date >= ?");
     params.push(Date.now() - scope.withinDays * 86_400_000);
   }
-  const rows = d
-    .prepare(`
-      SELECT m.* FROM messages m
+  const rows = stmt(
+    d,
+    `
+      SELECT ${SUMMARY_COLUMNS} FROM messages m
       WHERE ${conds.join(" AND ")}
       ORDER BY m.date DESC
       LIMIT ? OFFSET ?
-    `)
-    .all(...params, limit + 1, offset) as unknown as MessageRow[];
+    `,
+  ).all(...params, limit + 1, offset) as unknown as MessageRow[];
   const hasMore = rows.length > limit;
   return { messages: rows.slice(0, limit).map(rowToSummary), hasMore };
 }

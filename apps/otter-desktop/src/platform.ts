@@ -29,12 +29,16 @@ async function writeFileAtomic(file: string, data: Uint8Array | string): Promise
 
 const SECRETS_FILE = "secrets.json";
 
+let secretsCache: Record<string, string> | null = null;
+let secretsLoad: Promise<Record<string, string>> | null = null;
+
 /** One change to secrets.json at a time, so two can't each write over the other's. */
 let secretsQueue: Promise<unknown> = Promise.resolve();
 function changeSecrets(change: (secrets: Record<string, string>) => Promise<boolean>) {
   const next = secretsQueue.then(async () => {
-    const secrets = await readSecrets();
+    const secrets = { ...(await readSecrets()) };
     if (await change(secrets)) {
+      secretsCache = secrets;
       await writeFileAtomic(path.join(home(), SECRETS_FILE), JSON.stringify(secrets, null, 2));
     }
   });
@@ -43,20 +47,43 @@ function changeSecrets(change: (secrets: Record<string, string>) => Promise<bool
 }
 
 async function readSecrets(): Promise<Record<string, string>> {
-  try {
-    return JSON.parse(await fs.readFile(path.join(home(), SECRETS_FILE), "utf-8")) as Record<
-      string,
-      string
-    >;
-  } catch {
-    return {};
-  }
+  if (secretsCache) return secretsCache;
+  secretsLoad ??= fs
+    .readFile(path.join(home(), SECRETS_FILE), "utf-8")
+    .then((raw) => JSON.parse(raw) as Record<string, string>)
+    .catch(() => ({}))
+    .then((loaded) => {
+      secretsCache = loaded;
+      secretsLoad = null;
+      return loaded;
+    });
+  return secretsLoad;
 }
+
+let activeDatabase: DatabaseSync | null = null;
 
 function openDatabase(): SqlDatabase {
   const db = new DatabaseSync(path.join(home(), "mail-cache.db"));
-  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA temp_store = MEMORY;
+    PRAGMA cache_size = -16000;
+    PRAGMA mmap_size = 134217728;
+    PRAGMA busy_timeout = 5000;
+  `);
+  activeDatabase = db;
   return db as unknown as SqlDatabase;
+}
+
+export function closeDesktopDatabase(): void {
+  if (!activeDatabase) return;
+  try {
+    activeDatabase.close();
+  } catch {
+    // Best-effort close on shutdown.
+  }
+  activeDatabase = null;
 }
 
 export const resumeListeners = new Set<() => void>();

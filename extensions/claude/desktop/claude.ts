@@ -2,21 +2,19 @@ import { execFile } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import {
-  deleteSession as sdkDeleteSession,
-  getSessionMessages,
-  listSessions as sdkListSessions,
-  query,
-  type CanUseTool,
-  type EffortLevel,
-  type Options as ClaudeOptions,
-  type PermissionMode,
-  type PermissionResult,
-  type PermissionUpdate,
-  type Query,
-  type SDKMessage,
-  type SDKUserMessage,
+import type {
+  CanUseTool,
+  EffortLevel,
+  Options as ClaudeOptions,
+  PermissionMode,
+  PermissionResult,
+  PermissionUpdate,
+  Query,
+  SDKMessage,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+
+const loadClaudeSdk = () => import("@anthropic-ai/claude-agent-sdk");
 import fs from "node:fs/promises";
 import {
   AGENT_INSTRUCTIONS,
@@ -480,6 +478,7 @@ async function openSession(
     },
   };
 
+  const { query } = await loadClaudeSdk();
   Object.assign(session, {
     sessionId: id,
     query: query({ prompt: prompts, options }),
@@ -601,6 +600,7 @@ type ProbeResult = {
 };
 
 async function probe(settings: ClaudeSettings): Promise<ProbeResult> {
+  const { query } = await loadClaudeSdk();
   const abort = new AbortController();
   const q = query({
     prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
@@ -828,6 +828,7 @@ export function createClaude(): ChatProvider<ClaudeSettings> {
     },
 
     async listSessions(_settings, limit): Promise<ChatSession[]> {
+      const { listSessions: sdkListSessions } = await loadClaudeSdk();
       const sessionsInfo = await sdkListSessions({
         dir: await agentWorkspace(),
         limit,
@@ -843,6 +844,7 @@ export function createClaude(): ChatProvider<ClaudeSettings> {
     },
 
     async readSession(_settings, sessionId): Promise<ChatSessionMessage[]> {
+      const { getSessionMessages } = await loadClaudeSdk();
       const messages = await getSessionMessages(sessionId, {
         dir: await agentWorkspace(),
       });
@@ -888,6 +890,7 @@ export function createClaude(): ChatProvider<ClaudeSettings> {
     async deleteSession(_settings, sessionId) {
       const live = sessions.get(sessionId);
       if (live) closeSession(sessions, live);
+      const { deleteSession: sdkDeleteSession } = await loadClaudeSdk();
       await sdkDeleteSession(sessionId, { dir: await agentWorkspace() });
     },
 

@@ -543,8 +543,17 @@ async function loadChats(): Promise<void> {
 
 /** Loads under way: whoever asks while one is going waits for it, so nothing is added to a chat it then replaces. */
 const loading = new Map<string, Promise<void>>();
+const MAX_HYDRATED_CHATS = 8;
+const hydratedOrder: string[] = [];
+
+function touchHydrated(id: string): void {
+  const idx = hydratedOrder.indexOf(id);
+  if (idx >= 0) hydratedOrder.splice(idx, 1);
+  hydratedOrder.push(id);
+}
 
 export function loadChat(id: string): Promise<void> {
+  touchHydrated(id);
   let load = loading.get(id);
   if (!load) {
     load = readChat(id).finally(() => loading.delete(id));
@@ -556,13 +565,30 @@ export function loadChat(id: string): Promise<void> {
 async function readChat(id: string): Promise<void> {
   const chat = await chatsApi.get(id);
   if (!chat) return;
-  set((s) => ({
-    conversations: s.conversations.map((c) =>
-      c.id === id && !c.loaded
-        ? asLoaded({ ...chat, loaded: true, openRequest: c.openRequest })
-        : c,
-    ),
-  }));
+  touchHydrated(id);
+  set((s) => {
+    const evict = new Set<string>();
+    while (hydratedOrder.length > MAX_HYDRATED_CHATS) {
+      const oldest = hydratedOrder.shift()!;
+      if (oldest !== id && oldest !== s.activeId && !s.runs[oldest]) {
+        evict.add(oldest);
+      } else {
+        hydratedOrder.push(oldest);
+        break;
+      }
+    }
+    return {
+      conversations: s.conversations.map((c) => {
+        if (c.id === id && !c.loaded) {
+          return asLoaded({ ...chat, loaded: true, openRequest: c.openRequest });
+        }
+        if (evict.has(c.id) && c.loaded) {
+          return asLoaded({ ...c, turns: [], loaded: false });
+        }
+        return c;
+      }),
+    };
+  });
 }
 
 function patchConversation(id: string, fn: (c: Conversation) => Conversation): void {

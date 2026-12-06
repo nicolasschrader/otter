@@ -18,7 +18,6 @@ import { focusedBrowserPage } from "@otter/browser/main";
 import { setupBrowser } from "./browser.ts";
 import { embedDriveContent } from "./services/drive-content.ts";
 import { parseMailtoUrl, setPendingMailto } from "./services/mailto-target.ts";
-import { initUpdates } from "./updates.ts";
 import { stepHistory } from "./windows/history-buttons.ts";
 import { setSettingsTarget } from "./windows/settings-window.ts";
 import {
@@ -318,24 +317,30 @@ void app.whenReady().then(async () => {
 
   restoreThemeSource();
   hostOS.prepareSecrets();
-  handleRendererProtocol();
-  embedDriveContent();
-  app.setAboutPanelOptions({
-    applicationName: app.getName(),
-    applicationVersion: app.getVersion(),
-  });
-
-  setupBrowser();
-  // The window loads while the backend starts: the preload holds its invokes until it's ready.
+  // Fork the backend utility process before creating the BrowserWindow so Node/SQLite/core
+  // initialize on another core in parallel with Chromium window + Liquid Glass setup.
   const backendStarted = startBackend();
+  handleRendererProtocol();
   registerHandlers();
-  setupApplicationMenu();
-  initUpdates();
   allowWindows();
-  hostOS.showInTray(() => void focusMainWindow());
+
   createMainWindow(app.isPackaged && hostOS.launchedAtLogin()).catch((error: unknown) =>
     logger.error("main", "Failed to create main window", error),
   );
+
+  setImmediate(() => {
+    embedDriveContent();
+    setupBrowser();
+    setupApplicationMenu();
+    app.setAboutPanelOptions({
+      applicationName: app.getName(),
+      applicationVersion: app.getVersion(),
+    });
+    hostOS.showInTray(() => void focusMainWindow());
+    void import("./updates.ts")
+      .then(({ initUpdates }) => initUpdates())
+      .catch((error: unknown) => logger.error("main", "Failed to initialize updates", error));
+  });
 
   await backendStarted;
   const startupSettings = (await invokeBackend("settings:get")) as AppSettings;

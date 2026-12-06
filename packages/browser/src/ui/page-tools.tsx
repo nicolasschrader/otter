@@ -213,6 +213,10 @@ const size = (bytes: number) =>
 const act = (id: number, action: string) =>
   void desktopBridge().invoke("browser:downloadAction", { id, action });
 
+let downloadSubscribers = 0;
+let stopDownloadListeners: (() => void) | null = null;
+const downloadOpenListeners = new Set<() => void>();
+
 /** The toolbar's downloads, Chrome's bubble: there once something's downloaded, open as one starts. */
 export function DownloadsButton() {
   const queryClient = useQueryClient();
@@ -222,13 +226,28 @@ export function DownloadsButton() {
   });
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    const offs = [
-      desktopBridge().on("browser:downloadsChanged", () => {
-        void queryClient.invalidateQueries({ queryKey: DOWNLOADS_KEY });
-      }),
-      desktopBridge().on("browser:downloadStarted", () => setOpen(true)),
-    ];
-    return () => offs.forEach((off) => off());
+    const onStarted = () => setOpen(true);
+    downloadOpenListeners.add(onStarted);
+    downloadSubscribers++;
+    if (downloadSubscribers === 1) {
+      const offs = [
+        desktopBridge().on("browser:downloadsChanged", () => {
+          void queryClient.invalidateQueries({ queryKey: DOWNLOADS_KEY });
+        }),
+        desktopBridge().on("browser:downloadStarted", () => {
+          for (const listener of downloadOpenListeners) listener();
+        }),
+      ];
+      stopDownloadListeners = () => {
+        offs.forEach((off) => off());
+        stopDownloadListeners = null;
+      };
+    }
+    return () => {
+      downloadOpenListeners.delete(onStarted);
+      downloadSubscribers--;
+      if (downloadSubscribers === 0) stopDownloadListeners?.();
+    };
   }, [queryClient]);
   const list = downloads.data ?? [];
   if (list.length === 0) return null;

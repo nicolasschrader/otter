@@ -54,6 +54,41 @@ export default defineConfig(({ command }) => ({
             );
       },
     },
+    {
+      name: "otter-preload-startup",
+      apply: "build",
+      transformIndexHtml: {
+        order: "post",
+        handler(html, ctx) {
+          if (!ctx.bundle) return html;
+          const byFile = new Map<
+            string,
+            { fileName: string; imports?: string[]; facadeModuleId?: string | null }
+          >();
+          for (const item of Object.values(ctx.bundle)) {
+            if (item.type === "chunk") byFile.set(item.fileName, item);
+          }
+          const roots = [...byFile.values()].filter(
+            (chunk) =>
+              chunk.facadeModuleId?.endsWith("/src/main/app.tsx") ||
+              chunk.facadeModuleId?.endsWith("/src/main/client-host.ts"),
+          );
+          const preloads = new Set<string>();
+          const visit = (fileName: string) => {
+            if (preloads.has(fileName)) return;
+            preloads.add(fileName);
+            const chunk = byFile.get(fileName);
+            for (const dep of chunk?.imports ?? []) visit(dep);
+          };
+          for (const root of roots) visit(root.fileName);
+          const tags = [...preloads]
+            .filter((file) => !html.includes(`/${file}`))
+            .map((file) => `    <link rel="modulepreload" crossorigin href="/${file}">`)
+            .join("\n");
+          return tags ? html.replace("</head>", `${tags}\n  </head>`) : html;
+        },
+      },
+    },
     demoMailboxes(),
     thirdPartyLicensesPlugin({
       bundleName: "otter-web",
@@ -112,6 +147,47 @@ export default defineConfig(({ command }) => ({
           new URL("./todoist-callback/index.html", import.meta.url),
         ),
         main: NodeURL.fileURLToPath(new URL("./index.html", import.meta.url)),
+      },
+      output: {
+        codeSplitting: {
+          minSize: 50_000,
+          groups: [
+            {
+              name: "vendor-react",
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler|@tanstack|zustand)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor-ui",
+              test: /[\\/]node_modules[\\/](@base-ui|lucide-react|@floating-ui)[\\/]/,
+              priority: 15,
+            },
+            {
+              // Consolidate shared startup modules imported by 2+ chunks into one chunk instead of
+              // 25+ tiny micro-chunks, while keeping heavy on-demand chunks strictly separate.
+              name: "app-shared",
+              minShareCount: 2,
+              test(id) {
+                if (
+                  /[\\/]node_modules[\\/](@tiptap|prosemirror|orderedmap|rope-sequence|w3c-keyname|linkifyjs|pdfjs-dist|@e965[\\/]xlsx|libphonenumber-js|@sqlite\.org)[\\/]/.test(
+                    id,
+                  )
+                ) {
+                  return false;
+                }
+                if (
+                  /[\\/](packages[\\/]core|apps[\\/]otter-web[\\/](index\.html|todoist-callback|src[\\/](web[\\/]|main[\\/](index\.tsx|settings[\\/]|onboarding[\\/]|mail[\\/](rich-text|new-message-view|draft-editor|pdf-viewer)))))/.test(
+                    id,
+                  )
+                ) {
+                  return false;
+                }
+                return true;
+              },
+              priority: 5,
+            },
+          ],
+        },
       },
     },
   },

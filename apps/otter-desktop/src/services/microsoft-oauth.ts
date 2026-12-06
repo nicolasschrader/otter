@@ -74,9 +74,18 @@ async function readStore(): Promise<Map<string, StoredTokens>> {
   const store = new Map<string, StoredTokens>();
   try {
     const file = JSON.parse(await fs.readFile(tokenFilePath(), "utf-8")) as TokenFile;
-    for (const [accountId, sealed] of Object.entries(file.accounts ?? {})) {
+    const entries = Object.entries(file.accounts ?? {});
+    if (entries.length === 0) return store;
+    const plains = await requestMain("unsealMany", { items: entries.map(([, sealed]) => sealed) });
+    for (let i = 0; i < entries.length; i++) {
+      const accountId = entries[i]![0];
+      const plain = plains[i];
+      if (!plain) {
+        logger.warn("oauth", "Couldn't load stored Microsoft sign-in", { accountId });
+        continue;
+      }
       try {
-        store.set(accountId, JSON.parse(await requestMain("unseal", { sealed })) as StoredTokens);
+        store.set(accountId, JSON.parse(plain) as StoredTokens);
       } catch (err) {
         logger.warn("oauth", "Couldn't load stored Microsoft sign-in", {
           accountId,

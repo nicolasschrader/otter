@@ -13,6 +13,9 @@ import {
 import { SnoozeButton } from "./mail-schedule";
 import {
   Fragment,
+  Suspense,
+  lazy,
+  memo,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -21,6 +24,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
+import { useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { Popover } from "@base-ui/react/popover";
 import { Dialog } from "@otter/ui/components/dialog";
 import { EmptyState } from "@otter/ui/components/empty-state";
@@ -113,9 +117,8 @@ import {
 } from "@otter/client/mail/reply";
 import { useCommandHandlers } from "../keybindings/dispatch";
 import { ShortcutText, useShortcutLabel } from "../keybindings/store";
-import { RichTextArea, textToHtml, type RichTextRef } from "./rich-text";
+import type { RichTextRef } from "./rich-text";
 import { RecipientInput } from "./recipient-input";
-import { FromPicker } from "./new-message-view";
 import { addressesOf, chosenAddress, ownAddress, replyAddress } from "@otter/client/mail/send-from";
 import { signatureFor, type AliasMailboxEntry } from "@otter/client/mail/alias-mailboxes";
 import {
@@ -129,8 +132,22 @@ import {
   loadMessageAttachments,
 } from "./compose-attachments";
 import type { QuoteContext } from "@otter/client/agents/chat-context";
-import { DraftEditor } from "./draft-editor";
 import { draftStatus, useDraftAutosave } from "@otter/client/mail/use-draft-autosave";
+
+const RichTextArea = lazy(() => import("./rich-text").then((m) => ({ default: m.RichTextArea })));
+const FromPicker = lazy(() =>
+  import("./new-message-view").then((m) => ({ default: m.FromPicker })),
+);
+const DraftEditor = lazy(() => import("./draft-editor").then((m) => ({ default: m.DraftEditor })));
+
+function textToHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/\n/g, "<br>");
+}
 import type {
   ComposeAttachment,
   MailLabel,
@@ -142,7 +159,13 @@ import { openLink } from "@otter/browser/ui/store";
 import { AttachmentPreview, type PreviewFile } from "./attachment-preview";
 import { attachmentPreview } from "@otter/client/file-preview";
 import { isModClick } from "../keybindings/keys";
-import { loadPhoneFinder, markPhones, usePhoneFinder, type FindPhones } from "./phone-numbers";
+import {
+  hasPhoneCandidate,
+  loadPhoneFinder,
+  markPhones,
+  usePhoneFinder,
+  type FindPhones,
+} from "./phone-numbers";
 import { usePhoneMenu, type PhoneAt } from "./phone-menu";
 import { followFrameWheel } from "../history-swipe";
 import { Button, IconButton } from "@otter/ui/components/button";
@@ -255,24 +278,47 @@ function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
  */
 function adaptForDarkCanvas(doc: Document | null | undefined) {
   if (!doc?.body) return;
+  const onCanvasCache = new WeakMap<Element, boolean>();
   const onCanvas = (start: Element): boolean => {
+    const cached = onCanvasCache.get(start);
+    if (cached !== undefined) return cached;
+    const chain: Element[] = [];
     let node: Element | null = start;
+    let result = true;
     while (node && node !== doc.documentElement) {
+      const hit = onCanvasCache.get(node);
+      if (hit !== undefined) {
+        result = hit;
+        break;
+      }
+      chain.push(node);
       const style = getComputedStyle(node);
-      if (style.backgroundImage !== "none") return false;
+      if (style.backgroundImage !== "none") {
+        result = false;
+        break;
+      }
       const bg = parseRgb(style.backgroundColor);
-      if (bg && bg.a > 0.05) return false;
+      if (bg && bg.a > 0.05) {
+        result = false;
+        break;
+      }
       node = node.parentElement;
     }
-    return true;
+    for (const el of chain) onCanvasCache.set(el, result);
+    return result;
   };
+  const updates: Array<[HTMLElement, string]> = [];
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT);
   let node: Node | null;
   while ((node = walker.nextNode())) {
     const element = node as HTMLElement;
-    const hasOwnText = Array.from(element.childNodes).some(
-      (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 0,
-    );
+    let hasOwnText = false;
+    for (let child = element.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim().length > 0) {
+        hasOwnText = true;
+        break;
+      }
+    }
     if (!hasOwnText) continue;
     const color = parseRgb(getComputedStyle(element).color);
     if (!color || color.a < 0.05) continue;
@@ -281,30 +327,54 @@ function adaptForDarkCanvas(doc: Document | null | undefined) {
     const [h, sat, l] = rgbToHsl(color.r, color.g, color.b);
     const lightness = Math.min(0.9, Math.max(0.72, 1 - l));
     const hsl = `hsl(${Math.round(h * 360)} ${Math.round(sat * 85)}% ${Math.round(lightness * 100)}%)`;
+    updates.push([element, hsl]);
+  }
+  for (const [element, hsl] of updates) {
     element.style.setProperty("color", hsl, "important");
   }
 }
 
 function fixLightOnLightText(doc: Document | null | undefined) {
   if (!doc?.body) return;
+  const bgCache = new WeakMap<Element, number | null>();
   const paintedBg = (start: Element): number | null => {
+    if (bgCache.has(start)) return bgCache.get(start) ?? null;
+    const chain: Element[] = [];
     let node: Element | null = start;
+    let result: number | null = null;
     while (node && node !== doc.documentElement) {
+      if (bgCache.has(node)) {
+        result = bgCache.get(node) ?? null;
+        break;
+      }
+      chain.push(node);
       const style = getComputedStyle(node);
-      if (style.backgroundImage !== "none") return null;
+      if (style.backgroundImage !== "none") {
+        result = null;
+        break;
+      }
       const bg = parseRgb(style.backgroundColor);
-      if (bg && bg.a > 0.5) return relativeLuminance(bg.r, bg.g, bg.b);
+      if (bg && bg.a > 0.5) {
+        result = relativeLuminance(bg.r, bg.g, bg.b);
+        break;
+      }
       node = node.parentElement;
     }
-    return null;
+    for (const el of chain) bgCache.set(el, result);
+    return result;
   };
+  const updates: HTMLElement[] = [];
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT);
   let node: Node | null;
   while ((node = walker.nextNode())) {
     const element = node as HTMLElement;
-    const hasOwnText = Array.from(element.childNodes).some(
-      (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 0,
-    );
+    let hasOwnText = false;
+    for (let child = element.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim().length > 0) {
+        hasOwnText = true;
+        break;
+      }
+    }
     if (!hasOwnText) continue;
     const color = parseRgb(getComputedStyle(element).color);
     if (!color || color.a < 0.05) continue;
@@ -313,6 +383,9 @@ function fixLightOnLightText(doc: Document | null | undefined) {
     const text = relativeLuminance(color.r, color.g, color.b);
     const contrast = (Math.max(text, bg) + 0.05) / (Math.min(text, bg) + 0.05);
     if (contrast >= 3) continue;
+    updates.push(element);
+  }
+  for (const element of updates) {
     element.style.setProperty("color", "#1f1f1f", "important");
   }
 }
@@ -381,33 +454,59 @@ function parseRgb(value: string): { r: number; g: number; b: number; a: number }
  */
 function fixWhiteOnWhiteText(doc: Document | null | undefined) {
   if (!doc?.body) return;
+  const lumCache = new WeakMap<Element, number>();
   const effectiveBgLuminance = (start: Element): number => {
+    const cached = lumCache.get(start);
+    if (cached !== undefined) return cached;
+    const chain: Element[] = [];
     let node: Element | null = start;
+    let result = 1;
     while (node && node !== doc.documentElement) {
+      const hit = lumCache.get(node);
+      if (hit !== undefined) {
+        result = hit;
+        break;
+      }
+      chain.push(node);
       const style = getComputedStyle(node);
       // A background image (hero banner, etc.) could be dark under white text
       // legitimately — we can't sample its pixels, so leave the text alone
       // rather than risk turning readable white-on-photo into unreadable
       // dark-on-photo.
-      if (style.backgroundImage !== "none") return 0;
+      if (style.backgroundImage !== "none") {
+        result = 0;
+        break;
+      }
       const bg = parseRgb(style.backgroundColor);
-      if (bg && bg.a > 0.05) return relativeLuminance(bg.r, bg.g, bg.b);
+      if (bg && bg.a > 0.05) {
+        result = relativeLuminance(bg.r, bg.g, bg.b);
+        break;
+      }
       node = node.parentElement;
     }
-    return 1;
+    for (const el of chain) lumCache.set(el, result);
+    return result;
   };
+  const updates: HTMLElement[] = [];
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT);
   let el: Node | null;
   while ((el = walker.nextNode())) {
     const element = el as HTMLElement;
-    const hasOwnText = Array.from(element.childNodes).some(
-      (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 0,
-    );
+    let hasOwnText = false;
+    for (let child = element.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim().length > 0) {
+        hasOwnText = true;
+        break;
+      }
+    }
     if (!hasOwnText) continue;
     const color = parseRgb(getComputedStyle(element).color);
     if (!color) continue;
     if (relativeLuminance(color.r, color.g, color.b) < 0.85) continue;
     if (effectiveBgLuminance(element) < 0.85) continue;
+    updates.push(element);
+  }
+  for (const element of updates) {
     element.style.setProperty("color", "#1f1f1f", "important");
   }
 }
@@ -567,7 +666,11 @@ function HtmlBody({
 
     const mountedAt = performance.now();
     let sized = false;
-    const fit = () => {
+    let lastHeight = 0;
+    let bodyMarginBottom = 0;
+    let fitRaf = 0;
+    const fitNow = () => {
+      fitRaf = 0;
       const doc = iframe.contentDocument;
       const body = doc?.body;
       if (!doc || !body) return;
@@ -576,15 +679,15 @@ function HtmlBody({
       // the margins; the body's scrollHeight what overflows it (a template's `height: 100%`).
       const h = Math.ceil(
         Math.max(
-          doc.documentElement.getBoundingClientRect().height,
-          body.getBoundingClientRect().top +
-            (doc.defaultView?.scrollY ?? 0) +
-            body.scrollHeight +
-            parseFloat(getComputedStyle(body).marginBottom),
+          doc.documentElement.offsetHeight,
+          body.offsetTop + body.scrollHeight + bodyMarginBottom,
         ),
       );
       if (h <= 0) return;
-      iframe.style.height = h + "px";
+      if (h !== lastHeight) {
+        lastHeight = h;
+        iframe.style.height = h + "px";
+      }
       if (!sized) {
         sized = true;
         console.log("[MessageBody:sized]", {
@@ -593,11 +696,16 @@ function HtmlBody({
         });
       }
     };
+    const fit = () => {
+      if (fitRaf) return;
+      fitRaf = requestAnimationFrame(fitNow);
+    };
 
     const wire = () => {
       const doc = iframe.contentDocument;
       if (!doc?.body || doc === wired) return;
       wired = doc;
+      bodyMarginBottom = parseFloat(getComputedStyle(doc.body).marginBottom) || 0;
       ro?.disconnect();
       ro = new ResizeObserver(fit);
       ro.observe(doc.body);
@@ -699,9 +807,19 @@ function HtmlBody({
           iframe.contentWindow?.history.replaceState(null, "", " ");
         });
       }
-      void loadPhoneFinder().then((find) => {
-        if (!stopped && wired === doc) markPhones(doc, find);
-      });
+      if (hasPhoneCandidate(doc.body.textContent ?? "")) {
+        const markLater = () => {
+          if (stopped || wired !== doc) return;
+          void loadPhoneFinder().then((find) => {
+            if (!stopped && wired === doc) markPhones(doc, find);
+          });
+        };
+        if ("requestIdleCallback" in window) {
+          window.requestIdleCallback(markLater, { timeout: 500 });
+        } else {
+          setTimeout(markLater, 100);
+        }
+      }
       doc.addEventListener("click", (e) => {
         const target = e.target as Element | null;
         const phone = target?.closest?.<HTMLElement>("[data-otter-phone], a[href^='tel:' i]");
@@ -769,37 +887,40 @@ function HtmlBody({
         doc.addEventListener("mouseup", report);
         doc.addEventListener("selectionchange", report);
       }
-      fit();
+      fitNow();
     };
 
     // srcdoc parsing is async with no event we can subscribe to before the
     // document exists, so spin on frames until it shows up (1–2 frames)…
+    let spinRaf = 0;
     const spin = () => {
       if (stopped) return;
       wire();
-      if (!wired) requestAnimationFrame(spin);
+      if (!wired) spinRaf = requestAnimationFrame(spin);
     };
-    requestAnimationFrame(spin);
+    spinRaf = requestAnimationFrame(spin);
 
-    let ticks = 0;
-    const poll = setInterval(() => {
+    // One short fallback fit for late-loading web fonts or inline layout shifts;
+    // ResizeObserver and image `load` events handle everything after that.
+    const lateFit = setTimeout(() => {
+      if (stopped) return;
       wire();
-      if (ticks < 8) {
-        adaptColorsForEffect.current(iframe.contentDocument);
-      }
       fit();
-      if (++ticks >= 40) clearInterval(poll);
-    }, 250);
+    }, 300);
 
     const onLoad = () => {
+      const wasWired = wired === iframe.contentDocument;
       wire();
+      if (!wasWired) adaptColorsForEffect.current(iframe.contentDocument);
       fit();
     };
     iframe.addEventListener("load", onLoad);
 
     return () => {
       stopped = true;
-      clearInterval(poll);
+      cancelAnimationFrame(spinRaf);
+      if (fitRaf) cancelAnimationFrame(fitRaf);
+      clearTimeout(lateFit);
       ro?.disconnect();
       iframe.removeEventListener("load", onLoad);
     };
@@ -1943,13 +2064,15 @@ function InlineComposer({
           <>
             {account && fromAddress && (ownAddresses.length > 1 || sender?.unavailable) ? (
               <ComposerField label="From">
-                <FromPicker
-                  accounts={[account]}
-                  value={account}
-                  address={fromAddress}
-                  unavailable={sender?.unavailable}
-                  onChange={(_, address) => setPickedAddress(address)}
-                />
+                <Suspense fallback={null}>
+                  <FromPicker
+                    accounts={[account]}
+                    value={account}
+                    address={fromAddress}
+                    unavailable={sender?.unavailable}
+                    onChange={(_, address) => setPickedAddress(address)}
+                  />
+                </Suspense>
               </ComposerField>
             ) : null}
             <ComposerField
@@ -1982,15 +2105,17 @@ function InlineComposer({
             ) : null}
           </>
         ) : null}
-        <RichTextArea
-          ref={editorRef}
-          placeholder={placeholder}
-          ariaLabel={INLINE_MODE_LABEL[mode]}
-          onTextChange={setText}
-          minHeightClass="min-h-[120px]"
-          maxHeightClass="max-h-[45vh]"
-          signatureHTML={account ? signatureFor(account, fromAddress) : undefined}
-        />
+        <Suspense fallback={null}>
+          <RichTextArea
+            ref={editorRef}
+            placeholder={placeholder}
+            ariaLabel={INLINE_MODE_LABEL[mode]}
+            onTextChange={setText}
+            minHeightClass="min-h-[120px]"
+            maxHeightClass="max-h-[45vh]"
+            signatureHTML={account ? signatureFor(account, fromAddress) : undefined}
+          />
+        </Suspense>
         <AttachmentChips
           attachments={attachments}
           onRemove={(i) => setAttachments((prev) => (prev ?? []).filter((_, j) => j !== i))}
@@ -2038,6 +2163,28 @@ function ReaderShell({
   );
 }
 
+function findCachedThreadId(qc: QueryClient, accountId: string, messageId: string): string | null {
+  for (const prefix of [
+    ["gmail:messages", accountId],
+    ["gmail:combinedMessages"],
+    ["gmail:searchMessages"],
+    ["gmail-search"],
+  ] as const) {
+    for (const [, data] of qc.getQueriesData<InfiniteData<{ messages: MessageSummary[] }>>({
+      queryKey: prefix,
+    })) {
+      if (!data?.pages) continue;
+      for (const page of data.pages) {
+        const hit = page.messages.find(
+          (m) => m.id === messageId && (!m.accountId || m.accountId === accountId),
+        );
+        if (hit) return hit.threadId || hit.id;
+      }
+    }
+  }
+  return null;
+}
+
 function bandLayout(w: { reader: number; leading: number; actions: number; title: number }) {
   return {
     compactActions: w.reader < 36 * 16,
@@ -2046,7 +2193,7 @@ function bandLayout(w: { reader: number; leading: number; actions: number; title
   };
 }
 
-export function MessageReader({
+export const MessageReader = memo(function MessageReader({
   accountId,
   messageId,
   listLabelId = null,
@@ -2077,11 +2224,14 @@ export function MessageReader({
   // renders outside this element.
   // Only what the widths decide is state: the reader re-renders when that changes, not on
   // every frame of a panel sliding beside it.
-  const widths = useRef({ reader: Infinity, leading: 0, actions: 0, title: 0 });
-  const [band, setBand] = useState(() =>
-    bandLayout({ reader: Infinity, leading: 0, actions: 0, title: 0 }),
-  );
-  const relayout = () =>
+  const widths = useRef({ reader: 0, leading: 0, actions: 0, title: 0 });
+  const [band, setBand] = useState({
+    compactActions: false,
+    titleInBand: false,
+    summaryFits: false,
+  });
+  const relayout = () => {
+    if (widths.current.reader <= 0) return;
     setBand((prev) => {
       const next = bandLayout(widths.current);
       return next.compactActions === prev.compactActions &&
@@ -2090,6 +2240,7 @@ export function MessageReader({
         ? prev
         : next;
     });
+  };
   const readerRef = useObservedWidth((w) => {
     widths.current.reader = w;
     relayout();
@@ -2102,14 +2253,6 @@ export function MessageReader({
     widths.current.actions = w;
     relayout();
   }, 0);
-  // Read before paint on every render, so a new subject never shows in the
-  // wrong place first.
-  const titleMeasureRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!titleMeasureRef.current) return;
-    widths.current.title = titleMeasureRef.current.offsetWidth;
-    relayout();
-  });
   const { compactActions, titleInBand, summaryFits } = band;
   const [summaryPinned, setSummaryPinned] = useState(
     () => localStorage.getItem("gmail:summary-pinned") !== "0",
@@ -2132,6 +2275,7 @@ export function MessageReader({
     readerActions.current = renderedActions;
   });
 
+  const qc = useQueryClient();
   const messageQuery = useMessage(accountId, messageId);
   const labelsQuery = useLabels(accountId);
   const modifyMessage = useModifyMessage();
@@ -2146,7 +2290,24 @@ export function MessageReader({
   const getAttachment = useGetAttachment();
 
   const message = messageQuery.data;
-  const threadId = message?.threadId || null;
+  const cachedThreadId = useMemo(() => {
+    if (!messageId) return null;
+    if (message?.threadId) return message.threadId;
+    return findCachedThreadId(qc, accountId, messageId);
+  }, [qc, accountId, messageId, message?.threadId]);
+  const threadId = message?.threadId || cachedThreadId || null;
+
+  // Read title width only when title inputs change instead of forcing layout on every render.
+  const titleMeasureRef = useRef<HTMLDivElement>(null);
+  const titleKey = `${message?.subject ?? ""}|${message?.labelIds.join(",") ?? ""}|${single ? 1 : 0}`;
+  const relayoutRef = useLatest(relayout);
+  /* oxlint-disable react/exhaustive-effect-dependencies -- Re-measure title width only when subject/labels change. */
+  useLayoutEffect(() => {
+    if (!titleMeasureRef.current) return;
+    widths.current.title = titleMeasureRef.current.offsetWidth;
+    relayoutRef.current();
+  }, [titleKey, labelsQuery.data, relayoutRef]);
+  /* oxlint-enable react/exhaustive-effect-dependencies */
 
   const conversation = useExtensionConversation({
     accountId,
@@ -2236,7 +2397,7 @@ export function MessageReader({
     );
   }
 
-  if (messageQuery.isLoading || threadQuery.isLoading) {
+  if (messageQuery.isLoading) {
     return (
       <ReaderShell leading={titleLeading} trailing={titleTrailing}>
         <div className="mx-auto flex w-full max-w-(--reading-width) flex-col gap-3 px-6 py-5">
@@ -2267,16 +2428,18 @@ export function MessageReader({
 
   if (message.labelIds.includes("DRAFT")) {
     return (
-      <DraftEditor
-        key={`${accountId}:${message.id}`}
-        accountId={accountId}
-        detail={message}
-        autoFocus={autoFocusDraft}
-        threadMessages={threadMessages}
-        onDone={onDeselect ?? (() => {})}
-        titleTrailing={titleTrailing}
-        titleLeading={titleLeading}
-      />
+      <Suspense fallback={null}>
+        <DraftEditor
+          key={`${accountId}:${message.id}`}
+          accountId={accountId}
+          detail={message}
+          autoFocus={autoFocusDraft}
+          threadMessages={threadMessages}
+          onDone={onDeselect ?? (() => {})}
+          titleTrailing={titleTrailing}
+          titleLeading={titleLeading}
+        />
+      </Suspense>
     );
   }
 
@@ -3017,4 +3180,4 @@ export function MessageReader({
       <AttachmentPreview file={summaryFile} onClose={() => setSummaryFile(null)} />
     </>,
   );
-}
+});

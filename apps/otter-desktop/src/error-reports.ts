@@ -14,8 +14,8 @@ import {
 
 import { reportLogsTo } from "./logger.ts";
 
-/** Native crash dumps and local variables can hold sign-in tokens; the console repeats our log lines. */
-const LEFT_OUT = new Set(["SentryMinidump", "LocalVariables", "Console"]);
+/** Native crash dumps and local variables can hold sign-in tokens; the console repeats our log lines; MainProcessSession stalls app quit on network flush. */
+const LEFT_OUT = new Set(["SentryMinidump", "LocalVariables", "Console", "MainProcessSession"]);
 
 const gate = new ConsentGate();
 
