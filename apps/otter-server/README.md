@@ -173,23 +173,37 @@ any other client asks to sign in again.
 
 ## Microsoft setup (Outlook)
 
-One app registration in Microsoft Entra (portal.azure.com → App registrations) serves the web
-app through the relay; the desktop app may use the same one or its own.
+Two app registrations in Microsoft Entra (portal.azure.com → App registrations), both for
+accounts in any organizational directory and personal Microsoft accounts (`common`, which
+`MICROSOFT_AUTHORITY` in `packages/contracts/src/microsoft.ts` uses):
 
-- **Supported account types:** accounts in any organizational directory and personal Microsoft
-  accounts (`common`, which `MICROSOFT_AUTHORITY` in `packages/contracts/src/microsoft.ts` uses).
-- **Platforms:** Web, redirect URI `https://relay.mail.otterware.app/v1/outlook/callback`
-  (`http://localhost:8787/v1/outlook/callback` for `pnpm dev`); Mobile and desktop
-  applications, redirect URI `http://localhost` (the desktop app's loopback sign-in).
-- **API permissions:** Microsoft Graph, delegated, as `OUTLOOK_SCOPES`: `openid`, `email`,
-  `profile`, `offline_access`, `User.Read`, `Mail.ReadWrite`, `Mail.Send`,
-  `MailboxSettings.ReadWrite`, `Calendars.ReadWrite`.
-- **Token configuration:** add the optional claim `xms_edov` to the ID token. A work account's
-  `email` claim is whatever its admin typed; it proves the address only with `xms_edov` (the
-  tenant verified the domain). Without it, a work mailbox links only when its address is the
-  sign-in name (`preferred_username`). Personal accounts' `email` is Microsoft's own.
-- **Certificates & secrets:** a client secret, as the Worker secret `MICROSOFT_CLIENT_SECRET`.
-  It expires (24 months at most): rotate it before then.
+- **"Otterware"** (`b0c4e8bf-e651-456e-9bc6-408a741b36f9`): full mail, for the web app through
+  the relay, the desktop and iPhone apps, and Microsoft sign-in to Otter accounts.
+  - **Platforms:** Web, redirect URIs `https://relay.otterware.app/v1/outlook/callback`,
+    `https://relay.mail.otterware.app/v1/outlook/callback`,
+    `https://accounts.otterware.app/v1/auth/callback/microsoft` and
+    `http://localhost:8787/v1/outlook/callback` (`pnpm dev`). Mobile and desktop applications:
+    `http://localhost` (the desktop app's loopback sign-in), `msauth.dev.otterware.mail://auth`
+    and `msauth.dev.otterware.mail.dev://auth` (the iPhone apps), and the broker URIs Entra adds
+    for them.
+  - **API permissions:** Microsoft Graph, delegated, as `OUTLOOK_SCOPES`: `openid`, `email`,
+    `profile`, `offline_access`, `User.Read`, `Mail.ReadWrite`, `Mail.Send`,
+    `MailboxSettings.ReadWrite`, `Calendars.ReadWrite`. `Calendars.Read.Shared` is configured
+    there too but no app asks for it (calendars shared with an Outlook mailbox are listed, not
+    read: docs/features.md); remove it from the registration.
+  - **Token configuration:** add the optional claim `xms_edov` to the ID token. A work account's
+    `email` claim is whatever its admin typed; it proves the address only with `xms_edov` (the
+    tenant verified the domain). Without it, a work mailbox links only when its address is the
+    sign-in name (`preferred_username`). Personal accounts' `email` is Microsoft's own.
+  - **Certificates & secrets:** a client secret, as the Worker secret `MICROSOFT_CLIENT_SECRET`
+    (and the accounts server's). It expires 2028-10-08: rotate it before then.
+- **"Otter Notifications"** (`2ec988d5…`): the iPhone's opt-in background notifications, with
+  only `User.Read`, `Mail.ReadBasic`, identity scopes and `offline_access` (see Verified iPhone
+  APNs below). Its secret expires 2028-11-07.
+
+Both show as unverified publishers in Microsoft's consent until the publisher is verified, which
+needs a Microsoft AI Cloud Partner Program (MPN) ID and `otterware.app` verified as a domain of
+the Entra tenant.
 
 Variables: `MICROSOFT_CLIENT_ID` (the registration's application ID; empty, the web app has no
 Outlook and `/v1/me` says `outlook: false`), `MICROSOFT_CLIENT_SECRET`, and

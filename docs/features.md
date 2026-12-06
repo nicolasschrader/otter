@@ -810,14 +810,20 @@ What each scope in `GMAIL_SCOPES` (`packages/contracts/src/google.ts`) is for:
   labels, delete forever, push). The iPhone app asks for this one and `gmail.settings.basic`
   only (plus `openid email profile`).
 - `gmail.settings.basic`: saving signatures in Gmail (reading them needs only the mail scope).
-- `calendar.events.owned`: answering invitations in Google Calendar, replacing the broader
-  `calendar.events` the Mac and web apps ask for today. Without it, invitations can't be answered from the card.
-- `calendar.readonly`: every calendar on the account's list (shared, followed: birthdays,
-  holidays) and teammates' busy times (⌘P). Older sign-ins see the primary calendar only; the
-  calendar and Settings › Accounts › Services say so, with Allow calendar access (signs in again). Outlook needs nothing new for its own calendars (`Calendars.ReadWrite`);
-  calendars shared with an Outlook mailbox are listed but can't be read without
-  `Calendars.Read.Shared`, which isn't asked for (a refresh asking for an ungranted scope fails).
+- `calendar.events`: events on every calendar the user can edit, shared ones included:
+  creating, editing, deleting and answering invitations in place, and their changes (push).
+- `calendar.calendarlist.readonly`: every calendar on the account's list (shared, followed:
+  birthdays, holidays), with its color and default reminders.
+- `calendar.freebusy`: teammates' busy times (⌘P, and saved teams).
+- Sign-ins from before these (`calendar.readonly`, `calendar.events.owned`) keep what they
+  could do. One that can't read the calendar list sees the primary calendar only; the calendar
+  and Settings › Accounts › Services say so, with Allow calendar access (signs in again).
+- Outlook needs nothing new for its own calendars (`Calendars.ReadWrite`); calendars shared
+  with an Outlook mailbox are listed but can't be read without `Calendars.Read.Shared`, which
+  isn't asked for (a refresh asking for an ungranted scope fails).
 - `contacts.readonly` + `contacts.other.readonly`: contact photos for sender avatars.
+- `gmail.metadata` (the relay, not `GMAIL_SCOPES`): opt-in background notifications, a
+  separate grant (`apps/otter-server/src/notification-connections.ts`).
 
 ## Gaps worth closing
 
