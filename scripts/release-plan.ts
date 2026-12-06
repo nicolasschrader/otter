@@ -17,14 +17,15 @@ const NAMES: Record<App, string> = {
 };
 
 const NOT_DESKTOP = [
-  "apps/agents-mobile/",
-  "apps/mail-mobile/",
-  "apps/drive/",
-  "apps/drive-cli/",
+  "apps/otter-agents-mobile/",
+  "apps/otter-mail-mobile/",
+  "apps/otter-drive-server/",
+  "apps/otter-drive-cli/",
+  "apps/otter-accounts-server/",
+  "apps/otter-server/",
   "apps/website/",
   "packages/mobile/",
   "packages/ui-native/",
-  "infra/",
   "skills/",
   "docs/",
   "changelog/",
@@ -32,7 +33,7 @@ const NOT_DESKTOP = [
   ".agents/",
 ];
 const IPHONE = [
-  "apps/mail-mobile/",
+  "apps/otter-mail-mobile/",
   "packages/client/",
   "packages/contracts/",
   "packages/core/",
@@ -49,7 +50,7 @@ const IPHONE = [
   "scripts/release-ios.ts",
 ];
 const AGENTS = [
-  "apps/agents-mobile/",
+  "apps/otter-agents-mobile/",
   "packages/client/",
   "packages/contracts/",
   "packages/core/",

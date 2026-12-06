@@ -41,7 +41,7 @@ jobs:
         uses: google-github-actions/setup-gcloud@v3
 
       - name: Smoke test production
-        run: pnpm --filter @otter/relay smoke
+        run: pnpm --filter @otter/otter-server smoke
 
       - name: Open or update the failure issue
         if: failure() && github.event_name == 'schedule'

@@ -191,7 +191,7 @@ jobs:
           path: |
             ~/Library/Caches/electron
             ~/Library/Caches/electron-builder
-          key: electron-mac-arm64-${{ hashFiles('apps/desktop/package.json', 'pnpm-lock.yaml') }}
+          key: electron-mac-arm64-${{ hashFiles('apps/otter-desktop/package.json', 'pnpm-lock.yaml') }}
           restore-keys: electron-mac-arm64-
 
       - name: Build desktop artifacts
@@ -271,7 +271,7 @@ jobs:
           path: |
             ~/.cache/electron
             ~/.cache/electron-builder
-          key: electron-linux-${{ hashFiles('apps/desktop/package.json', 'pnpm-lock.yaml') }}
+          key: electron-linux-${{ hashFiles('apps/otter-desktop/package.json', 'pnpm-lock.yaml') }}
           restore-keys: electron-linux-
 
       - name: Build desktop artifacts
@@ -397,7 +397,7 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Build and deploy
-        working-directory: site
+        working-directory: apps/otter-web-server
         env:
           OTTER_VERSION: ${{ needs.plan.outputs.version }}
           NIGHTLY: ${{ needs.plan.outputs.prerelease }}
@@ -461,7 +461,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/desktop/package.json apps/web/package.json
+          git add apps/otter-desktop/package.json apps/otter-web/package.json
           git commit -m "chore(release): $TAG"
           for attempt in 1 2 3; do
             git pull --rebase origin "${{ github.event.repository.default_branch }}"
@@ -485,7 +485,7 @@ jobs:
       actions: write
     env:
       IOS_APP: mail
-      APP_DIR: apps/mail-mobile
+      APP_DIR: apps/otter-mail-mobile
       BUILD_TAG_PATTERN: "ios-v*"
       UPDATE_TAG_PATTERN: "ios-update-*"
       RUNTIME_VERSION: ${{ needs.iphone-plan.outputs.runtime }}
@@ -494,7 +494,7 @@ jobs:
       RUNTIME_RECORD: "Otter Mail runtime: ${{ needs.iphone-plan.outputs.runtime }}"
       UPDATE_TAG: ios-update-${{ needs.iphone-plan.outputs.runtime }}
       VERSION_APP: ios
-      VERSION_FILE: apps/mail-mobile/package.json
+      VERSION_FILE: apps/otter-mail-mobile/package.json
       PROFILE_SECRET: IOS_PROVISIONING_PROFILE
       NOTIFICATION_PROFILE_SECRET: IOS_NOTIFICATION_PROVISIONING_PROFILE
       OTTER_APP_VARIANT: production
@@ -740,7 +740,7 @@ jobs:
       actions: write
     env:
       IOS_APP: mail
-      APP_DIR: apps/mail-mobile
+      APP_DIR: apps/otter-mail-mobile
       BUILD_TAG_PATTERN: "ios-v*"
       UPDATE_TAG_PATTERN: "ios-update-*"
       RELEASE_APPS: iphone
@@ -826,7 +826,7 @@ jobs:
       actions: write
     env:
       IOS_APP: agents
-      APP_DIR: apps/agents-mobile
+      APP_DIR: apps/otter-agents-mobile
       BUILD_TAG_PATTERN: "ios-agents-v*"
       UPDATE_TAG_PATTERN: "ios-agents-update-*"
       RELEASE_APPS: agents
@@ -853,7 +853,7 @@ jobs:
       actions: write
     env:
       IOS_APP: agents
-      APP_DIR: apps/agents-mobile
+      APP_DIR: apps/otter-agents-mobile
       BUILD_TAG_PATTERN: "ios-agents-v*"
       UPDATE_TAG_PATTERN: "ios-agents-update-*"
       RUNTIME_VERSION: ${{ needs.agents-plan.outputs.runtime }}
@@ -862,7 +862,7 @@ jobs:
       RUNTIME_RECORD: "Otter Agents runtime: ${{ needs.agents-plan.outputs.runtime }}"
       UPDATE_TAG: ios-agents-update-${{ needs.agents-plan.outputs.runtime }}
       VERSION_APP: agents
-      VERSION_FILE: apps/agents-mobile/package.json
+      VERSION_FILE: apps/otter-agents-mobile/package.json
       PROFILE_SECRET: IOS_AGENTS_PROVISIONING_PROFILE
       NOTIFICATION_PROFILE_SECRET: IOS_AGENTS_NOTIFICATION_PROVISIONING_PROFILE
       OTTER_APP_VARIANT: production

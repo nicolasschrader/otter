@@ -24,11 +24,11 @@ on:
         type: boolean
         default: true
       relay:
-        description: Run @otter/relay tests.
+        description: Run @otter/otter-server tests.
         type: boolean
         default: true
       accounts:
-        description: Run @otter/accounts tests.
+        description: Run @otter/otter-accounts-server tests.
         type: boolean
         default: true
       mobile_licenses:
@@ -85,9 +85,9 @@ jobs:
       - name: Check mobile licenses
         run: |
           set -euo pipefail
-          node scripts/export-mobile-licenses.ts agents-mobile --check &
+          node scripts/export-mobile-licenses.ts otter-agents-mobile --check &
           pid_agents=$!
-          node scripts/export-mobile-licenses.ts mail-mobile --check &
+          node scripts/export-mobile-licenses.ts otter-mail-mobile --check &
           pid_mail=$!
           status=0
           wait "$pid_agents" || status=1
@@ -154,7 +154,7 @@ jobs:
     timeout-minutes: 15
     env:
       CACHE_NAME: test-relay
-      TASK_CMD: vp run --cache --filter @otter/relay test --no-cache
+      TASK_CMD: vp run --cache --filter @otter/otter-server test --no-cache
     steps: *cached_task_steps
 
   test-accounts:
@@ -164,7 +164,7 @@ jobs:
     timeout-minutes: 15
     env:
       CACHE_NAME: test-accounts
-      TASK_CMD: vp run --cache --filter @otter/accounts test --no-cache
+      TASK_CMD: vp run --cache --filter @otter/otter-accounts-server test --no-cache
     steps: *cached_task_steps
 
   test-core:
@@ -187,7 +187,7 @@ jobs:
       CACHE_NAME: test
       TASK_CMD: >-
         vp run --cache --parallel --concurrency-limit 4
-        --filter './apps/*' --filter './packages/*' --filter './extensions/*' --filter ./site --filter './infra/*'
-        --filter '!@otter/relay' --filter '!@otter/accounts' --filter '!@otter/core'
+        --filter './apps/*' --filter './packages/*' --filter './extensions/*'
+        --filter '!@otter/otter-server' --filter '!@otter/otter-accounts-server' --filter '!@otter/core'
         test --no-cache
     steps: *cached_task_steps

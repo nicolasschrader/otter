@@ -24,8 +24,6 @@ runs:
           apps/*/node_modules
           packages/*/node_modules
           extensions/*/node_modules
-          infra/*/node_modules
-          site/node_modules
         key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
     - name: Install
@@ -43,6 +41,4 @@ runs:
           apps/*/node_modules
           packages/*/node_modules
           extensions/*/node_modules
-          infra/*/node_modules
-          site/node_modules
         key: ${{ steps.modules.outputs.cache-primary-key }}

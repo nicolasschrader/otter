@@ -1,12 +1,12 @@
 name: Publish Otter Drive CLI to npm
 
-# Bump apps/drive-cli/package.json and merge: a version not yet on npm is published.
+# Bump apps/otter-drive-cli/package.json and merge: a version not yet on npm is published.
 # Run it by hand (`gh workflow run publish-otterdrive-cli.yml`) to retry a failed publish.
 on:
   push:
     branches: [main]
     paths:
-      - apps/drive-cli/package.json
+      - apps/otter-drive-cli/package.json
   workflow_dispatch:
 
 permissions:
@@ -37,7 +37,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          version="$(node -p "require('./apps/drive-cli/package.json').version")"
+          version="$(node -p "require('./apps/otter-drive-cli/package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if npm view "otterdrive@$version" version >/dev/null 2>&1; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -64,8 +64,11 @@ jobs:
 
       - name: Publish CLI
         if: steps.version.outputs.publish == 'true'
-        working-directory: apps/drive-cli
-        run: npm publish --access public
+        # pnpm packs it, turning workspace: and catalog: versions into real ones; npm publishes
+        # the tarball, for trusted publishing.
+        run: |
+          pnpm --filter otterdrive pack --pack-destination "$RUNNER_TEMP"
+          npm publish "$RUNNER_TEMP"/otterdrive-${{ steps.version.outputs.version }}.tgz --access public
 
       - name: Verify registry release
         if: steps.version.outputs.publish == 'true'

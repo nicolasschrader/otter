@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.filter.outputs.code }}
-      build: ${{ steps.filter.outputs.build }}
+      build_filters: ${{ steps.filter.outputs.build_filters }}
       core: ${{ steps.filter.outputs.core }}
       relay: ${{ steps.filter.outputs.relay }}
       accounts: ${{ steps.filter.outputs.accounts }}
@@ -74,7 +74,7 @@ jobs:
             const match = (re) => runAll || files.some((f) => re.test(f));
             const docsOnly = /^(docs\/|changelog\/|\.agents\/)|(^|\/)README\.md$/;
             const nonWebDesktopOnly =
-              /^(apps\/((mail|agents)-mobile|drive|drive-cli|website)\/|packages\/(mobile|ui-native)\/|infra\/|extensions\/[^/]+\/mobile\/|extensions\/hermes\/gateway\/|native\/|skills\/|docs\/|changelog\/|\.agents\/)|(^|\/)README\.md$/;
+              /^(apps\/(otter-(mail|agents)-mobile|otter-drive-(server|cli)|otter-accounts-server|otter-server|website)\/|packages\/(mobile|ui-native)\/|extensions\/[^/]+\/mobile\/|extensions\/hermes\/gateway\/|native\/|skills\/|docs\/|changelog\/|\.agents\/)|(^|\/)README\.md$/;
             const rootConfigs =
               /^(package\.json$|pnpm-(lock\.yaml|workspace\.yaml)$|patches\/|tsconfig.*\.json$|vite\.config\.|\.github\/(actions\/setup\/|workflows\/(ci|checks)\.yml$))/;
 
@@ -82,25 +82,40 @@ jobs:
             const buildChanged = runAll || files.some((f) => !nonWebDesktopOnly.test(f));
             const coreChanged = match(/^(packages\/(core|contracts|shared)\/)/) || match(rootConfigs);
             const relayChanged =
-              match(/^(infra\/relay\/|packages\/(core|contracts|shared)\/)/) || match(rootConfigs);
+              match(/^(apps\/otter-server\/|packages\/(core|contracts|shared)\/)/) || match(rootConfigs);
             const accountsChanged =
-              match(/^(infra\/accounts\/|packages\/(contracts|shared)\/)/) || match(rootConfigs);
+              match(/^(apps\/otter-accounts-server\/|packages\/(contracts|shared)\/)/) || match(rootConfigs);
+            const driveChanged =
+              match(/^(apps\/otter-drive-server\/|packages\/(contracts|ui)\/)/) || match(rootConfigs);
+            const driveCliChanged =
+              match(/^(apps\/otter-drive-cli\/|packages\/contracts\/)/) || match(rootConfigs);
+            // The site's changelog page reads changelog/ and the desktop app's released version.
+            const websiteChanged =
+              match(/^(apps\/website\/|packages\/shared\/|changelog\/|apps\/otter-desktop\/package\.json$)/) ||
+              match(rootConfigs);
             const mobileLicensesChanged =
               match(
-                /^(apps\/(mail|agents)-mobile\/|packages\/(core|client|contracts|mobile|shared|ui-native)\/|extensions\/(translation|hermes|openclaw|varys|claude|codex)\/|third-party-licenses|scripts\/(export-mobile-licenses|lib\/third-party-licenses)\.ts$|(.+\/)?package\.json$)/,
+                /^(apps\/otter-(mail|agents)-mobile\/|packages\/(core|client|contracts|mobile|shared|ui-native)\/|extensions\/(translation|hermes|openclaw|varys|claude|codex)\/|third-party-licenses|scripts\/(export-mobile-licenses|lib\/third-party-licenses)\.ts$|(.+\/)?package\.json$)/,
               ) || match(rootConfigs);
             const translatorChanged = match(
               /^(native\/translator\/|\.github\/actions\/select-xcode\/|\.github\/workflows\/ci\.yml$)/,
             );
             const hermesChanged = match(/^(extensions\/hermes\/gateway\/|\.github\/workflows\/ci\.yml$)/);
             const packageChanged = match(
-              /^(scripts\/(build-desktop-artifact|build-translator|build-addon|notarize-mac|upload-sourcemaps)\.ts$|native\/|apps\/desktop\/(package\.json$|resources\/)|\.github\/actions\/(select-xcode|setup)\/|\.github\/workflows\/ci\.yml$)/,
+              /^(scripts\/(build-desktop-artifact|build-translator|build-addon|notarize-mac|upload-sourcemaps)\.ts$|native\/|apps\/otter-desktop\/(package\.json$|resources\/)|\.github\/actions\/(select-xcode|setup)\/|\.github\/workflows\/ci\.yml$)/,
             );
             const iosRequested = isManual && process.env.MANUAL_IOS === 'true';
+            const builds = [
+              [buildChanged, '@otter/otter-desktop', '@otter/otter-web'],
+              [driveChanged, '@otter/otter-drive-server'],
+              [driveCliChanged, 'otterdrive'],
+              [websiteChanged, '@otter/website'],
+              [accountsChanged, '@otter/otter-accounts-server'],
+            ].flatMap(([changed, ...names]) => (changed ? names : []));
 
             const outputs = {
               code: codeChanged,
-              build: buildChanged,
+              build_filters: builds.map((name) => `--filter ${name}`).join(' '),
               core: coreChanged,
               relay: relayChanged,
               accounts: accountsChanged,
@@ -130,7 +145,7 @@ jobs:
   build:
     name: Build
     needs: changes
-    if: needs.changes.outputs.build == 'true'
+    if: needs.changes.outputs.build_filters != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -141,7 +156,11 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Build
-        run: vp run build
+        env:
+          BUILD_FILTERS: ${{ needs.changes.outputs.build_filters }}
+        run: |
+          read -ra filters <<< "$BUILD_FILTERS"
+          vp run "${filters[@]}" build
 
   package:
     name: Package (${{ matrix.name }})
@@ -226,11 +245,11 @@ jobs:
         include:
           - name: Otter Mail
             app: mail
-            dir: apps/mail-mobile
+            dir: apps/otter-mail-mobile
             scheme: OtterMail
           - name: Otter Agents
             app: agents
-            dir: apps/agents-mobile
+            dir: apps/otter-agents-mobile
             scheme: OtterAgents
     env:
       OTTER_APP_VARIANT: production
