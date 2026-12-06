@@ -226,8 +226,8 @@ const styles = StyleSheet.create({
   badge: { position: "absolute", top: 4, transform: [{ translateX: 16 }] },
   dot: {
     position: "absolute",
-    top: 11,
-    transform: [{ translateX: 11 }],
+    top: 13,
+    transform: [{ translateX: 8 }],
     width: 8,
     height: 8,
     borderRadius: 4,
