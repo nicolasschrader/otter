@@ -273,30 +273,6 @@ export const identityApps = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.appId] })],
 );
 
-/** Pending, single-use OAuth approvals for headless Code servers. */
-export const deviceCode = sqliteTable("device_code", {
-  id: text().primaryKey(),
-  deviceCode: text().notNull().unique(),
-  userCode: text().notNull().unique(),
-  userId: text().references(() => user.id, { onDelete: "cascade" }),
-  expiresAt: integer({ mode: "timestamp_ms" }).notNull(),
-  status: text().notNull(),
-  lastPolledAt: integer({ mode: "timestamp_ms" }),
-  pollingInterval: integer(),
-  clientId: text(),
-  scope: text(),
-  resources: text({ mode: "json" }).$type<string[]>(),
-  oauthClientId: text(),
-});
-
-/** Native app credentials derived from one Code authorization, never the browser's token. */
-export const suiteSession = sqliteTable("suite_session", {
-  sessionId: text()
-    .primaryKey()
-    .references(() => session.id, { onDelete: "cascade" }),
-  authorizationCodeId: text().notNull().unique(),
-});
-
 /** Better Auth's rate limiter counts password sign-in attempts here. */
 export const rateLimit = sqliteTable("rate_limit", {
   id: text().primaryKey(),

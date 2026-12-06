@@ -10,7 +10,7 @@
  * address is confirmed. One verified address is one account, however it signs in.
  */
 
-import { oauthDeviceAuthorization, oauthProvider } from "@better-auth/oauth-provider";
+import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
@@ -23,7 +23,6 @@ import { GOOGLE_JWKS_URL, remoteKeys, verifyGoogleJwt } from "@otter/shared/goog
 import * as schema from "./schema.ts";
 import type { Db } from "./store.ts";
 import type { Env } from "./env.ts";
-import { codeIdentity, codeOAuthOptions } from "./code.ts";
 import { sendPasswordEmail, sendVerificationEmail } from "./email.ts";
 
 const DAY_S = 24 * 60 * 60;
@@ -242,11 +241,14 @@ export function createAuth(env: Env, db: Db, legacy = false) {
         disableSettingJwtHeader: true,
       }),
       oauthProvider({
-        ...codeOAuthOptions(env),
+        loginPage: `${env.BETTER_AUTH_URL}/otter/sign-in`,
+        consentPage: `${env.BETTER_AUTH_URL}/otter/consent`,
+        scopes: ["openid", "profile", "email"],
+        grantTypes: ["authorization_code"],
         allowDynamicClientRegistration: false,
         clientPrivileges: () => false,
         customIdTokenClaims: async ({ user, metadata, scopes }) => {
-          if (metadata?.app === "otter-drive" || metadata?.app === "otter-code") {
+          if (metadata?.app === "otter-drive") {
             await db
               .insert(schema.identityApps)
               .values({ userId: user.id, appId: metadata.app })
@@ -260,8 +262,6 @@ export function createAuth(env: Env, db: Db, legacy = false) {
           };
         },
       }),
-      oauthDeviceAuthorization({ verificationUri: `${env.BETTER_AUTH_URL}/otter/device` }),
-      codeIdentity(env, db),
     ],
     databaseHooks: {
       session: {
