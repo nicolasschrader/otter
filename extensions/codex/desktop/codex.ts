@@ -428,6 +428,7 @@ async function openSession(
 function utilityServer() {
   let utility: {
     server: Promise<CodexAppServer>;
+    resolved: CodexAppServer | null;
     timer: ReturnType<typeof setTimeout> | null;
   } | null = null;
 
@@ -437,10 +438,21 @@ function utilityServer() {
   ): Promise<T> {
     if (!utility) {
       const server = agentWorkspace().then((cwd) => CodexAppServer.start(settings, cwd));
-      utility = { server, timer: null };
-      server.catch(() => {
-        utility = null;
-      });
+      const entry: {
+        server: Promise<CodexAppServer>;
+        resolved: CodexAppServer | null;
+        timer: ReturnType<typeof setTimeout> | null;
+      } = { server, resolved: null, timer: null };
+      utility = entry;
+      server.then(
+        (s) => {
+          if (utility === entry) entry.resolved = s;
+          else s.kill();
+        },
+        () => {
+          if (utility === entry) utility = null;
+        },
+      );
     }
     const current = utility;
     if (current.timer) clearTimeout(current.timer);
@@ -464,6 +476,10 @@ function utilityServer() {
     utility = null;
     if (!current) return;
     if (current.timer) clearTimeout(current.timer);
+    if (current.resolved) {
+      current.resolved.kill();
+      return;
+    }
     void current.server.then(
       (server) => server.kill(),
       () => {},

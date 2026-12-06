@@ -1,5 +1,3 @@
-import * as Sentry from "@sentry/electron/utility";
-
 import { DEMO_AGENTS_ENV, DEMO_MAILBOXES_ENV } from "@otter/contracts/demo";
 import { devDataFrom } from "@otter/contracts/dev-data";
 import {
@@ -18,27 +16,37 @@ import { desktopExtensions } from "./extensions.ts";
 import { registerBackendHandlers } from "./handlers/backend.ts";
 import { logger, reportLogsTo, sendLogsTo } from "./logger.ts";
 import { postToMain, settleRequest, tellMain } from "./main-link.ts";
-import { desktopPlatform, resumeListeners, setDesktopPresence } from "./platform.ts";
-import { serverUrl } from "./services/agent/mcp-server.ts";
+import {
+  closeDesktopDatabase,
+  desktopPlatform,
+  resumeListeners,
+  setDesktopPresence,
+} from "./platform.ts";
+import { closeMcpServer, serverUrl } from "./services/agent/mcp-server.ts";
 
 sendLogsTo((level, scope, message, data) => tellMain({ kind: "log", level, scope, message, data }));
 
+let sentryReady: Promise<typeof import("@sentry/electron/utility") | null> = Promise.resolve(null);
 if (appInfo().errorReports) {
-  Sentry.init({
-    ...errorReportOptions({ dsn: SENTRY_DSN.desktop, version: appInfo().version, environment: "" }),
-    integrations: (defaults) =>
-      defaults.filter(({ name }) => name !== "Console" && name !== "LocalVariables"),
+  sentryReady = import("@sentry/electron/utility").then((Sentry) => {
+    Sentry.init({
+      ...errorReportOptions({
+        dsn: SENTRY_DSN.desktop,
+        version: appInfo().version,
+        environment: "",
+      }),
+      integrations: (defaults) =>
+        defaults.filter(({ name }) => name !== "Console" && name !== "LocalVariables"),
+    });
+    reportLogsTo(reportLog);
+    return Sentry;
   });
-  reportLogsTo(reportLog);
 }
 
 async function start(): Promise<void> {
   const { platform, extensions } = await services();
   await startCore(platform, extensions);
   registerBackendHandlers();
-  serverUrl().catch((error: unknown) =>
-    logger.error("backend", "MCP server failed to start", error),
-  );
   onSettingsChanged((settings, patch) => tellMain({ kind: "settings", settings, patch }));
   const demo = process.env[DEMO_MAILBOXES_ENV];
   if (demo && !appInfo().packaged) {
@@ -53,6 +61,11 @@ async function start(): Promise<void> {
     );
   }
   postToMain({ type: "ready", channels: [...registeredHandlers().keys()] });
+  setTimeout(() => {
+    serverUrl().catch((error: unknown) =>
+      logger.error("backend", "MCP server failed to start", error),
+    );
+  }, 500).unref();
 }
 
 /**
@@ -79,7 +92,8 @@ async function invoke(id: number, channel: string, params: unknown): Promise<voi
 const ready = start();
 ready.catch(async (err: unknown) => {
   logger.error("backend", "Core failed to start", err);
-  await Sentry.flush(2_000);
+  const Sentry = await sentryReady.catch(() => null);
+  if (Sentry) await Sentry.flush(2_000);
   process.exit(1);
 });
 
@@ -95,6 +109,8 @@ process.parentPort.on("message", (event) => {
     setDesktopPresence(message.active);
   } else if (message.type === "shutdown") {
     shutdownProviders();
+    closeMcpServer();
+    closeDesktopDatabase();
     process.exit(0);
   }
 });

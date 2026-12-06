@@ -39,6 +39,28 @@ export function getBrowserSession(): Session {
   return session.fromPartition(BROWSER_PARTITION);
 }
 
+let webStoreStarted = false;
+let webStoreTimer: ReturnType<typeof setTimeout> | null = null;
+
+function ensureWebStore(ses: Session): void {
+  if (webStoreStarted) return;
+  webStoreStarted = true;
+  if (webStoreTimer) {
+    clearTimeout(webStoreTimer);
+    webStoreTimer = null;
+  }
+  // The library's own updater leaves its update check's rejection unhandled.
+  installChromeWebStore({ session: ses, beforeInstall: confirmInstall, autoUpdate: false }).then(
+    () => {
+      keepExtensionsUpdated(ses);
+      app.on("browser-window-focus", () => keepExtensionsUpdated(ses));
+      setInterval(() => keepExtensionsUpdated(ses), 60 * 60_000).unref();
+    },
+    (error: unknown) =>
+      host().logger.error("browser", "Chrome Web Store setup failed", { error: String(error) }),
+  );
+}
+
 /** `preloadPath`: the built `@otter/browser/preload/extensions`, beside the app's main. */
 export function setupBrowser(browserHost: BrowserHost, preloadPath: string): void {
   setBrowserHost(browserHost);
@@ -85,16 +107,10 @@ export function setupBrowser(browserHost: BrowserHost, preloadPath: string): voi
   ses.extensions.on("extension-unloaded", () => host().broadcast("browser:extensionsChanged"));
   // Before any extension loads, so each worker and page gets its chrome.action.
   setupExtensions(preloadPath);
-  // The library's own updater leaves its update check's rejection unhandled.
-  installChromeWebStore({ session: ses, beforeInstall: confirmInstall, autoUpdate: false }).then(
-    () => {
-      keepExtensionsUpdated(ses);
-      app.on("browser-window-focus", () => keepExtensionsUpdated(ses));
-      setInterval(() => keepExtensionsUpdated(ses), 60 * 60_000);
-    },
-    (error: unknown) =>
-      host().logger.error("browser", "Chrome Web Store setup failed", { error: String(error) }),
-  );
+  // Defer Chrome Web Store & extension worker startup until after initial app launch settles,
+  // or immediately when the first browser webview attaches.
+  webStoreTimer = setTimeout(() => ensureWebStore(ses), 1_500);
+  webStoreTimer.unref();
 }
 
 const EXTENSION_UPDATE_INTERVAL_MS = 3 * 60 * 60_000;
@@ -187,6 +203,7 @@ export function attachBrowser(win: BrowserWindow): void {
       event.preventDefault();
       return;
     }
+    ensureWebStore(getBrowserSession());
     delete prefs.preload;
     prefs.nodeIntegration = false;
     prefs.nodeIntegrationInSubFrames = false;

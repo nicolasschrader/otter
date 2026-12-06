@@ -235,9 +235,52 @@ function ensureMacDevBundle(electronBinaryPath) {
   return targetBinary;
 }
 
+function ensureMacGlassAddon() {
+  const repoRoot = NodePath.resolve(desktopDir, "..", "..");
+  const source = NodePath.join(repoRoot, "native", "glass", "glass.m");
+  const built = NodePath.join(repoRoot, "native", "glass", ".build", "glass.node");
+  if (!NodeFS.existsSync(source)) return;
+  const sourceMtime = NodeFS.statSync(source).mtimeMs;
+  if (NodeFS.existsSync(built) && NodeFS.statSync(built).mtimeMs >= sourceMtime) return;
+
+  // Linked worktrees can reuse an up-to-date addon from the main checkout before invoking clang.
+  const dotGit = NodePath.join(repoRoot, ".git");
+  try {
+    if (NodeFS.statSync(dotGit).isFile()) {
+      const gitDirMatch = /^gitdir:\s*(.+)$/m.exec(NodeFS.readFileSync(dotGit, "utf8"));
+      const gitDir = gitDirMatch ? NodePath.resolve(repoRoot, gitDirMatch[1].trim()) : null;
+      const commonFile = gitDir ? NodePath.join(gitDir, "commondir") : null;
+      if (gitDir && commonFile && NodeFS.existsSync(commonFile)) {
+        const commonDir = NodePath.resolve(gitDir, NodeFS.readFileSync(commonFile, "utf8").trim());
+        const mainBuilt = NodePath.join(commonDir, "..", "native", "glass", ".build", "glass.node");
+        if (NodeFS.existsSync(mainBuilt) && NodeFS.statSync(mainBuilt).mtimeMs >= sourceMtime) {
+          NodeFS.mkdirSync(NodePath.dirname(built), { recursive: true });
+          NodeFS.copyFileSync(mainBuilt, built);
+          return;
+        }
+      }
+    }
+  } catch {
+    // Fall through to building locally.
+  }
+
+  const buildScript = NodePath.join(repoRoot, "scripts", "build-addon.ts");
+  if (!NodeFS.existsSync(buildScript)) return;
+  const res = NodeChildProcess.spawnSync(process.execPath, [buildScript, "glass"], {
+    stdio: "pipe",
+    encoding: "utf8",
+  });
+  if (res.status !== 0) {
+    console.warn(
+      `[electron-launcher] Skipping Liquid Glass addon: ${res.stderr?.trim() || res.status}`,
+    );
+  }
+}
+
 export function resolveElectronPath() {
   const electronBinaryPath = resolveElectronBinaryPath();
   if (process.platform !== "darwin") return electronBinaryPath;
+  ensureMacGlassAddon();
   try {
     return ensureMacDevBundle(electronBinaryPath);
   } catch (error) {

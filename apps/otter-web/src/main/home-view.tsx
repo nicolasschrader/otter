@@ -5,6 +5,8 @@ import { useWorkspaces, workspaceOf } from "./extensions/workspaces";
 import { CALENDAR_SPACE, CHATS_SPACE, workspaceSpace } from "@otter/client/places";
 import type { WorkspaceLocation } from "./extensions/types";
 import {
+  Suspense,
+  lazy,
   useLayoutEffect,
   useCallback,
   useEffect,
@@ -12,6 +14,8 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
+  type ComponentType,
   type CSSProperties,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
@@ -27,7 +31,6 @@ import { AppSidebar, loadModeOrder, ModuleRail, orderModes } from "./mail/app-si
 import { SidebarPeekCard, useSidebarPeek } from "./mail/sidebar-peek";
 import { MessageList } from "./mail/message-list";
 import { MessageReader } from "./mail/message-reader";
-import { NewMessageView } from "./mail/new-message-view";
 import { CommandPalette } from "./mail/command-palette";
 import {
   BrowserPanel,
@@ -50,6 +53,7 @@ import type { CalendarMode } from "./calendar/dates";
 import { settleChat } from "@otter/client/agents/chat-actions";
 import {
   isBlank,
+  loadChat,
   newChat,
   showAgentInAppNotice,
   showChat,
@@ -69,8 +73,7 @@ import {
   TitlebarInset,
   SidebarTitle,
 } from "./mail/top-bar";
-import { SettingsPage, type SettingsRoute } from "./settings/settings-page";
-import { SettingsNav } from "./settings/settings-nav";
+import type { SettingsRoute } from "./settings/settings-page";
 import { isTypingTarget } from "./mail/keyboard";
 import { useMailLayout } from "./theme/interface-settings";
 import { usePanelAnimationSettings, usePanelPresence } from "./panel-animations";
@@ -83,6 +86,7 @@ import {
 import { MAILBOX_JUMP_COMMANDS, MODE_JUMP_COMMANDS } from "./keybindings/commands";
 import { ShortcutText } from "./keybindings/store";
 import {
+  messagesQuery,
   useAccounts,
   useAccountSync,
   useGlobalSyncStatus,
@@ -95,7 +99,7 @@ import {
   useUntrashThread,
   useUntrashMessage,
 } from "@otter/client/mail/hooks";
-import { useCalendarChanges } from "./calendar/api";
+import { prefetchCalendar, useCalendarChanges } from "./calendar/api";
 import {
   beginUndoGroup,
   onUndoableAction,
@@ -135,7 +139,6 @@ import { useSignInAlerts } from "./mail/sync-health";
 import { takeNewWindowClick, watchNewWindowClicks } from "./new-window-click";
 import { PlaceMenu } from "./place-menu";
 import { HistorySwipeNavigation } from "./history-swipe";
-import { SetupFlow } from "./onboarding/setup";
 import {
   newTab,
   openLink,
@@ -144,7 +147,6 @@ import {
   useBrowser,
   useBrowserEvents,
 } from "@otter/browser/ui/store";
-import { Tour } from "./onboarding/tour";
 import {
   endTour,
   getSetupStage,
@@ -153,6 +155,36 @@ import {
   useSetupStage,
   useTourRequested,
 } from "./onboarding/onboarding";
+
+function preloadable<T extends ComponentType<any>>(loader: () => Promise<{ default: T }>) {
+  let resolved: T | null = null;
+  let pending: Promise<{ default: T }> | null = null;
+  const preload = () => {
+    if (resolved) return Promise.resolve({ default: resolved });
+    return (pending ??= loader().then((m) => {
+      resolved = m.default;
+      return m;
+    }));
+  };
+  const Lazy = lazy(preload);
+  const Component = (props: ComponentProps<T>) => {
+    const Target = (resolved ?? Lazy) as ComponentType<ComponentProps<T>>;
+    return <Target {...props} />;
+  };
+  return Object.assign(Component, { preload });
+}
+
+const NewMessageView = preloadable(() =>
+  import("./mail/new-message-view").then((m) => ({ default: m.NewMessageView })),
+);
+const SettingsPage = preloadable(() =>
+  import("./settings/settings-page").then((m) => ({ default: m.SettingsPage })),
+);
+const SettingsNav = preloadable(() =>
+  import("./settings/settings-nav").then((m) => ({ default: m.SettingsNav })),
+);
+const SetupFlow = lazy(() => import("./onboarding/setup").then((m) => ({ default: m.SetupFlow })));
+const Tour = lazy(() => import("./onboarding/tour").then((m) => ({ default: m.Tour })));
 import { cn } from "@otter/ui/lib/utils";
 import { HintTooltip } from "@otter/ui/components/tooltip";
 import { Button, IconButton } from "@otter/ui/components/button";
@@ -427,7 +459,11 @@ export function HomeView() {
   const stage = useSetupStage();
   const loaded = !accountsQuery.isLoading;
   if (loaded && ((accountsQuery.data ?? []).length === 0 || stage === "setup")) {
-    return <SetupFlow />;
+    return (
+      <Suspense fallback={null}>
+        <SetupFlow />
+      </Suspense>
+    );
   }
   return <MailHome />;
 }
@@ -442,9 +478,46 @@ function MailHome() {
   const mailboxes = useMailboxes();
   const accounts = mailboxes.accounts;
   const aliases = mailboxes.aliases;
-  const accountIds = accounts.map((a) => a.id);
+  const accountIds = useMemo(() => accounts.map((a) => a.id), [accounts]);
   const firstRealAccountId = accounts[0]?.id ?? null;
   const ready = !accountsQuery.isLoading && accounts.length > 0;
+  const warmQc = useQueryClient();
+
+  // After initial mail settles, warm up caches and lazy chunks off the critical path
+  // so switching folders, Calendar, Agents, Settings, or Composer is instant with zero startup jank.
+  const calOff = useCalendarPreferences().off;
+  const calIdsKey = useMemo(
+    () =>
+      calendarAccounts(accounts, calOff)
+        .map((a) => a.id)
+        .join(","),
+    [accounts, calOff],
+  );
+  useEffect(() => {
+    if (!ready) return;
+    const dataTimer = setTimeout(() => {
+      if (firstRealAccountId) {
+        void warmQc.prefetchInfiniteQuery(messagesQuery(firstRealAccountId, "SENT"));
+        void warmQc.prefetchInfiniteQuery(messagesQuery(firstRealAccountId, ALL_MAIL_LABEL_ID));
+      }
+      if (calIdsKey) void prefetchCalendar(warmQc, calIdsKey.split(","));
+      const topChats = useChats
+        .getState()
+        .conversations.filter((c) => !c.loaded && !isBlank(c))
+        .slice(0, 4);
+      for (const c of topChats) void loadChat(c.id);
+    }, 1_100);
+    const chunkTimer = setTimeout(() => {
+      void NewMessageView.preload();
+      void import("./mail/rich-text");
+      void SettingsPage.preload();
+      void SettingsNav.preload();
+    }, 900);
+    return () => {
+      clearTimeout(dataTimer);
+      clearTimeout(chunkTimer);
+    };
+  }, [ready, firstRealAccountId, calIdsKey, warmQc]);
 
   const [lastMail, setLastMail] = useState<MailLoc | null>(null);
   if (routeLoc && !sameLoc(routeLoc, lastMail)) setLastMail(routeLoc);
@@ -1926,13 +1999,15 @@ function MailHome() {
                         {settingsRoute ? (
                           <>
                             <SidebarTitle />
-                            <SettingsNav
-                              pane={settingsRoute.pane}
-                              onSelect={(pane, target, item) =>
-                                openSettings({ pane, target, item })
-                              }
-                              onBack={leaveSettings}
-                            />
+                            <Suspense fallback={null}>
+                              <SettingsNav
+                                pane={settingsRoute.pane}
+                                onSelect={(pane, target, item) =>
+                                  openSettings({ pane, target, item })
+                                }
+                                onBack={leaveSettings}
+                              />
+                            </Suspense>
                           </>
                         ) : (
                           <>
@@ -2025,86 +2100,87 @@ function MailHome() {
                       ? null
                       : titleControls}
                     <div className="flex min-h-0 flex-1 flex-col">
-                      {settingsRoute ? (
-                        <SettingsPage route={settingsRoute} onNavigate={openSettings} />
-                      ) : composeOpen && composeAccountId ? (
-                        <NewMessageView
-                          key={mailtoSeq}
-                          accounts={accounts}
-                          defaultAccountId={composeAccountId}
-                          defaultAddress={aliasSpace?.alias.address}
-                          onClose={() => {
-                            setMailtoPrefill(null);
-                            leaveSettings();
-                          }}
-                          prefill={mailtoPrefill ?? undefined}
-                        />
-                      ) : workspace ? (
-                        <workspace.Main
-                          location={selectedLabelId}
-                          item={workspaceItem}
-                          go={goInWorkspace}
-                          titleLeading={sidebarOpen ? null : titlebarInset}
-                          titleTrailing={titleTrailing}
-                        />
-                      ) : isCalendar ? (
-                        <CalendarView
-                          mode={selectedLabelId as CalendarMode}
-                          titleLeading={sidebarOpen ? null : titlebarInset}
-                          titleTrailing={titleTrailing}
-                          onMode={(mode) => go({ label: mode }, true)}
-                        />
-                      ) : isChats ? (
-                        selectedLabelId === SCHEDULED_TASKS ? (
-                          <ScheduledTasksView
-                            taskKey={mailLoc?.messageId ?? null}
-                            onOpenTask={(key) => go({ messageId: key })}
+                      <Suspense fallback={null}>
+                        {settingsRoute ? (
+                          <SettingsPage route={settingsRoute} onNavigate={openSettings} />
+                        ) : composeOpen && composeAccountId ? (
+                          <NewMessageView
+                            key={mailtoSeq}
+                            accounts={accounts}
+                            defaultAccountId={composeAccountId}
+                            defaultAddress={aliasSpace?.alias.address}
+                            onClose={() => {
+                              setMailtoPrefill(null);
+                              leaveSettings();
+                            }}
+                            prefill={mailtoPrefill ?? undefined}
+                          />
+                        ) : workspace ? (
+                          <workspace.Main
+                            location={selectedLabelId}
+                            item={workspaceItem}
+                            go={goInWorkspace}
                             titleLeading={sidebarOpen ? null : titlebarInset}
                             titleTrailing={titleTrailing}
-                            onSelectChat={(id) => go({ label: id }, true)}
                           />
-                        ) : selectedLabelId !== NEW_CHAT ? (
-                          <ChatWorkspace
-                            key={selectedLabelId}
-                            chatId={selectedLabelId}
+                        ) : isCalendar ? (
+                          <CalendarView
+                            mode={selectedLabelId as CalendarMode}
                             titleLeading={sidebarOpen ? null : titlebarInset}
                             titleTrailing={titleTrailing}
-                            inputRef={chatInputRef}
-                            closeTabRef={closeWorkspaceTabRef}
-                            panelRef={chatPanelRef}
-                            onPanelOpen={setChatPanelOpen}
-                            onNavigate={openChatChange}
-                            onSelectChat={(id) => go({ label: id }, true)}
-                            onOpenTask={(key) => go({ label: SCHEDULED_TASKS, messageId: key })}
+                            onMode={(mode) => go({ label: mode }, true)}
                           />
-                        ) : null
-                      ) : readerAccount ? (
-                        showMain ? (
-                          renderReader()
-                        ) : null
-                      ) : (
-                        <div className="flex h-full items-center justify-center">
-                          {accountsQuery.data?.length && !mailboxes.tabs.length ? (
-                            <EmptyState
-                              title="No mailboxes"
-                              description="Mail is turned off for each of your accounts."
-                              actions={
-                                <Button
-                                  size="sm"
-                                  onClick={() => openSettings({ pane: "accounts" })}
-                                >
-                                  Open Accounts
-                                </Button>
-                              }
+                        ) : isChats ? (
+                          selectedLabelId === SCHEDULED_TASKS ? (
+                            <ScheduledTasksView
+                              taskKey={mailLoc?.messageId ?? null}
+                              onOpenTask={(key) => go({ messageId: key })}
+                              titleLeading={sidebarOpen ? null : titlebarInset}
+                              titleTrailing={titleTrailing}
+                              onSelectChat={(id) => go({ label: id }, true)}
                             />
-                          ) : (
-                            <EmptyState
-                              title="No account selected"
-                              description="Select a mailbox from the sidebar."
+                          ) : selectedLabelId !== NEW_CHAT ? (
+                            <ChatWorkspace
+                              chatId={selectedLabelId}
+                              titleLeading={sidebarOpen ? null : titlebarInset}
+                              titleTrailing={titleTrailing}
+                              inputRef={chatInputRef}
+                              closeTabRef={closeWorkspaceTabRef}
+                              panelRef={chatPanelRef}
+                              onPanelOpen={setChatPanelOpen}
+                              onNavigate={openChatChange}
+                              onSelectChat={(id) => go({ label: id }, true)}
+                              onOpenTask={(key) => go({ label: SCHEDULED_TASKS, messageId: key })}
                             />
-                          )}
-                        </div>
-                      )}
+                          ) : null
+                        ) : readerAccount ? (
+                          showMain ? (
+                            renderReader()
+                          ) : null
+                        ) : (
+                          <div className="flex h-full items-center justify-center">
+                            {accountsQuery.data?.length && !mailboxes.tabs.length ? (
+                              <EmptyState
+                                title="No mailboxes"
+                                description="Mail is turned off for each of your accounts."
+                                actions={
+                                  <Button
+                                    size="sm"
+                                    onClick={() => openSettings({ pane: "accounts" })}
+                                  >
+                                    Open Accounts
+                                  </Button>
+                                }
+                              />
+                            ) : (
+                              <EmptyState
+                                title="No account selected"
+                                description="Select a mailbox from the sidebar."
+                              />
+                            )}
+                          </div>
+                        )}
+                      </Suspense>
                     </div>
                   </div>
                 </div>
@@ -2161,41 +2237,45 @@ function MailHome() {
                     style={{ width: calendarPanelWidth }}
                     className={cn(PANE_BROWSER, "shrink-0")}
                   >
-                    <CalendarPanel
-                      onOpen={(event) => {
-                        if (!isCalendar || composeOpen) switchMode("calendar");
-                        useCalendar.getState().show(event);
-                      }}
-                    />
+                    <Suspense fallback={null}>
+                      <CalendarPanel
+                        onOpen={(event) => {
+                          if (!isCalendar || composeOpen) switchMode("calendar");
+                          useCalendar.getState().show(event);
+                        }}
+                      />
+                    </Suspense>
                   </div>
                 </div>
               </>
             ) : null}
             {/* The agent's small window, in its corner button's place (over the browser too). */}
             {chatWindowPresent ? (
-              <ChatWindow
-                animationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
-                closing={!chatWindowShown}
-                context={mailChatContext}
-                onClearQuote={() => setPendingQuote(null)}
-                onOpenChange={openChatChange}
-                onOpenWorkspace={openWorkspace}
-                onOpenTask={(key) => {
-                  setChatWindow(false);
-                  go({
-                    mailbox: CHATS_SPACE,
-                    label: SCHEDULED_TASKS,
-                    messageId: key,
-                    account: null,
-                    focusId: null,
-                  });
-                }}
-                onMinimize={() => setChatWindow(false)}
-                onShelve={closeChat}
-                onNewChat={startNewChat}
-                onOpenAgents={() => switchMode("agent")}
-                inputRef={chatInputRef}
-              />
+              <Suspense fallback={null}>
+                <ChatWindow
+                  animationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
+                  closing={!chatWindowShown}
+                  context={mailChatContext}
+                  onClearQuote={() => setPendingQuote(null)}
+                  onOpenChange={openChatChange}
+                  onOpenWorkspace={openWorkspace}
+                  onOpenTask={(key) => {
+                    setChatWindow(false);
+                    go({
+                      mailbox: CHATS_SPACE,
+                      label: SCHEDULED_TASKS,
+                      messageId: key,
+                      account: null,
+                      focusId: null,
+                    });
+                  }}
+                  onMinimize={() => setChatWindow(false)}
+                  onShelve={closeChat}
+                  onNewChat={startNewChat}
+                  onOpenAgents={() => switchMode("agent")}
+                  inputRef={chatInputRef}
+                />
+              </Suspense>
             ) : null}
             {agentCornerShown && !chatWindowPresent ? <AgentCorner onOpen={toggleChat} /> : null}
           </div>
@@ -2230,26 +2310,28 @@ function MailHome() {
       ) : null}
 
       {tourRequested && initialized ? (
-        <Tour
-          actions={{
-            agentOpen: chatWindowOpen,
-            setAgentOpen: (open) => (open ? openChat() : setChatWindow(false)),
-            openMessage: () => {
-              if (selectedMessageId) return;
-              const row =
-                document.querySelector<HTMLElement>(
-                  "[data-message-row]:not([data-draft]):not([data-unread])",
-                ) ?? document.querySelector<HTMLElement>("[data-message-row]:not([data-draft])");
-              row?.click();
-            },
-          }}
-          onClose={endTour}
-        />
+        <Suspense fallback={null}>
+          <Tour
+            actions={{
+              agentOpen: chatWindowOpen,
+              setAgentOpen: (open) => (open ? openChat() : setChatWindow(false)),
+              openMessage: () => {
+                if (selectedMessageId) return;
+                const row =
+                  document.querySelector<HTMLElement>(
+                    "[data-message-row]:not([data-draft]):not([data-unread])",
+                  ) ?? document.querySelector<HTMLElement>("[data-message-row]:not([data-draft])");
+                row?.click();
+              },
+            }}
+            onClose={endTour}
+          />
+        </Suspense>
       ) : null}
 
       <ExtensionDialogs />
 
-      {accounts.length > 0 ? (
+      {paletteOpen && accounts.length > 0 ? (
         <CommandPalette
           open={paletteOpen}
           onOpenChange={setPaletteOpen}

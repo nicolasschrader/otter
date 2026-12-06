@@ -13,7 +13,7 @@ import type { MailAccount, MessageSummary } from "@otter/client/mail/types";
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { capabilitiesOf } from "@otter/client/mail/capabilities";
 import { senderLabel } from "@otter/client/mail/address";
-import { useSearchMessages, useSuggestContacts } from "@otter/client/mail/hooks";
+import { useDebouncedValue, useSearchMessages, useSuggestContacts } from "@otter/client/mail/hooks";
 import {
   DATE_WITHIN,
   EMPTY_ADVANCED,
@@ -77,11 +77,12 @@ type Suggestion =
 function useSuggestions(draft: string, accountIds: string[], open: boolean): Suggestion[] {
   const text = draft.trim();
   const words = freeText(text);
-  const contacts = useSuggestContacts(words, open && words.length > 1);
+  const debouncedWords = useDebouncedValue(words, 150);
+  const contacts = useSuggestContacts(debouncedWords, open && debouncedWords.length > 1);
   const local = useSearchMessages(
-    words,
+    debouncedWords,
     accountIds.length === 1 ? accountIds[0] : null,
-    open && words.length > 1,
+    open && debouncedWords.length > 1,
   );
   return useMemo(() => {
     const recent = recentSearches();

@@ -1,9 +1,6 @@
 import { randomBytes } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import {
   OTTER_TOOLS_SERVER,
   agentTools,
@@ -30,8 +27,24 @@ export type ToolAccess = {
 };
 
 const chats = new Map<string, ToolCaller>();
+let httpServer: http.Server | null = null;
 
-function mcpServer(caller: ToolCaller, instructions: string | undefined): Server {
+async function loadMcpSdk() {
+  const [
+    { Server },
+    { StreamableHTTPServerTransport },
+    { CallToolRequestSchema, ListToolsRequestSchema },
+  ] = await Promise.all([
+    import("@modelcontextprotocol/sdk/server/index.js"),
+    import("@modelcontextprotocol/sdk/server/streamableHttp.js"),
+    import("@modelcontextprotocol/sdk/types.js"),
+  ]);
+  return { Server, StreamableHTTPServerTransport, CallToolRequestSchema, ListToolsRequestSchema };
+}
+
+async function mcpServer(caller: ToolCaller, instructions: string | undefined) {
+  const { Server, StreamableHTTPServerTransport, CallToolRequestSchema, ListToolsRequestSchema } =
+    await loadMcpSdk();
   const server = new Server(
     { name: "Otter", version: appInfo().version },
     { capabilities: { tools: {} }, instructions },
@@ -64,7 +77,7 @@ function mcpServer(caller: ToolCaller, instructions: string | undefined): Server
       isError,
     };
   });
-  return server;
+  return { server, StreamableHTTPServerTransport };
 }
 
 async function serve(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -84,7 +97,7 @@ async function serve(req: http.IncomingMessage, res: http.ServerResponse): Promi
     res.writeHead(401).end();
     return;
   }
-  const server = mcpServer(
+  const { server, StreamableHTTPServerTransport } = await mcpServer(
     caller,
     chat ? undefined : connectedAgentInstructions(caller.access?.() ?? "full-access"),
   );
@@ -110,8 +123,16 @@ function listen(port: number): Promise<number> {
       });
     });
     server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve((server.address() as AddressInfo).port));
+    server.listen(port, "127.0.0.1", () => {
+      httpServer = server;
+      resolve((server.address() as AddressInfo).port);
+    });
   });
+}
+
+export function closeMcpServer(): void {
+  httpServer?.close();
+  httpServer = null;
 }
 
 const PORT_FILE = "mcp-server.json";

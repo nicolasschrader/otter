@@ -1,3 +1,4 @@
+import { broadcast } from "../ipc.ts";
 import { findProvider, isSignedIn, providerFor } from "../providers/index.ts";
 import * as mailStore from "../services/mail-store.ts";
 import type { MessageSummary } from "../types.ts";
@@ -111,7 +112,10 @@ export async function reconcileUnread(accountId: string, labelId: string): Promi
       spamTrash: false,
     });
     const live = ids.length > 0 ? await provider.getSummaries(accountId, ids) : [];
-    mailStore.upsertMessages(accountId, live);
+    if (live.length > 0) {
+      mailStore.upsertMessages(accountId, live);
+      broadcast("gmail:mail-changed");
+    }
     console.log("[gmail:listMessages] reconciled unread", {
       labelId,
       expected,

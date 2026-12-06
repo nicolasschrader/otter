@@ -23,6 +23,7 @@ const isExternal = (id: string) => id === "electron" || id.startsWith("electron/
 
 const shared = {
   format: "cjs",
+  minify: true,
   alias: {
     "@otter/otter-desktop/extension-kit": NodeURL.fileURLToPath(
       new URL("./src/extension-kit.ts", import.meta.url),
@@ -51,7 +52,6 @@ export default defineConfig({
       ...shared,
       entry: ["src/main.ts"],
       clean: true,
-      outputOptions: { codeSplitting: false },
       copy: {
         from: "../../packages/browser/node_modules/electron-chrome-web-store/dist/chrome-web-store.preload.js",
       },
@@ -60,13 +60,13 @@ export default defineConfig({
       ...shared,
       entry: ["src/backend.ts"],
       clean: false,
-      outputOptions: { codeSplitting: false },
     },
     {
       // Sandboxed preloads must be self-contained, without shared runtime chunks.
       ...shared,
       entry: ["src/preload.ts"],
       clean: false,
+      outputOptions: { codeSplitting: false },
     },
     {
       ...shared,

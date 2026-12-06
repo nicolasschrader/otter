@@ -81,6 +81,7 @@ import {
   hasDraft,
   isBlank,
   isElsewhere,
+  loadChat,
   pinChat,
   showFoundMessage,
   useChats,
@@ -870,7 +871,16 @@ export function AgentSidebar({
           ) : (
             <button
               type="button"
-              onClick={() => onSelect(c.id)}
+              onPointerEnter={() => {
+                if (!c.loaded) void loadChat(c.id);
+              }}
+              onPointerDown={() => {
+                if (!c.loaded) void loadChat(c.id);
+              }}
+              onClick={() => {
+                if (!c.loaded) void loadChat(c.id);
+                onSelect(c.id);
+              }}
               {...PLACE}
               onDoubleClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

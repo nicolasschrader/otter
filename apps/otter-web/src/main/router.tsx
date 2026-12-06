@@ -21,6 +21,7 @@ import {
   type MessageSearch,
 } from "@otter/client/places";
 import { accountsQuery, messagesQuery } from "@otter/client/mail/hooks";
+import { loadLastLocation } from "@otter/client/mail/last-location";
 import { SEARCH_MAILBOX } from "@otter/client/mail/gmail-query";
 import { firstLabelOf } from "./mail/spaces";
 import { isWorkspaceSegment } from "./extensions/workspaces";
@@ -123,13 +124,8 @@ const validateMessageSearch = (search: Record<string, unknown>): MessageSearch =
  */
 function prefetchList(queryClient: QueryClient, mailbox: string, label: string): void {
   if (isSpaceId(mailbox) || label === SEARCH_MAILBOX) return;
-  void queryClient
-    .ensureQueryData(accountsQuery())
-    .then((accounts) => {
-      if (accounts.some((a) => a.id === mailbox))
-        return queryClient.ensureInfiniteQueryData(messagesQuery(mailbox, label));
-    })
-    .catch(() => {});
+  void queryClient.prefetchQuery(accountsQuery()).catch(() => {});
+  void queryClient.prefetchInfiniteQuery(messagesQuery(mailbox, label)).catch(() => {});
 }
 
 const labelRoute = createRoute({
@@ -240,6 +236,17 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 const queryClient = new QueryClient();
+
+export function prefetchInitialMail(): void {
+  // Kick off initial accounts + last mailbox list in parallel before React mounts to avoid a startup IPC waterfall.
+  void queryClient.prefetchQuery(accountsQuery()).catch(() => {});
+  const lastLoc = loadLastLocation();
+  if (lastLoc?.accountId && !isSpaceId(lastLoc.accountId) && lastLoc.labelId !== SEARCH_MAILBOX) {
+    void queryClient
+      .prefetchInfiniteQuery(messagesQuery(lastLoc.accountId, lastLoc.labelId || "INBOX"))
+      .catch(() => {});
+  }
+}
 
 const router = createRouter({
   routeTree,

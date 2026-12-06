@@ -93,8 +93,10 @@ export function startBackend(): Promise<void> {
 ipcMain.handle("backend:ready", () => ready);
 
 export function stopBackend(): void {
+  if (stopping && !backend) return;
   stopping = true;
   send({ type: "shutdown" });
+  backend = null;
 }
 
 export async function invokeBackend(channel: string, params?: unknown): Promise<unknown> {
@@ -158,10 +160,10 @@ void app.whenReady().then(() => {
   });
   app.on("browser-window-focus", updatePresence);
   app.on("before-quit", () => {
-    // Quitting from here on: a backend killed with the app (SIGTERM on logout) isn't a crash.
-    stopping = true;
+    // Shut down the backend in parallel with windows closing, rather than waiting for will-quit.
     if (presencePoll) clearInterval(presencePoll);
     presencePoll = null;
+    stopBackend();
   });
 });
 
@@ -195,6 +197,16 @@ async function answer(
     case "unseal": {
       const { sealed } = params as MainRequests["unseal"]["params"];
       return safeStorage.decryptString(Buffer.from(sealed, "base64"));
+    }
+    case "unsealMany": {
+      const { items } = params as MainRequests["unsealMany"]["params"];
+      return items.map((sealed) => {
+        try {
+          return safeStorage.decryptString(Buffer.from(sealed, "base64"));
+        } catch {
+          return null;
+        }
+      });
     }
     case "openExternal": {
       await shell.openExternal((params as MainRequests["openExternal"]["params"]).url);

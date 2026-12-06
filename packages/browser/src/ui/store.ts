@@ -96,6 +96,7 @@ export const useBrowser = create<BrowserState>(() => ({
   extensionsButton: localStorage.getItem(EXTENSIONS_BUTTON_KEY) !== "0",
 }));
 
+let lastPersistedTabs = "";
 useBrowser.subscribe((state, prev) => {
   if (state.tabs === prev.tabs && state.activeId === prev.activeId) return;
   const tabs = state.tabs.map(({ id, url, title, favicon, chatId, chatTabId }) => ({
@@ -106,12 +107,16 @@ useBrowser.subscribe((state, prev) => {
     chatId,
     chatTabId,
   }));
-  localStorage.setItem(TABS_KEY, JSON.stringify({ tabs, activeId: state.activeId }));
+  const serialized = JSON.stringify({ tabs, activeId: state.activeId });
+  if (serialized === lastPersistedTabs) return;
+  lastPersistedTabs = serialized;
+  localStorage.setItem(TABS_KEY, serialized);
 });
 
 // Main asks whose a page is before an agent works in it: a page no chat owns is the user's.
 let ownersSent = "[]";
-useBrowser.subscribe((state) => {
+useBrowser.subscribe((state, prev) => {
+  if (state.tabs === prev.tabs) return;
   const owners = state.tabs.flatMap((t) =>
     t.chatId && t.pageId !== undefined ? [[t.pageId, t.chatId]] : [],
   );

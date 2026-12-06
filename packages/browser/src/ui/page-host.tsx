@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
-import { flushSync } from "react-dom";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
@@ -23,16 +22,23 @@ useBrowser.subscribe((state, prev) => {
 const sameRect = (a: Rect, b: Rect) =>
   a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
 
-function present(tabId: string, surface: Surface) {
-  const current = useSurfaces.getState()[tabId];
-  if (
+function present(tabId: string, surface: Surface, hideTabId?: string | null) {
+  const state = useSurfaces.getState();
+  const current = state[tabId];
+  const hideCurrent = hideTabId && hideTabId !== tabId ? state[hideTabId] : undefined;
+  const sameNext =
     current?.visible === surface.visible &&
     current.className === surface.className &&
     current.clip === surface.clip &&
-    sameRect(current.rect, surface.rect)
-  )
-    return;
-  useSurfaces.setState({ [tabId]: surface });
+    sameRect(current.rect, surface.rect);
+  const needsHide = Boolean(hideCurrent && hideCurrent.visible);
+  if (sameNext && !needsHide) return;
+  const patch: Record<string, Surface> = {};
+  if (!sameNext) patch[tabId] = surface;
+  if (needsHide && hideTabId && hideCurrent) {
+    patch[hideTabId] = { ...hideCurrent, visible: false };
+  }
+  useSurfaces.setState(patch);
 }
 
 /**
@@ -41,31 +47,49 @@ function present(tabId: string, surface: Surface) {
  */
 export function PageSlot({ tabId, className }: { tabId: string; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const tabIdRef = useRef(tabId);
+  const classNameRef = useRef(className);
+  const prevTabIdRef = useRef<string | null>(null);
+
+  const measureRef = useRef<((hidePrev?: string | null) => void) | null>(null);
+
+  // Keep observers alive across tab switches so switching browser tabs never tears down
+  // and re-attaches ResizeObserver/MutationObserver trees.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // The page is laid over the slot, outside the frame a sliding panel clips its card with.
     const frame = el.closest("[data-page-clip]");
-    const measure = () => {
+    const measure = (hidePrev?: string | null) => {
       const { top, left, width, height, right, bottom } = el.getBoundingClientRect();
       const box = frame?.getBoundingClientRect();
       const clip =
         box && (box.left > left || box.right < right || box.top > top || box.bottom < bottom)
           ? `inset(${Math.max(0, box.top - top)}px ${Math.max(0, right - box.right)}px ${Math.max(0, bottom - box.bottom)}px ${Math.max(0, box.left - left)}px)`
           : undefined;
-      present(tabId, {
-        rect: { top, left, width, height },
-        clip,
-        visible: width > 0 && height > 0,
-        className,
+      present(
+        tabIdRef.current,
+        {
+          rect: { top, left, width, height },
+          clip,
+          visible: width > 0 && height > 0,
+          className: classNameRef.current,
+        },
+        hidePrev,
+      );
+    };
+    measureRef.current = measure;
+    measure();
+    prevTabIdRef.current = tabIdRef.current;
+
+    let raf = 0;
+    const scheduleMeasure = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        measure();
       });
     };
-    measure();
-    // Before the next paint, so the page never trails its panel by a frame.
-    const update = () => flushSync(measure);
-    // Panes move and resize around the slot (sidebar, list, the calendar panel, animations)
-    // without resizing it: a sibling's resize is what moves it.
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(scheduleMeasure);
     const observeAround = () => {
       for (let node: Element | null = el; node; node = node.parentElement) {
         observer.observe(node);
@@ -73,29 +97,39 @@ export function PageSlot({ tabId, className }: { tabId: string; className?: stri
       }
     };
     observeAround();
-    // A pane mounted later (a panel opening) moves it too. Once a frame, before it paints:
-    // the window mounts a lot as it opens, and measuring at each would lay it out each time.
     let pending = 0;
     const added = new MutationObserver(() => {
       if (pending) return;
       pending = requestAnimationFrame(() => {
         pending = 0;
         observeAround();
-        update();
+        measure();
       });
     });
     for (let node = el.parentElement; node; node = node.parentElement)
       added.observe(node, { childList: true });
-    window.addEventListener("resize", update);
+    window.addEventListener("resize", scheduleMeasure);
     return () => {
+      cancelAnimationFrame(raf);
       cancelAnimationFrame(pending);
       observer.disconnect();
       added.disconnect();
-      window.removeEventListener("resize", update);
-      const current = useSurfaces.getState()[tabId];
-      if (current) useSurfaces.setState({ [tabId]: { ...current, visible: false } });
+      window.removeEventListener("resize", scheduleMeasure);
+      measureRef.current = null;
+      const last = tabIdRef.current;
+      const current = useSurfaces.getState()[last];
+      if (current) useSurfaces.setState({ [last]: { ...current, visible: false } });
     };
+  }, []);
+
+  useLayoutEffect(() => {
+    const prev = prevTabIdRef.current;
+    tabIdRef.current = tabId;
+    classNameRef.current = className;
+    prevTabIdRef.current = tabId;
+    measureRef.current?.(prev !== tabId ? prev : null);
   }, [tabId, className]);
+
   return <div ref={ref} aria-hidden className="pointer-events-none min-h-0 flex-1" />;
 }
 

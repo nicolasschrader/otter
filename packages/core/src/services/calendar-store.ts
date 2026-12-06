@@ -1,4 +1,4 @@
-import { platform, type SqlDatabase } from "../platform.ts";
+import { platform, type SqlDatabase, type SqlStatement } from "../platform.ts";
 import type { CalendarEvent, CalendarInfo } from "../providers/provider.ts";
 
 /**
@@ -13,12 +13,48 @@ export type Window = { fromMs: number; toMs: number; token: string | null };
 
 const DAY_MS = 86_400_000;
 
+const CALENDAR_SCHEMA_VERSION = "1";
+
 let db: SqlDatabase | null = null;
+const stmtCache = new WeakMap<SqlDatabase, Map<string, SqlStatement>>();
+
+function stmt(d: SqlDatabase, sql: string): SqlStatement {
+  let map = stmtCache.get(d);
+  if (!map) {
+    map = new Map();
+    stmtCache.set(d, map);
+  }
+  let s = map.get(sql);
+  if (!s) {
+    s = d.prepare(sql);
+    map.set(sql, s);
+  }
+  return s;
+}
 
 function getDb(): SqlDatabase {
-  if (db) return db;
   const handle = platform().database();
+  if (db === handle) return db;
+
+  const hasMeta =
+    handle
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'calendar_meta'")
+      .get() !== undefined;
+  if (hasMeta) {
+    const row = handle
+      .prepare("SELECT value FROM calendar_meta WHERE key = 'schemaVersion'")
+      .get() as { value?: string } | undefined;
+    if (row?.value === CALENDAR_SCHEMA_VERSION) {
+      db = handle;
+      return handle;
+    }
+  }
+
   handle.exec(`
+    CREATE TABLE IF NOT EXISTS calendar_meta (
+      key   TEXT PRIMARY KEY,
+      value TEXT
+    );
     CREATE TABLE IF NOT EXISTS calendar_events (
       accountId  TEXT NOT NULL,
       calendarId TEXT NOT NULL,
@@ -54,6 +90,7 @@ function getDb(): SqlDatabase {
   handle.exec(`
     DELETE FROM calendar_windows WHERE (accountId, calendarId) IN (${broken});
     DELETE FROM calendar_events WHERE (accountId, calendarId) IN (${broken});
+    INSERT OR REPLACE INTO calendar_meta (key, value) VALUES ('schemaVersion', '${CALENDAR_SCHEMA_VERSION}');
   `);
   db = handle;
   return handle;
@@ -93,7 +130,8 @@ const parse = (row: Record<string, unknown>) => JSON.parse(String(row.event)) as
 
 function put(d: SqlDatabase, accountId: string, calendarId: string, event: CalendarEvent): void {
   const { startMs, endMs } = timesOf(event);
-  d.prepare(
+  stmt(
+    d,
     `INSERT OR REPLACE INTO calendar_events (accountId, calendarId, id, startMs, endMs, seriesId, event)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(accountId, calendarId, event.id, startMs, endMs, event.seriesId, JSON.stringify(event));
@@ -144,18 +182,27 @@ export function eventsIn(
   fromMs: number,
   toMs: number,
 ): CalendarEvent[] {
-  return getDb()
-    .prepare(
-      `SELECT event FROM calendar_events
-       WHERE accountId = ? AND calendarId = ? AND startMs < ? AND endMs > ?
-       ORDER BY startMs`,
-    )
-    .all(accountId, calendarId, toMs + DAY_MS, fromMs - DAY_MS)
-    .map(parse)
-    .filter((event) => {
+  const rows = stmt(
+    getDb(),
+    `SELECT startMs, endMs, event FROM calendar_events
+     WHERE accountId = ? AND calendarId = ? AND startMs < ? AND endMs > ?
+     ORDER BY startMs`,
+  ).all(accountId, calendarId, toMs + DAY_MS, fromMs - DAY_MS) as unknown as {
+    startMs: number;
+    endMs: number;
+    event: string;
+  }[];
+  const out: CalendarEvent[] = [];
+  for (const row of rows) {
+    const event = JSON.parse(row.event) as CalendarEvent;
+    if (event.allDay) {
       const { startMs, endMs } = timesOf(event);
-      return startMs < toMs && endMs > fromMs;
-    });
+      if (startMs < toMs && endMs > fromMs) out.push(event);
+    } else if (row.startMs < toMs && row.endMs > fromMs) {
+      out.push(event);
+    }
+  }
+  return out;
 }
 
 /** Changes since the window's token, and the token for the next ones. */

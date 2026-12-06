@@ -321,6 +321,15 @@ export const mailApi = {
   countCombinedMessages: (params: { rules: CombinedRule[] }): Promise<CombinedCounts> =>
     ipc("gmail:countCombinedMessages", params),
 
+  /** Local-only batch lookup of cached message details & threads (never hits the network). */
+  getCachedMessages: (params: {
+    items: Array<{ accountId: string; messageId: string; threadId?: string }>;
+    alias?: string;
+  }): Promise<{
+    messages: Array<{ accountId: string; messageId: string; detail: MessageDetail }>;
+    threads: Array<{ accountId: string; threadId: string; messages: MessageSummary[] }>;
+  }> => ipc("gmail:getCachedMessages", params),
+
   /** null: the mailbox no longer has it. */
   getMessage: (accountId: string, messageId: string): Promise<MessageDetail | null> =>
     ipc("gmail:getMessage", { accountId, messageId }),

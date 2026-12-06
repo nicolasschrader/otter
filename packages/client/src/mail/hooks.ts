@@ -379,6 +379,7 @@ export const messagesQuery = (accountId: string, labelId?: string, alias?: strin
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage: ListMessagesResult) => lastPage.nextPageToken,
     staleTime: STALE_TIME,
+    gcTime: 2 * 60 * 1000,
   });
 
 export function useMessages(accountId: string | null, labelId?: string, alias?: string) {
@@ -578,12 +579,19 @@ export function useLabelResolver(
   );
 }
 
+export function threadQuery(accountId: string, threadId: string, alias?: string) {
+  return {
+    queryKey: queryKeys.thread(accountId, threadId, alias),
+    queryFn: () => mailApi.getThread(accountId, threadId, alias),
+    staleTime: STALE_TIME,
+    gcTime: 2 * 60 * 1000,
+  };
+}
+
 export function useThread(accountId: string | null, threadId: string | null, alias?: string) {
   return useQuery<MessageSummary[]>({
-    queryKey: queryKeys.thread(accountId ?? "", threadId ?? "", alias),
-    queryFn: () => mailApi.getThread(accountId!, threadId!, alias),
+    ...threadQuery(accountId ?? "", threadId ?? "", alias),
     enabled: accountId != null && threadId != null,
-    staleTime: STALE_TIME,
   });
 }
 
@@ -615,18 +623,25 @@ export function webLinkQuery(accountId: string, threadId: string, messageId: str
   };
 }
 
-export function useMessage(accountId: string | null, messageId: string | null) {
-  return useQuery<MessageDetail | null>({
-    queryKey: queryKeys.message(accountId ?? "", messageId ?? ""),
+export function messageQuery(accountId: string, messageId: string) {
+  return {
+    queryKey: queryKeys.message(accountId, messageId),
     queryFn: () => {
       console.log("[hooks:useMessage] fetching message", {
         accountId,
         messageId,
       });
-      return mailApi.getMessage(accountId!, messageId!);
+      return mailApi.getMessage(accountId, messageId);
     },
-    enabled: accountId != null && messageId != null,
     staleTime: STALE_TIME,
+    gcTime: 2 * 60 * 1000,
+  };
+}
+
+export function useMessage(accountId: string | null, messageId: string | null) {
+  return useQuery<MessageDetail | null>({
+    ...messageQuery(accountId ?? "", messageId ?? ""),
+    enabled: accountId != null && messageId != null,
   });
 }
 
@@ -1319,13 +1334,19 @@ export function useModifyThread() {
       if (context.prevLabels) qc.setQueryData(context.labelsKey, context.prevLabels);
     },
     onSuccess: (_data, params) => {
+      const changed = [...(params.addLabelIds ?? []), ...(params.removeLabelIds ?? [])];
+      const flagsOnly =
+        changed.length > 0 && changed.every((id) => id === "UNREAD" || id === "STARRED");
+      void qc.invalidateQueries({ queryKey: queryKeys.labels(params.accountId) });
+      void qc.invalidateQueries({ queryKey: ["gmail:combinedCounts"] });
+      // For pure read/star toggles the optimistic patch already updated every cached list/thread
+      // page; invalidating ["gmail:messages"] would refetch all loaded pages (hundreds of rows).
+      if (flagsOnly) return;
       void qc.invalidateQueries({ queryKey: ["gmail:messages", params.accountId] });
       void qc.invalidateQueries({ queryKey: ["gmail:combinedMessages"] });
-      void qc.invalidateQueries({ queryKey: ["gmail:combinedCounts"] });
       void qc.invalidateQueries({ queryKey: ["gmail:searchMessages"] });
       void qc.invalidateQueries({ queryKey: ["gmail:thread", params.accountId] });
       void qc.invalidateQueries({ queryKey: ["gmail:message", params.accountId] });
-      void qc.invalidateQueries({ queryKey: queryKeys.labels(params.accountId) });
     },
   });
 }

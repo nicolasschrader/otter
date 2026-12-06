@@ -7,6 +7,7 @@ export type MainRequests = {
   /** safeStorage: `text` encrypted with the Keychain's key, as base64. */
   seal: { params: { text: string }; result: string };
   unseal: { params: { sealed: string }; result: string };
+  unsealMany: { params: { items: string[] }; result: (string | null)[] };
   openExternal: { params: { url: string }; result: void };
   openFile: { params: { name: string; bytes: Uint8Array }; result: void };
   saveFile: { params: { name: string; bytes: Uint8Array }; result: boolean };

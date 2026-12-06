@@ -53,10 +53,14 @@ export async function startCore(
   if (existingDeviceId) keepDeviceId(existingDeviceId);
   if (runs("mail")) {
     await platform.google.load();
-    await platform.microsoft?.load();
-    await loadImapPasswords();
+    await Promise.all([
+      platform.microsoft?.load() ?? Promise.resolve(),
+      loadImapPasswords(),
+      loadOtterAccount(),
+    ]);
+  } else {
+    await loadOtterAccount();
   }
-  await loadOtterAccount();
   const user = getOtterUser();
   if (user && existingAgentOutbox) {
     try {
@@ -68,7 +72,6 @@ export async function startCore(
 
   if (runs("mail")) {
     registerMailHandlers();
-    startMailSchedule();
     registerImapAccountHandlers();
     registerOutlookAccountHandlers();
     registerSearchHandlers();
@@ -82,13 +85,6 @@ export async function startCore(
   registerSettingsHandlers();
   registerSupportHandlers();
   await activateExtensions(extensions);
-  void importLocalAgentData().catch((err: unknown) =>
-    logger.failure(
-      "agent-sync",
-      "Couldn't send this device's agents and chats to the account",
-      err,
-    ),
-  );
   handle("keybindings:read", async () => readKeybindings());
   handle("preferences:getUi", async (params: unknown) =>
     getUiPreferences((params as { initialize?: unknown } | undefined)?.initialize === true),
@@ -111,19 +107,41 @@ export async function startCore(
     return result;
   });
 
-  if (runs("mail")) {
-    const ui = await getUiPreferences();
-    followMailboxArrangement(ui["mail:mailboxes"]);
-    followAliasMailApart(ui["mail:alias-mail-apart"]);
-    void syncAllAccounts({ force: true });
-    configureAutoSync((await getSettings()).syncIntervalSeconds);
-    void pruneAttachmentCache();
-    void refreshSignatures();
-    void refreshProfiles();
-  }
-  if (runs("calendar")) {
-    void startCalendarSync();
-    startCalendarReminders();
+  // Defer background sync, reminders, and cleanup briefly so the renderer's initial
+  // cache queries get uncontested SQLite & CPU access right after backend:ready fires.
+  const deferBackground = () => {
+    void importLocalAgentData().catch((err: unknown) =>
+      logger.failure(
+        "agent-sync",
+        "Couldn't send this device's agents and chats to the account",
+        err,
+      ),
+    );
+    if (runs("mail")) {
+      startMailSchedule();
+      void Promise.all([getUiPreferences(), getSettings()]).then(([ui, settings]) => {
+        followMailboxArrangement(ui["mail:mailboxes"]);
+        followAliasMailApart(ui["mail:alias-mail-apart"]);
+        void syncAllAccounts({ force: true });
+        configureAutoSync(settings.syncIntervalSeconds);
+      });
+      void pruneAttachmentCache();
+      void refreshSignatures();
+      void refreshProfiles();
+    }
+    if (runs("calendar")) {
+      void startCalendarSync();
+      startCalendarReminders();
+    }
+  };
+  const timer = setTimeout(deferBackground, 150) as unknown;
+  if (
+    typeof timer === "object" &&
+    timer !== null &&
+    "unref" in timer &&
+    typeof (timer as { unref?: unknown }).unref === "function"
+  ) {
+    (timer as { unref: () => void }).unref();
   }
 }
 

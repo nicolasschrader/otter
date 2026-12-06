@@ -131,6 +131,8 @@ const COMPONENTS: Components = {
   hr: () => <hr className="border-border/60" />,
 };
 
+const REMARK_PLUGINS = [remarkGfm];
+
 export const ChatMarkdown = memo(function ChatMarkdown({
   text,
   onOpenFile,
@@ -150,7 +152,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
       <LinkContext.Provider value={links}>
         <div className="flex select-text flex-col gap-3 text-sm leading-relaxed text-foreground wrap-break-word">
           <Markdown
-            remarkPlugins={[remarkGfm]}
+            remarkPlugins={REMARK_PLUGINS}
             components={COMPONENTS}
             urlTransform={chatUrlTransform}
           >

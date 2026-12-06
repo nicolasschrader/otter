@@ -35,7 +35,9 @@ import {
   FolderIcon,
   SearchIcon,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
+  messagesQuery,
   useLabels,
   useCreateLabel,
   useUpdateLabel,
@@ -527,6 +529,10 @@ export function MailboxFolders({
   searchRows?: (parent: string, depth: number) => ReactNode;
   depth?: number;
 }) {
+  const qc = useQueryClient();
+  const prefetchFolder = (labelId: string) => {
+    void qc.prefetchInfiniteQuery(messagesQuery(mailboxId, labelId, alias));
+  };
   const labelsQuery = useLabels(mailboxId, alias);
   const capabilities = useCapabilities(mailboxId);
   const labelNoun = capabilities.foldersAndCategories
@@ -767,6 +773,8 @@ export function MailboxFolders({
                   selected={selectedLabelId === id}
                   {...badgeProps(count, layout.badge)}
                   {...PLACE}
+                  onPointerEnter={() => prefetchFolder(id)}
+                  onPointerDown={() => prefetchFolder(id)}
                   onClick={() => {
                     console.log("[AccountsSidebar:selectLabel]", { labelId: id });
                     onSelectLabel(id);

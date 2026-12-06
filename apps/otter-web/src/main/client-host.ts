@@ -14,13 +14,15 @@ import { toast } from "@otter/ui/components/toast";
 import { startWebPresence } from "./agent/web-presence";
 import { closeChatPages } from "@otter/browser/ui/store";
 import { startBrowserUI } from "./browser/browser-host";
-import { agentContribution } from "./extensions/registry";
 import { usageSnapshot, usageTransport } from "./usage";
 
 const marks = new Map<string, string>();
+let resolveAgentContribution:
+  | ((kind: string) => { Icon?: React.ComponentType } | undefined)
+  | null = null;
 
 function agentMark(kind: string): string | undefined {
-  const Icon = agentContribution(kind)?.Icon;
+  const Icon = resolveAgentContribution?.(kind)?.Icon;
   if (!Icon) return undefined;
   let svg = marks.get(kind);
   if (svg === undefined) {
@@ -85,6 +87,12 @@ export async function startClient(): Promise<void> {
       console.warn("Couldn't load UI preferences", err),
     );
   startChats();
+  // Load extension registry icon lookup asynchronously so client-host stays off the initial chunk graph.
+  setTimeout(() => {
+    void import("./extensions/registry").then(({ agentContribution }) => {
+      resolveAgentContribution = agentContribution;
+    });
+  }, 300);
   // A chat gone takes the pages it had open with it.
   useChats.subscribe((state, prev) => {
     if (state.conversations === prev.conversations) return;

@@ -15,6 +15,7 @@ import {
 import type { AliasPictures } from "@otter/contracts/relay";
 
 import { readJson, writeJson } from "../json-file.ts";
+import { platform, type Platform } from "../platform.ts";
 import type { MailAccount } from "../types.ts";
 
 /** Each account's provider (and IMAP server) as last read or written, for lookups by id that can't wait. */
@@ -68,12 +69,21 @@ export function keepsSendAsOnDevice(account: MailAccount): boolean {
   return account.provider === "imap";
 }
 
+const accountsCache = new WeakMap<Platform, MailAccount[]>();
+
 async function readAccounts(): Promise<MailAccount[]> {
-  return rememberProviders((await readJson<MailAccount[]>("accounts.json")) ?? []);
+  const p = platform();
+  const cached = accountsCache.get(p);
+  if (cached) return cached;
+  const loaded = rememberProviders((await readJson<MailAccount[]>("accounts.json")) ?? []);
+  accountsCache.set(p, loaded);
+  return loaded;
 }
 
 async function writeAccounts(accounts: MailAccount[]): Promise<void> {
-  await writeJson("accounts.json", rememberProviders(accounts));
+  const remembered = rememberProviders(accounts);
+  accountsCache.set(platform(), remembered);
+  await writeJson("accounts.json", remembered);
 }
 
 let changing: Promise<unknown> = Promise.resolve();
@@ -85,7 +95,7 @@ let changing: Promise<unknown> = Promise.resolve();
  */
 function change<T>(edit: (accounts: MailAccount[]) => T): Promise<T> {
   const changed = changing.then(async () => {
-    const accounts = await readAccounts();
+    const accounts = [...(await readAccounts())];
     const result = edit(accounts);
     await writeAccounts(accounts);
     return result;
