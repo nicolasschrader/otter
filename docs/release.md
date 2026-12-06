@@ -32,12 +32,12 @@ writes its choice to the run's summary; the other apps' jobs are skipped.
   release or OTA update (its newest release or `ios-update-*` / `ios-agents-update-*` tag; the releases' own
   version-bump commits don't count). When nothing changed, the run is a ~10s no-op. The Mac,
   Linux and web app is built from the whole repository, less what only another part ships:
-  `apps/mail-mobile`, `apps/agents-mobile`, `apps/drive`, `apps/drive-cli`, `apps/website`,
-  `packages/mobile`, `packages/ui-native`, `infra` (the relay and accounts Workers, which
+  `apps/otter-mail-mobile`, `apps/otter-agents-mobile`, `apps/otter-drive-server`, `apps/otter-drive-cli`, `apps/website`,
+  `packages/mobile`, `packages/ui-native`, `apps/otter-server` and `apps/otter-accounts-server` (the relay and accounts Workers, which
   Cloudflare deploys), `skills`, `docs`, `changelog`, `.github` and `.agents`. Otter
-  Mail ships on changes to `apps/mail-mobile` and what it bundles: `packages/core`, `client`,
+  Mail ships on changes to `apps/otter-mail-mobile` and what it bundles: `packages/core`, `client`,
   `contracts`, `mobile`, `shared` and `ui-native`, the Translation extension's core, `patches/`,
-  the lockfile and `scripts/release-ios.ts`. Otter Agents likewise for `apps/agents-mobile`,
+  the lockfile and `scripts/release-ios.ts`. Otter Agents likewise for `apps/otter-agents-mobile`,
   with its agent extensions instead of Translation. The lists are `scripts/release-plan.ts`'s.
   A `README.md` counts for no app.
 - Merging to `main` no longer triggers a release per merge, so merging several branches in a row
@@ -155,7 +155,7 @@ Ubuntu 22.04+ ship (GTK 3, NSS, libnotify, libsecret, xdg-utils).
 
 ## Otter Mail for iPhone
 
-Otter Mail for iPhone (`apps/mail-mobile`) has its own version (in its `package.json`) and its
+Otter Mail for iPhone (`apps/otter-mail-mobile`) has its own version (in its `package.json`) and its
 own tags (`ios-vX.Y.Z`), apart from the Mac app's: it is released when it has changed, not with
 every Mac release. It started from the Mac app's 0.5.6, the last shared version. It was a Swift
 app before; the Expo app kept its App Store record, bundle IDs, version line and tags, so it
@@ -216,8 +216,8 @@ development builds use the one for `dev.otterware.mail.dev`. The relay accepts b
 
 ## Otter Agents
 
-Otter Agents for iPhone (`apps/agents-mobile`) ships through the same Release workflow.
-It uses its own version in `apps/agents-mobile/package.json` and tags `ios-agents-vX.Y.Z`.
+Otter Agents for iPhone (`apps/otter-agents-mobile`) ships through the same Release workflow.
+It uses its own version in `apps/otter-agents-mobile/package.json` and tags `ios-agents-vX.Y.Z`.
 Changes to the Expo app and its shared packages trigger a release. To run it by hand, use
 `gh workflow run release.yml -f apps=agents -f bump=minor` or pass an exact version.
 The workflow installs the workspace dependencies, generates the production Expo project,
@@ -259,7 +259,9 @@ group, Nightly (Internal), automatically. Release builds sign in to Google with 
 
 ## Otter Drive CLI
 
-The `otterdrive` CLI (`apps/drive-cli`) publishes to npm through
-`.github/workflows/publish-otterdrive-cli.yml` when `apps/drive-cli/package.json`'s version bumps
+The `otterdrive` CLI (`apps/otter-drive-cli`) publishes to npm through
+`.github/workflows/publish-otterdrive-cli.yml` when `apps/otter-drive-cli/package.json`'s version bumps
 on `main` (or via manual workflow dispatch). It tags `otterdrive-vX.Y.Z` with `--latest=false` so
-it does not replace the desktop app's latest GitHub Release.
+it does not replace the desktop app's latest GitHub Release. npm publishes it with trusted publishing:
+the package's trusted publisher on npmjs.com is this repository (`otterware-app/otter`) and
+`publish-otterdrive-cli.yml`, with no npm token.

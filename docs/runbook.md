@@ -1,8 +1,8 @@
 # Runbook
 
 How each part of Otter gets from `main` to people, what to check, and what to do when it
-breaks. The details behind each step are in `docs/release.md`, `infra/relay/README.md` and
-`apps/mail-mobile/README.md`.
+breaks. The details behind each step are in `docs/release.md`, `apps/otter-server/README.md` and
+`apps/otter-mail-mobile/README.md`.
 
 | Part            | Ships                                 | You do                 |
 | --------------- | ------------------------------------- | ---------------------- |
@@ -22,11 +22,11 @@ Every app ships through **Release** (`.github/workflows/release.yml`). It runs e
 which apps have unreleased changes on `main` (`scripts/release-plan.ts`) and says so in the
 run's summary; only those apps' jobs run (and a run with nothing new is a ~10s no-op).
 
-| A change to                                                                                                                                | Ships                   |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
-| anything but the iPhone apps, `apps/drive`, `apps/drive-cli`, `apps/website`, `infra`, `skills`, `docs`, `changelog`, `.github`, `.agents` | Mac, Linux and web      |
-| `apps/mail-mobile` and what it bundles                                                                                                     | Otter Mail for iPhone   |
-| `apps/agents-mobile` and its shared packages                                                                                               | Otter Agents for iPhone |
+| A change to                                                                                                                                                                                             | Ships                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| anything but the iPhone apps, `apps/otter-drive-server`, `apps/otter-drive-cli`, `apps/website`, `apps/otter-server`, `apps/otter-accounts-server`, `skills`, `docs`, `changelog`, `.github`, `.agents` | Mac, Linux and web      |
+| `apps/otter-mail-mobile` and what it bundles                                                                                                                                                            | Otter Mail for iPhone   |
+| `apps/otter-agents-mobile` and its shared packages                                                                                                                                                      | Otter Agents for iPhone |
 
 Run it by hand (Actions → **Release** → Run workflow, or `gh workflow run release.yml`) and it
 ships whatever `main` has that an app's last release doesn't: the way to finish a release that
@@ -39,7 +39,7 @@ failed, or was cancelled. Its inputs, when you want something else:
 
 ## Relay
 
-Cloudflare Workers Builds deploys `infra/relay` (https://relay.otterware.app) on every
+Cloudflare Workers Builds deploys `apps/otter-server` (https://relay.otterware.app) on every
 push to `main` that touches it. The relay's database and secrets stay with the existing
 workers. The old mail site redirects to `.app`;
 the old relay still serves installed apps. See [domain migration](domain-migration.md) for
@@ -89,7 +89,7 @@ it, or the Changelog notes workflow once it lands after the release).
 
 ## Otter Mail (iPhone)
 
-The Expo app `apps/mail-mobile`, released on its own, with its own version (`ios-vX.Y.Z` tags),
+The Expo app `apps/otter-mail-mobile`, released on its own, with its own version (`ios-vX.Y.Z` tags),
 only when it or what it bundles (the shared packages, the Translation extension) has changed. A
 Mac release doesn't need one.
 
@@ -131,7 +131,7 @@ Mac release doesn't need one.
 The second iPhone app, released the same way with its own version (`ios-agents-vX.Y.Z` tags).
 
 1. Every 6 hours (or on demand with `gh workflow run release.yml`), if `main` has unreleased
-   changes to `apps/agents-mobile` or one of its release dependencies, it ships: as an
+   changes to `apps/otter-agents-mobile` or one of its release dependencies, it ships: as an
    over-the-air update when its native code is the last build's ("Otter Agents update", a
    minute; phones run it from their next launch), else as a build (the "Otter Agents for
    iPhone" job). The run's summary says which and why. To force a build by hand:
@@ -151,8 +151,8 @@ Worker secrets. Use application topics `dev.otterware.mail.dev` (sandbox) and
 `dev.otterware.mail` (production), with matching signed APS environments. Provision the app and
 its embedded notification extension with App Groups/Keychain Sharing. Release signing also
 needs `IOS_NOTIFICATION_PROVISIONING_PROFILE` and a regenerated main profile; see
-[Apple setup](../apps/mail-mobile/README.md#apple-setup-and-verification) and
-[relay APNs configuration](../infra/relay/README.md#verified-iphone-apns).
+[Apple setup](../apps/otter-mail-mobile/README.md#apple-setup-and-verification) and
+[relay APNs configuration](../apps/otter-server/README.md#verified-iphone-apns).
 
 Check live sandbox arrival on a provisioned iPhone and production in TestFlight, using a test
 mailbox. Connect background notifications, open/sync, then background the app, send new mail, verify the sender and
@@ -173,7 +173,7 @@ See [verified background notifications](#verified-background-notifications) for 
   test users (Google Auth Platform → Audience, 100 max) can sign in. See
   `docs/google-verification.md`.
 - **Cloudflare:** the `otter-mail-relay`, `otter-accounts`, `otterware` (Drive), `otterware-site`
-  (`apps/website`) and `otter-mail-site` (`site/`) workers.
+  (`apps/website`) and `otter-mail-site` (`apps/otter-web-server/`) workers.
 - **Back up `~/.otter/signing`** (a password manager works). Losing it means new
   certificates and keys from Apple's portals.
 
@@ -184,7 +184,7 @@ Before merging a notification-service change, confirm the dedicated
 on `otter-mail-relay`. Use `pnpm dlx cf@latest auth whoami` first; `cf` and Wrangler have separate
 logins. Preserve the existing Workers Builds deployment script: it applies D1 migrations on merge,
 including the notification credential/authorization tables and the NotificationMailbox DO binding.
-See [provider configuration](../infra/relay/README.md#provider-grant-configuration).
+See [provider configuration](../apps/otter-server/README.md#provider-grant-configuration).
 
 After deployment, connect a dedicated demo mailbox using the app's limited consent. Verify that
 full-mail grants are rejected, status becomes ready, and read/label-only events do not submit

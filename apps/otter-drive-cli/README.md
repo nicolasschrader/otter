@@ -23,4 +23,4 @@ otterdrive artifacts link quarterly-report
 otterdrive shared
 ```
 
-See [Otter Drive's README](https://github.com/otterware-app/otter/blob/main/apps/drive/README.md) for authentication, drives, artifact commands, and self-hosting instructions.
+See [Otter Drive's README](https://github.com/otterware-app/otter/blob/main/apps/otter-drive-server/README.md) for authentication, drives, artifact commands, and self-hosting instructions.

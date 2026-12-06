@@ -8,25 +8,25 @@ user IDs; each application owns its data and permissions.
 
 ## Development and deployment
 
-It lives in the monorepo as `@otter/accounts`, sharing Google ID token checks
+It lives in the monorepo as `@otter/otter-accounts-server`, sharing Google ID token checks
 (`@otter/shared/google-jwt`), Microsoft's personal tenant and the private RPC between it and
 the Mail relay (`@otter/contracts/identity`: `MailIdentity`, `IdentityLifecycle`) with
-`infra/relay`. From the repository root, `pnpm install`, then
-`vp run --filter @otter/accounts test` (also `typecheck` and `build`), and the repo's
+`apps/otter-server`. From the repository root, `pnpm install`, then
+`vp run --filter @otter/otter-accounts-server test` (also `typecheck` and `build`), and the repo's
 `pnpm lint` and `pnpm fmt`. Tests run the real Worker and D1 with fake Google and Microsoft
 signers and token endpoints, a fake Resend, a fake Mail lifecycle service, and real OIDC
 code/PKCE exchanges. Test authentication in the local Worker runtime with fake identities,
 never real user accounts; no production data is used.
 
 To see the pages locally, put `BETTER_AUTH_URL=http://localhost:8787` and any
-`BETTER_AUTH_SECRET` in an ignored `infra/accounts/.dev.vars`, then in `infra/accounts` run
+`BETTER_AUTH_SECRET` in an ignored `apps/otter-accounts-server/.dev.vars`, then in `apps/otter-accounts-server` run
 `pnpm exec wrangler d1 migrations apply otter-accounts --local` and `pnpm dev`. Add
 `MICROSOFT_CLIENT_SECRET` and `RESEND_API_KEY` there to show Microsoft and email sign-in.
 
 `wrangler.jsonc` owns the Worker, custom domain, D1 binding and private Mail service
 binding. SQL migrations live in `migrations/`; apply them before deploying.
-`pnpm run deploy` (in `infra/accounts`) applies them and deploys. Pushes to `main` that touch
-`infra/accounts/` run typechecking and the integration tests in Cloudflare Workers Builds,
+`pnpm run deploy` (in `apps/otter-accounts-server`) applies them and deploys. Pushes to `main` that touch
+`apps/otter-accounts-server/` run typechecking and the integration tests in Cloudflare Workers Builds,
 then apply migrations and deploy.
 Production requires `BETTER_AUTH_SECRET`, `GOOGLE_AUTH_CLIENT_SECRET` (the current
 Otterware Web client), and the original `GOOGLE_WEB_CLIENT_SECRET` for compatibility.

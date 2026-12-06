@@ -112,7 +112,7 @@ Development adds `.dev` before the extension suffix. Enable Push Notifications a
 Communication Notifications on the app and provision both targets for their matching App
 Group. Keep the app-private Keychain group first. The generated APNs environment must match
 the profile. See the [release guide](../../docs/release.md) for signing and the
-[relay guide](../../infra/relay/README.md) for push credentials.
+[relay guide](../../apps/otter-server/README.md) for push credentials.
 
 On a signed test iPhone, test Inbox, All, and Off. Include an arrival while locked after first
 unlock, a revoked provider grant, and a notification tap for a conversation absent from

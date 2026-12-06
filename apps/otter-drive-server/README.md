@@ -6,8 +6,8 @@ artifact versioning, and the `otterdrive` CLI.
 
 ## Where code lives
 
-- `apps/drive` (`@otter/drive`): the web app and API, a Cloudflare Worker (this README).
-- `apps/drive-cli` (`otterdrive`): the installable Node.js CLI, with browser/device login and JSON output.
+- `apps/otter-drive-server` (`@otter/otter-drive-server`): the web app and API, a Cloudflare Worker (this README).
+- `apps/otter-drive-cli` (`otterdrive`): the installable Node.js CLI, with browser/device login and JSON output.
 - `packages/contracts/src/drive.ts` (`@otter/contracts/drive`): the Zod request and response
   schemas both clients share. Every public API schema lives there.
 - `skills/otterdrive`: the agent skill for the CLI.
@@ -65,9 +65,9 @@ From the repository root:
 
 ```bash
 pnpm install
-cp apps/drive/.dev.vars.example apps/drive/.dev.vars
-pnpm --filter @otter/drive db:migrate:local
-pnpm --filter @otter/drive dev
+cp apps/otter-drive-server/.dev.vars.example apps/otter-drive-server/.dev.vars
+pnpm --filter @otter/otter-drive-server db:migrate:local
+pnpm --filter @otter/otter-drive-server dev
 ```
 
 The development server runs at `http://localhost:3000`. There is no public administrator
@@ -78,9 +78,9 @@ members. Sign-in uses the shared Otter identity; Drive does not accept passwords
 Verify:
 
 ```bash
-vp run --filter @otter/drive typecheck
-vp run --filter @otter/drive test
-vp run --filter @otter/drive build
+vp run --filter @otter/otter-drive-server typecheck
+vp run --filter @otter/otter-drive-server test
+vp run --filter @otter/otter-drive-server build
 vp run --filter otterdrive typecheck
 vp run --filter otterdrive test
 vp run --filter otterdrive build
@@ -103,7 +103,7 @@ To build and install from a checkout instead:
 ```bash
 pnpm install --frozen-lockfile
 vp run --filter otterdrive build
-npm install --global ./apps/drive-cli
+npm install --global ./apps/otter-drive-cli
 otterdrive --help
 ```
 
@@ -149,7 +149,7 @@ The CLI is published through npm trusted publishing; the repository stores no np
 1. Bump the CLI's version in a pull request and merge it:
 
    ```bash
-   pnpm --dir apps/drive-cli version patch --no-git-tag-version
+   pnpm --dir apps/otter-drive-cli version patch --no-git-tag-version
    ```
 
 2. On `main`, the `Publish CLI to npm` workflow (`.github/workflows/publish-otterdrive-cli.yml`)
@@ -205,12 +205,12 @@ Every command supports `--json` at the root for automation. Configuration is sto
 R2 must first be enabled in the Cloudflare dashboard. Then create the resources:
 
 ```bash
-cd apps/drive
+cd apps/otter-drive-server
 pnpm exec wrangler d1 create otterware
 pnpm exec wrangler r2 bucket create otterware-artifacts
 ```
 
-Replace the placeholder `database_id` in `apps/drive/wrangler.jsonc` with the D1 ID printed by Wrangler.
+Replace the placeholder `database_id` in `apps/otter-drive-server/wrangler.jsonc` with the D1 ID printed by Wrangler.
 
 Configure production secrets:
 
@@ -228,7 +228,7 @@ Set `ADMIN_EMAIL` in `wrangler.jsonc` (the deployment's administrator; `admin:se
 through the identity service before seeding. The subject is an immutable user ID, not an email:
 
 ```bash
-pnpm --filter @otter/drive admin:seed -- --remote --otter-subject VERIFIED_OTTER_USER_ID --name "Administrator"
+pnpm --filter @otter/otter-drive-server admin:seed -- --remote --otter-subject VERIFIED_OTTER_USER_ID --name "Administrator"
 ```
 
 For an existing administrator, add `--link-existing` after verifying ownership of both accounts.
@@ -260,9 +260,9 @@ Pull request builds only upload preview versions; they never migrate.
 
 Its settings live in the Cloudflare dashboard under Workers → otterware → Settings → Build:
 
-- Build command: `pnpm --filter @otter/drive build`
-- Deploy command (`main`): `pnpm --filter @otter/drive db:migrate:remote && pnpm --dir apps/drive exec wrangler deploy`
-- Version command (other branches): `pnpm --dir apps/drive exec wrangler versions upload`
+- Build command: `pnpm --filter @otter/otter-drive-server build`
+- Deploy command (`main`): `pnpm --filter @otter/otter-drive-server db:migrate:remote && pnpm --dir apps/otter-drive-server exec wrangler deploy`
+- Version command (other branches): `pnpm --dir apps/otter-drive-server exec wrangler versions upload`
 - Root directory: `/`
 - API token: `collab build token`, which includes **Account → D1 → Edit** for migrations.
 
@@ -270,7 +270,7 @@ Migrations run just before the new Worker goes live, so each one must work with 
 Worker already running: add tables, indexes and nullable columns freely; drop or rename
 only in a later release, once no deployed code reads them.
 
-`pnpm --filter @otter/drive run deploy` builds and releases the same way from an authenticated checkout.
+`pnpm --filter @otter/otter-drive-server run deploy` builds and releases the same way from an authenticated checkout.
 
 Attach `drive.otterware.app` and `usercontent.otterware.app` as Worker custom domains. The raw-content handlers reject production requests that do not arrive on the configured content hostname.
 

@@ -50,8 +50,8 @@ Maybe in place; teammates' calendars over yours.
 **Drive**: [Otter Drive](https://otterware.app/drive/), versioned documents for people and
 agents, as a module beside Mail: every drive, previews, edits, versions and sharing, and
 attachments saved straight from an email. Also a drive of its own at
-[drive.otterware.app](https://drive.otterware.app) (`apps/drive`, with the `otterdrive` CLI in
-`apps/drive-cli`).
+[drive.otterware.app](https://drive.otterware.app) (`apps/otter-drive-server`, with the `otterdrive` CLI in
+`apps/otter-drive-cli`).
 
 **Tasks**: turn an email into a Todoist task in a keystroke, with its link back, and work
 through today's list without leaving your mail.
@@ -99,7 +99,7 @@ Mac releases support Apple Silicon Macs (arm64).
 
 ## Install
 
-On the iPhone, [Otter Mail](apps/mail-mobile/README.md) (the iPhone app keeps that name) supports background notifications after connecting
+On the iPhone, [Otter Mail](apps/otter-mail-mobile/README.md) (the iPhone app keeps that name) supports background notifications after connecting
 each mailbox in Settings. Gmail and Outlook request separate limited permissions; IMAP asks
 to store its password securely. Message content is fetched directly on the phone for previews.
 

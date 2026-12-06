@@ -13,24 +13,24 @@ phone app's layout, the data home, the release trains. Most of that is our own c
 after theirs. These files are ported or adapted from T3 Code's source:
 
 - The color themes and their editor: `packages/shared/src/theme-palettes.ts`,
-  `apps/web/src/main/theme/themePalette.ts`, `vscodeThemeImport.ts` and their tests,
-  `apps/web/src/main/settings/theme/` (`ThemeEditorHost.tsx`, `ThemeEditorPanel.tsx`,
+  `apps/otter-web/src/main/theme/themePalette.ts`, `vscodeThemeImport.ts` and their tests,
+  `apps/otter-web/src/main/settings/theme/` (`ThemeEditorHost.tsx`, `ThemeEditorPanel.tsx`,
   `ThemeImportDialog.tsx`, `ThemeColorPicker.tsx`, `themeEditorStore.ts`, `themeInspector.ts`)
 - UI components in `packages/ui/src/components/`: `alert.tsx`, `popover.tsx`, `toggle.tsx`,
   `toggle-group.tsx`, `tooltip.tsx` (after shadcn/ui and coss ui, below), and the color picker,
-  `apps/web/src/main/settings/theme/color-picker.tsx`
+  `apps/otter-web/src/main/settings/theme/color-picker.tsx`
 - Toasts: `packages/ui/src/components/toast.tsx`, `packages/ui/src/lib/toast-layout.ts`
-- Trackpad swipes back and forward: `apps/web/src/main/history-swipe.tsx` and its test
-- Panel animations: `apps/web/src/main/panel-animations.ts`,
-  `apps/web/src/main/settings/panel-animations-preview.tsx`
+- Trackpad swipes back and forward: `apps/otter-web/src/main/history-swipe.tsx` and its test
+- Panel animations: `apps/otter-web/src/main/panel-animations.ts`,
+  `apps/otter-web/src/main/settings/panel-animations-preview.tsx`
 - The iPhone apps' over-the-air updates: `packages/mobile/src/updates.ts` and its test
-- Dragging chats in the sidebar: `apps/web/src/main/agent/sidebar-drag.ts`, `sidebar-list.tsx`,
+- Dragging chats in the sidebar: `apps/otter-web/src/main/agent/sidebar-drag.ts`, `sidebar-list.tsx`,
   `sidebar-motion.ts` and `sidebar-pointer.ts`
 - The list of open-source licenses: `scripts/lib/third-party-licenses.ts` and its test,
   `scripts/sync-third-party-license-notices.ts`, `packages/shared/src/third-party-licenses.ts`
 - Parts of `packages/ui/src/styles/globals.css` (contrast, borders, the settings search pulse) and
-  `apps/web/src/styles.css` (the top bar's fade, the shine on running
-  work) and of `apps/web/src/main/agent/chat-queue.tsx`
+  `apps/otter-web/src/styles.css` (the top bar's fade, the shine on running
+  work) and of `apps/otter-web/src/main/agent/chat-queue.tsx`
 
 ```
 MIT License
@@ -64,7 +64,7 @@ in `packages/ui/src/components/` follow their components, on Base UI.
 ## PDF.js
 
 https://github.com/mozilla/pdf.js, Apache-2.0, Copyright Mozilla and individual contributors.
-`apps/web/src/main/mail/pdf-viewer.css` is the text layer of `pdfjs-dist/web/pdf_viewer.css`,
+`apps/otter-web/src/main/mail/pdf-viewer.css` is the text layer of `pdfjs-dist/web/pdf_viewer.css`,
 modified.
 
 ## Inter

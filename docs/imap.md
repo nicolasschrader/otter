@@ -7,7 +7,7 @@ providers sit side by side; Outlook, the third, is in [outlook.md](outlook.md).
 ## Layers
 
 ```
-renderer (apps/web)         labels, threads, capabilities — never the provider itself
+renderer (apps/otter-web)         labels, threads, capabilities — never the provider itself
   │ gmail:* channels (names unchanged)
 core handlers               providerFor(account).…
   │
@@ -121,7 +121,7 @@ mail in … too** switch (under the Send from addresses) is off. IMAP only for n
   kept with the parent's row on the relay (`alias_pictures`, at most 16) like a mailbox's own
   picture, not in the capped preferences; it stays while its mailbox is off.
 - Order and on/off: the `mail:mailboxes` UI preference, keyed by its id. Its tab drags anywhere
-  in the sidebar's row (`arrangeMailboxes` and `moveMailbox`, `apps/web/src/main/mailboxes.ts`);
+  in the sidebar's row (`arrangeMailboxes` and `moveMailbox`, `apps/otter-web/src/main/mailboxes.ts`);
   one not dragged yet follows its parent and the parent's others. Settings › Mail lists it
   in the same order, and drags too. Turned off, or with its parent off, it isn't shown.
 - The parent without their mail: the `mail:alias-mail-apart` UI preference lists the parents
@@ -166,7 +166,7 @@ both. The worker negotiates TLS inside the tunnel itself, so the relay carries o
 465, 587) are allowed. Nothing is logged but host, port and byte counts. The servers of the
 account's linked IMAP mailboxes get full tunnels; any other host (checking a password before
 the mailbox is linked) gets 6 a minute of 1 MB each, so a mailbox must be linked before it
-syncs. The limits are in infra/relay/README.md.
+syncs. The limits are in apps/otter-server/README.md.
 
 ## The iPhone app
 

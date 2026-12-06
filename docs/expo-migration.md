@@ -9,7 +9,7 @@ phase 0. iPhone only: there is no Android app, and nothing here is shaped for on
 
 ## Where we are
 
-Otter Mail for iPhone is the Expo app `apps/mail-mobile`. The Swift app (`apps/ios`) is
+Otter Mail for iPhone is the Expo app `apps/otter-mail-mobile`. The Swift app (`apps/ios`) is
 deleted, with `scripts/dev-ios.ts` and `scripts/export-ios-resources.ts`. Mail keeps its App
 Store record and bundle IDs (`dev.otterware.mail`, `dev.otterware.mail.notifications`), and
 the Release workflow builds it with `scripts/release-ios.ts`, as it builds Otter Agents.
@@ -80,7 +80,7 @@ sampling profiler put 69% of the longest busy stretch in its `messageResource` �
 a byte at a time, 70–350 ms for the 1% with long bodies; 266 of the 273 CPU-bound blocks over
 100 ms came right after one. The fake now answers metadata without the body and encodes with
 core's `toBase64Url`. A real iPhone, or a quiet Mac, still has to measure what remains.
-`pnpm bench:mobile:mail` runs the benchmark (apps/mail-mobile/README.md#benchmark).
+`pnpm bench:mobile:mail` runs the benchmark (apps/otter-mail-mobile/README.md#benchmark).
 
 | Run (Release, iPhone 18 Pro simulator) | First row | First sync max / CPU · p95 | Replay max / CPU · p95 |
 | -------------------------------------- | --------: | -------------------------- | ---------------------- |
@@ -145,7 +145,7 @@ About half of the Swift was a second implementation of code that already existed
   `agent-sync.ts`, contracts' `applyMutation` and `@otter/client`'s `chat-store.ts`, each with a
   "change both together" rule.
 - `VerificationCode.swift`, `Scrubber.swift`, `ScheduleText.swift`, `ChatShelves.swift` and
-  `MailContext.swift` were ports of files in `packages/shared` and `apps/web/src/main/agent`.
+  `MailContext.swift` were ports of files in `packages/shared` and `apps/otter-web/src/main/agent`.
 
 The iPhone column of `docs/features.md` was mostly a list of what the port hadn't caught up
 on: invitations, sender photos, snooze, send later, undo send, label editing, views, themes.
@@ -162,7 +162,7 @@ Three layers are shared, one is not.
 1. **Core, whole.** `packages/core`, `packages/contracts`, `packages/shared` and the
    extensions' `./core` halves run in the phone app behind a phone `Platform`. This is where
    most of the saving is: the Swift data layers are deleted, not ported again.
-2. **The renderer's logic.** What `apps/web/src/main` holds that isn't JSX moves to a package
+2. **The renderer's logic.** What `apps/otter-web/src/main` holds that isn't JSX moves to a package
    both the web renderer and the phone apps import: the typed API clients (`mail/api.ts`), the
    TanStack Query hooks (`mail/hooks.ts`), the chat store, shelves, runs, schedule text, reply
    and forward maths, search-operator parsing, undo, label trees, synced preference keys.
@@ -182,7 +182,7 @@ apps/
   agents-mobile/     Otter Agents: the same
 packages/
   core/              + Platform kind "mobile"; which services start is an option
-  client/            new: the renderer's logic, shared by apps/web and the phone apps
+  client/            new: the renderer's logic, shared by apps/otter-web and the phone apps
   ui/                tokens also emitted for React Native
   ui-native/         new: @otter/ui's components under the same names, on React Native
   mobile/            new: what both phone apps share: the Platform, the bridge, sign-in,
@@ -273,7 +273,7 @@ parsing a 10 MB IMAP message, would show as blank rows while scrolling.
 The decision is made reversible by keeping what the other hosts have: the UI talks to core only
 through the bridge, in serializable messages, and core asks its host for what needs the app
 (sign-in sessions, pickers, notifications) the way the web's worker asks its page
-(`apps/web/src/web/protocol.ts`). Phase 0 starts with both sides in one runtime and measures.
+(`apps/otter-web/src/web/protocol.ts`). Phase 0 starts with both sides in one runtime and measures.
 If it fails the budget, core moves to a background runtime (`react-native-worklets`' Bundle
 Mode: a second Hermes on its own thread, with `fetch`; stable since June 2026 but still marked
 experimental by Expo, and it needs the native pieces reachable from that runtime, to verify)
@@ -417,7 +417,7 @@ so the gate is there to find out early.
 First, because it needs the least of the host (no raw sockets, no mail store, no HTML mail, an
 extension that fetches nothing) and has the most duplicated logic.
 
-1. The agent logic out of `apps/web/src/main/agent` into `@otter/client`: `chat-store.ts`
+1. The agent logic out of `apps/otter-web/src/main/agent` into `@otter/client`: `chat-store.ts`
    behind adapters for storage, presence, toasts, links and the notification picture (today it
    imports `react-dom`); `chat-shelves`, `chat-runs`, `scheduled-text`, `chat-context`. The web
    app imports them from there; nothing changes for it.
@@ -445,7 +445,7 @@ Done except the phone checks of 4 (see [Where we are](#where-we-are)) and the pa
 3. Done. Screens: welcome; the list (rows, swipes, days, selection); the bar, places and the mailbox
    switcher; the reader; compose; search (core's full-text search and the providers'); settings
    and its panes; Send to agent, with the same link Otter Agents reads.
-4. Open. The extension, verified on a phone as `apps/mail-mobile/README.md` lists: live APNs, a
+4. Open. The extension, verified on a phone as `apps/otter-mail-mobile/README.md` lists: live APNs, a
    locked phone, revocation, the first unlock after a restart.
 5. Parity is the iPhone column of `docs/features.md`; the gaps left are its "Gaps worth
    closing". Done: TestFlight under `dev.otterware.mail`; `apps/ios`, `scripts/dev-ios.ts` and
@@ -511,7 +511,7 @@ agent makes a new device key and pairs again.
 2. **Order.** Otter Agents, then Otter Mail.
 3. **Releases.** Our workflow with `expo prebuild`, not EAS Build; over-the-air updates later.
 4. **The bar.** Today's design, reproduced; gate 5 judges it.
-5. **Names.** `apps/mail-mobile`, `apps/agents-mobile`, `packages/client`, `packages/ui-native`,
+5. **Names.** `apps/otter-mail-mobile`, `apps/otter-agents-mobile`, `packages/client`, `packages/ui-native`,
    `packages/mobile`.
 6. **A clean end state.** Each step refactors what it touches: logic moves to where both apps
    import it, and what it replaces is deleted in the same change.

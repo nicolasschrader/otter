@@ -118,9 +118,9 @@ Mac ◀──── WebSocket /v1/events ◀── UserHub (Durable Object, one 
 ## Working on it
 
 ```sh
-pnpm --filter @otter/relay test        # unit + end-to-end tests in workerd (local D1, DO)
-pnpm --filter @otter/relay dev         # wrangler dev on :8787
-pnpm --filter @otter/relay db:generate # after changing src/schema.ts
+pnpm --filter @otter/otter-server test        # unit + end-to-end tests in workerd (local D1, DO)
+pnpm --filter @otter/otter-server dev         # wrangler dev on :8787
+pnpm --filter @otter/otter-server db:generate # after changing src/schema.ts
 ```
 
 The end-to-end tests run the real Worker with a local D1 and Durable Object; a local JWKS server
@@ -128,25 +128,25 @@ plays Google and signs the ID and push tokens.
 
 ## Deploying
 
-Cloudflare Workers Builds deploys on every push to `main` that touches `infra/relay/`,
+Cloudflare Workers Builds deploys on every push to `main` that touches `apps/otter-server/`,
 `packages/contracts/` or `pnpm-lock.yaml` (trigger "Deploy relay from main" on the
 `otter-mail-relay` Worker): it installs the workspace from the repo root and runs
-`pnpm --filter @otter/relay run deploy`, which bundles the Worker into `dist/` with Sentry debug
+`pnpm --filter @otter/otter-server run deploy`, which bundles the Worker into `dist/` with Sentry debug
 IDs injected, applies D1 migrations and deploys that bundle. The Relay source maps workflow
 builds the same bundle (the same debug IDs) and uploads its maps to Sentry, so the relay's
 stack traces show our TypeScript. Builds and
 logs are in the Cloudflare dashboard (Workers → otter-mail-relay → Deployments) and on the
-commit's checks. `site/` deploys the same way ("Deploy site from main").
+commit's checks. `apps/otter-web-server/` deploys the same way ("Deploy site from main").
 
 The Relay smoke test workflow checks production every 6 hours (and on demand): it signs in with a
 real Google ID token, links the address, publishes a notification to the real topic, waits for it
 on the socket, and deletes the account. To run it from a laptop:
 
 ```sh
-pnpm --filter @otter/relay smoke   # needs gcloud; Token Creator on relay-smoke
+pnpm --filter @otter/otter-server smoke   # needs gcloud; Token Creator on relay-smoke
 ```
 
-A manual deploy, if ever needed: `pnpm --filter @otter/relay run deploy` with wrangler
+A manual deploy, if ever needed: `pnpm --filter @otter/otter-server run deploy` with wrangler
 credentials (`wrangler login`, or `CLOUDFLARE_API_TOKEN`).
 
 ## Google Cloud setup (project `otterware`, number `997327858649`)
@@ -199,7 +199,7 @@ they differ, so their ID tokens can link mailboxes). `MICROSOFT_JWKS_URL`,
 
 ## Shared identity service
 
-Production authentication is owned by [Otter Accounts](../accounts/README.md) (`infra/accounts`),
+Production authentication is owned by [Otter Accounts](../otter-accounts-server/README.md) (`apps/otter-accounts-server`),
 with a dedicated Worker and D1 database at `accounts.otterware.app`. The relay keeps legacy
 Mail auth URLs working through the private `ACCOUNTS` service binding (`MailIdentity` entrypoint).
 `IdentityLifecycle` handles session disconnects and account deletion in Mail. Mail's Google Gmail
@@ -269,7 +269,7 @@ collapse ID and expiration 0 remain. The phone fetches/enriches directly from it
 A generic fallback is now a confirmed arrival, rather than an arbitrary change. An ordinary
 extension still cannot recall an accepted alert: read/Off/sign-out after submission or phone
 network/credential/timeout failures may leave a generic **new-mail** notification. No restricted
-Apple filtering entitlement is needed. See [phone behavior](../../apps/mail-mobile/README.md#verified-background-notifications).
+Apple filtering entitlement is needed. See [phone behavior](../../apps/otter-mail-mobile/README.md#verified-background-notifications).
 
 ### Provider grant configuration
 
@@ -297,7 +297,7 @@ are only test transports. Production connections never accept client-supplied AP
 Configure Apple without committing keys:
 
 ```sh
-# From infra/relay, for the intended environment; do not run as part of a code-only task.
+# From apps/otter-server, for the intended environment; do not run as part of a code-only task.
 pnpm dlx cf@latest auth whoami
 CLOUDFLARE_ACCOUNT_ID='<account-id>' pnpm dlx cf@latest workers secrets bulk \
   --worker otter-mail-relay --file /secure/path/to/apns-secrets.json
@@ -328,7 +328,7 @@ Use an Apple APNs ES256 signing key for team `838JVGY7W4` authorized for both al
 PKCS#8 `.p8` contents; this is **not** the App Store Connect upload key. Keep key ID/team ID in
 Worker secrets too. Allowed topics are `APNS_SANDBOX_TOPIC=dev.otterware.mail.dev` and
 `APNS_PRODUCTION_TOPIC=dev.otterware.mail` in `wrangler.jsonc`, and for Otter Agents
-(`apps/agents-mobile`) `APNS_AGENTS_SANDBOX_TOPIC=dev.otterware.agents.dev` and
+(`apps/otter-agents-mobile`) `APNS_AGENTS_SANDBOX_TOPIC=dev.otterware.agents.dev` and
 `APNS_AGENTS_PRODUCTION_TOPIC=dev.otterware.agents`: the key must be authorized for those too.
 An Otter Agents device registers with no mailboxes and gets no mail pushes; it's pushed to when
 an agent's gateway posts a pointer (`/channel/v1/pointers`: an approval, a question, a message,

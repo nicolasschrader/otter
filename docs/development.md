@@ -17,10 +17,10 @@
 | `pnpm dev:desktop[:fake\|:demo\|:real]` | Vite dev server + main-process watcher + Electron, restarting on main changes.              |
 | `pnpm imap-server [down]`               | A local IMAP server with a seeded mailbox (see [IMAP locally](#imap-locally)).              |
 | `pnpm agents-server [down]`             | Local OpenClaw and Hermes gateways (see [Agent gateways](#agent-gateways)).                 |
-| `pnpm dev:mobile:mail`                  | Builds Otter Mail and runs it in the simulator (see `apps/mail-mobile/README.md`).          |
+| `pnpm dev:mobile:mail`                  | Builds Otter Mail and runs it in the simulator (see `apps/otter-mail-mobile/README.md`).    |
 | `pnpm licenses:mobile:agents`           | Re-exports the licenses Otter Agents on Expo lists (see [below](#open-source-licenses)).    |
 | `pnpm start`                            | Runs the built app unpackaged (`pnpm build` first).                                         |
-| `pnpm build`                            | Builds `apps/web/dist` and `apps/desktop/dist-electron`.                                    |
+| `pnpm build`                            | Builds `apps/otter-web/dist` and `apps/otter-desktop/dist-electron`.                        |
 | `pnpm bench:desktop`                    | Times the built desktop app on a large made-up mailbox (see [Speed](#speed)).               |
 | `pnpm bench:mobile:mail`                | Otter Mail's JavaScript thread on the simulator over 50,000 messages (see [Speed](#speed)). |
 | `pnpm build:translator`                 | Builds the Swift translator helper.                                                         |
@@ -39,8 +39,8 @@ keychain. macOS asks once whether "Otter (Dev)" may send notifications.
 
 The dev commands pick ports from the worktree path, so several checkouts can run at once. Set
 `OTTER_PORT_OFFSET` to choose one yourself. `t3.json` sets up new T3 Code worktrees (install,
-then symlinks to the main checkout's `.env.local`, `infra/relay/.dev.vars`,
-`infra/accounts/.dev.vars` and `apps/drive/.dev.vars`) and offers the dev
+then symlinks to the main checkout's `.env.local`, `apps/otter-server/.dev.vars`,
+`apps/otter-accounts-server/.dev.vars` and `apps/otter-drive-server/.dev.vars`) and offers the dev
 commands, all but `:real`, as scripts. These files are shared, so editing them in a worktree changes the main
 checkout's copy too.
 
@@ -63,7 +63,7 @@ the installed app for `:real`. The desktop app keeps each kind in a home of its 
 
 ## Linux
 
-What differs between macOS and Linux lives in `apps/desktop/src/os` (`HostOS`); a new
+What differs between macOS and Linux lives in `apps/otter-desktop/src/os` (`HostOS`); a new
 OS-specific behavior goes there, with a method on the interface both implement, rather than a
 `process.platform` check elsewhere. `pnpm dev:desktop` and `pnpm start` run on Linux as on a
 Mac. Without a keyring the desktop knows (GNOME Keyring, KWallet), secrets are sealed with an
@@ -86,7 +86,7 @@ directory per kind of run, so development never shares a database with the insta
 `--home` wins over the worktree default, which wins over an ambient `OTTER_HOME`: an
 inherited variable pointing at `~/.otter` would otherwise put a branch on the installed
 app's database, and the dev runner refuses the installed app's home outright. The rules live in
-`apps/desktop/src/paths.ts`, `apps/desktop/scripts/dev-home.mjs` and `scripts/dev-data.ts`. Before the rename to Otter the home was `~/.otter-mail`
+`apps/otter-desktop/src/paths.ts`, `apps/otter-desktop/scripts/dev-home.mjs` and `scripts/dev-data.ts`. Before the rename to Otter the home was `~/.otter-mail`
 (`<worktree>/.otter-mail`, `OTTER_MAIL_HOME`): where one exists it stays the home, never moved
 (Claude files its chats under the workspace's real path).
 
@@ -96,7 +96,7 @@ profile in `chromium/` and logs in `logs/main.log`. Delete it to start fresh.
 
 - Each state directory signs in to its accounts separately. Dev runs are named "Otter (Dev)" and
   never touch the Keychain: they run on Chromium's mock keychain (`--use-mock-keychain`,
-  `apps/desktop/scripts/dev-electron.mjs`), a fixed key, so no worktree asks for your password and
+  `apps/otter-desktop/scripts/dev-electron.mjs`), a fixed key, so no worktree asks for your password and
   they can't read the installed app's tokens. A secret sealed under another key (a home from
   before, another Mac's) reads as missing, and its sign-in asks again. `:real` is the exception
   (below).
@@ -126,7 +126,7 @@ sign-in in the list, one per OAuth client: the Mac app's, and the relay's web cl
 back to `http://localhost:8787/v1/gmail/callback` (so no other `pnpm dev` may hold that port
 then). The Outlook mailbox signs in to Microsoft the same way: the Mac app's public client
 (`OTTER_MICROSOFT_CLIENT_ID` in `.env.local`), and the relay's web client
-(`MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` in `infra/relay/.dev.vars`), coming back to
+(`MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` in `apps/otter-server/.dev.vars`), coming back to
 `http://localhost:8787/v1/outlook/callback`, which the app registration must list. Microsoft's
 sign-ins lapse after 90 days unused: `--login` again then. `--login` signs in the mailboxes that
 have no sign-in for that app yet, or every one when none is missing. Copying `.env.local` to another machine
@@ -161,34 +161,34 @@ baked in at build time and never committed: copy `.env.example` to `.env.local` 
 `OTTER_GOOGLE_CLIENT_ID` / `OTTER_GOOGLE_CLIENT_SECRET` variables override the baked-in
 values at runtime.
 
-Outlook mailboxes sign in the same way (`apps/desktop/src/services/microsoft-oauth.ts`), with a
+Outlook mailboxes sign in the same way (`apps/otter-desktop/src/services/microsoft-oauth.ts`), with a
 public client of an Azure app registration: no secret, PKCE, and a loopback redirect on
 `http://localhost` (any port, under "Mobile and desktop applications"; "Allow public client
 flows" on). Its Application (client) ID is `OTTER_MICROSOFT_CLIENT_ID`, baked in and
 overridable like Google's; without one the app doesn't offer Outlook. The web app signs in to
 Outlook through the relay instead.
 
-The same client signs in to the Otter account (`infra/relay`): with a Gmail account already on the
+The same client signs in to the Otter account (`apps/otter-server`): with a Gmail account already on the
 Mac, the app proves the identity with a fresh ID token from that account's refresh token, no
 browser needed; otherwise it runs the same browser flow with identity scopes only.
 `OTTER_RELAY_URL` points the app at another relay (e.g. `http://127.0.0.1:8787` for
-`pnpm --filter @otter/relay dev`).
+`pnpm --filter @otter/otter-server dev`).
 
 The consent screen is published but not yet verified by Google, so sign-in shows an "unverified
 app" warning and is capped at 100 users. The home page, privacy policy and terms it links to are
 on https://otterware.app/mail/ (`apps/website`); the web app, at
-https://otter.otterware.app, is `site/`, which the Release workflow deploys with each nightly and
+https://otter.otterware.app, is `apps/otter-web-server/`, which the Release workflow deploys with each nightly and
 stable release (docs/runbook.md).
 
 ## The web app
 
 The same renderer runs in a browser, with the mail backend (`packages/core`) in a Web Worker
-(`apps/web/src/web`). It needs an Otter account, so `pnpm dev` runs a local relay next to it
+(`apps/otter-web/src/web`). It needs an Otter account, so `pnpm dev` runs a local relay next to it
 (applying the relay's local D1 migrations first) and points the app at it:
 
 ```sh
 # once (gitignored): the relay's secrets
-printf 'BETTER_AUTH_SECRET=any-long-local-secret\nGOOGLE_GMAIL_CLIENT_SECRET=...\n' > infra/relay/.dev.vars
+printf 'BETTER_AUTH_SECRET=any-long-local-secret\nGOOGLE_GMAIL_CLIENT_SECRET=...\n' > apps/otter-server/.dev.vars
 pnpm dev    # the app on http://localhost:5833, the relay on http://localhost:8787
 ```
 
@@ -209,7 +209,7 @@ Both apps verify certificates, so the server's comes from a dev CA made once in
 `~/.otter/dev-mail/`, shared by every checkout (one server serves them all). The dev runner
 trusts it when it exists, and only there:
 
-- `pnpm dev`: the web app's TLS (`apps/web/src/web/tls.ts`) adds it to Mozilla's roots through
+- `pnpm dev`: the web app's TLS (`apps/otter-web/src/web/tls.ts`) adds it to Mozilla's roots through
   `VITE_DEV_MAIL_CA`, read in dev builds only. The local relay runs with
   `TUNNEL_ALLOW_PRIVATE=true`, which lets its tunnel reach `localhost` and any port; the
   production relay (`wrangler.jsonc`) never sets it and allows only mail ports on public hosts.
@@ -323,14 +323,14 @@ because you asked: it reads and changes your real mail.
   syncs to the account or your other devices. So do the browser's profile, caches, logs, the
   scheduled sends (the installed app sends them), its push watches and launch at login.
 - The sign-ins are sealed under the installed app's Keychain key, so this run uses that key
-  (`OTTER_DEV_DATA=real`, `apps/desktop/src/paths.ts`): macOS asks to let "Otter (Dev)" use
+  (`OTTER_DEV_DATA=real`, `apps/otter-desktop/src/paths.ts`): macOS asks to let "Otter (Dev)" use
   "Otter Mail Safe Storage", again for each checkout, as each runs its own ad hoc signed copy. They only refresh with the OAuth clients that made
   them, so the run uses the installed app's, read from its bundle.
 - Sending, deleting, archiving, unsubscribing and RSVPs reach your real mailboxes and the people
   in them, as in the installed app.
 
-`pnpm --filter @otter/site build` assembles the deployable site (the web app) in
-`site/dist`.
+`pnpm --filter @otter/otter-web-server build` assembles the deployable site (the web app) in
+`apps/otter-web-server/dist`.
 
 ## Speed
 
@@ -347,7 +347,7 @@ running it in both checkouts. Set `OTTER_BENCH_HOME` to keep its data home betwe
 prints how long its JavaScript thread was held while the list scrolled itself: through the
 first sync, and through a replay of 200 changes after it. The gate for both is a longest block of
 50 ms or less and a 95th percentile of 16 ms or less; the time to the first row is
-informational. What it prints, and doing it by hand: `apps/mail-mobile/README.md#benchmark`.
+informational. What it prints, and doing it by hand: `apps/otter-mail-mobile/README.md#benchmark`.
 
 ## CI
 
@@ -384,7 +384,7 @@ on the iPhone), and credited in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.
 generated (`scripts/lib/third-party-licenses.ts`, T3 Code's):
 
 - The web build writes `third-party-licenses.json` beside `index.html`, for the web and the
-  desktop app: every installed production dependency of `apps/web` and `apps/desktop`, through
+  desktop app: every installed production dependency of `apps/otter-web` and `apps/otter-desktop`, through
   the workspace packages they use, with the license text its package ships. The dev server
   answers the same path.
 - `pnpm licenses:mobile:agents` and `pnpm licenses:mobile:mail` write each Expo app's

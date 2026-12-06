@@ -97,7 +97,7 @@ This follows Google's Limited Use rules and what Otter told Google
   install id). It also rebuilds every event the SDK is about to send (`anonymousEvent`, the
   SDK's `before_send`) from that list, and drops the SDK's own events.
 - Each app gives the client a transport on its host (`Host.usage`): PostHog in a release build
-  with a key (`apps/web/src/main/usage.ts`, `packages/mobile/src/usage.ts`), loaded at the
+  with a key (`apps/otter-web/src/main/usage.ts`, `packages/mobile/src/usage.ts`), loaded at the
   first event after a yes; the console in development (`[usage] search {…}`), which never
   sends; nothing in a build without a key (forks, tests) or over made-up data, which then
   offers no choice. On the iPhone, `@posthog/core` sends its own `distinct_id` outside the

@@ -57,16 +57,16 @@ A relay 5xx is a warning on the devices too: the relay reports it once itself.
 
 ## Where it's wired
 
-| Part    | Sends from                                                                  | Code                                                            |
-| ------- | --------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Desktop | main, for every process (Sentry's Electron IPC)                             | `apps/desktop/src/error-reports.ts`, `backend.ts`, `preload.ts` |
-| Web     | the page; the worker hands it its lines                                     | `apps/web/src/main/error-reports.ts`, `src/web/backend.ts`      |
-| Relay   | the Worker and its Durable Objects                                          | `infra/relay/src/error-reports.ts`                              |
-| iPhone  | Otter Mail for iPhone, core's lines through `reportLog`; Settings › Support | `apps/mail-mobile/src/error-reports.ts`, `packages/mobile`      |
-| Agents  | Otter Agents for iPhone, core's lines through `reportLog`                   | `apps/agents-mobile/src/error-reports.ts`, `packages/mobile`    |
-| Site    | the site Worker                                                             | `site/src/worker.ts`                                            |
+| Part    | Sends from                                                                  | Code                                                                  |
+| ------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Desktop | main, for every process (Sentry's Electron IPC)                             | `apps/otter-desktop/src/error-reports.ts`, `backend.ts`, `preload.ts` |
+| Web     | the page; the worker hands it its lines                                     | `apps/otter-web/src/main/error-reports.ts`, `src/web/backend.ts`      |
+| Relay   | the Worker and its Durable Objects                                          | `apps/otter-server/src/error-reports.ts`                              |
+| iPhone  | Otter Mail for iPhone, core's lines through `reportLog`; Settings › Support | `apps/otter-mail-mobile/src/error-reports.ts`, `packages/mobile`      |
+| Agents  | Otter Agents for iPhone, core's lines through `reportLog`                   | `apps/otter-agents-mobile/src/error-reports.ts`, `packages/mobile`    |
+| Site    | the site Worker                                                             | `apps/otter-web-server/src/worker.ts`                                 |
 
-The relay logs its push pipeline as one JSON line per event (`infra/relay/src/log.ts`):
+The relay logs its push pipeline as one JSON line per event (`apps/otter-server/src/log.ts`):
 `push.received`, `push.fanout`, `mail.arrived`, `mail.check_failed`, `watch.renewed`,
 `watch.failed`, `apns.sent`, `apns.failed`. Query them in Workers Logs. The relay smoke test
 opens a "Relay smoke test failing" issue when a scheduled run fails and closes it once one
@@ -86,8 +86,8 @@ environment for `pnpm dev:mobile:mail`, `pnpm dev:mobile:agents`). A local relay
 2. Source maps, so stacks show our TypeScript: an auth token (scope `project:releases`) as
    `SENTRY_AUTH_TOKEN`, and the org slug as `SENTRY_ORG`:
    - GitHub: secret `SENTRY_AUTH_TOKEN`, variable `SENTRY_ORG` (the Release workflow).
-   - The relay's: the Relay source maps workflow, with the same two (see infra/relay's README).
-   - The web app's deploy (`site/scripts/build.ts`, in the Release workflow) uses the same two;
+   - The relay's: the Relay source maps workflow, with the same two (see apps/otter-server's README).
+   - The web app's deploy (`apps/otter-web-server/scripts/build.ts`, in the Release workflow) uses the same two;
      `scripts/upload-sourcemaps.ts` skips the upload without them.
    - The iPhone apps' source maps and dSYMs (`otter-mail-ios`, `otter-agents-ios`): the Release
      workflow's iPhone job uploads them with the same secret and variable (`scripts/release-ios.ts`,
@@ -106,7 +106,7 @@ environment for `pnpm dev:mobile:mail`, `pnpm dev:mobile:agents`). A local relay
    Sentry resolves an issue only through a release in the issue's own project, so the iPhone has
    its own: the last step of the Release workflow's iPhone job (`scripts/sentry-release-ios.ts`)
    runs once App Store Connect has the build, and creates `otter-mail-ios@<version>+<build>` in
-   `otter-mail-ios`, the exact name the app reports (`apps/mail-mobile/src/error-reports.ts`;
+   `otter-mail-ios`, the exact name the app reports (`apps/otter-mail-mobile/src/error-reports.ts`;
    Otter Agents' `otter-agents-ios@…` in its own project, with `--app agents`). It attaches every
    commit from the previous `ios-vX.Y.Z` tag to the released commit, then finalizes the release.
    An iPhone fix says `Fixes OTTER-MAIL-IOS-<n>` and resolves with the next iPhone release. If
