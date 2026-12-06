@@ -34,31 +34,9 @@ app.use(async (c, next) => {
   const db = openDb(c.env.DB);
   c.set("db", db);
   c.set("auth", createAuth(c.env, db, new URL(c.req.url).origin === c.env.MAIL_AUTH_URL));
-  // These public-client endpoints use bearer tokens/PKCE and never browser cookies.
-  const publicOAuth = [
-    "/v1/auth/oauth2/token",
-    "/v1/auth/oauth2/revoke",
-    "/v1/auth/code/session",
-    "/v1/auth/code/grants",
-    "/v1/auth/code/grants/revoke",
-    "/v1/auth/suite/session",
-  ].includes(c.req.path);
-  const responseHeaders = () => {
-    if (publicOAuth) {
-      c.header("Access-Control-Allow-Origin", "*");
-      c.header("Access-Control-Allow-Headers", "authorization, content-type");
-      c.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    }
-  };
   c.header("Cache-Control", "no-store");
   c.header("Referrer-Policy", "no-referrer");
-  if (publicOAuth && c.req.method === "OPTIONS") {
-    responseHeaders();
-    return c.body(null, 204);
-  }
   await next();
-  // Better Auth returns its own Response. Apply headers to the final response.
-  responseHeaders();
 });
 app.onError((error, c) => {
   if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);

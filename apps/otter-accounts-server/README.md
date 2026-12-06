@@ -45,7 +45,7 @@ permissions belong in the applications, not here.
 - Drive client: `otter-drive`; callback `https://drive.otterware.app/api/auth/callback/otter`.
 - Mail browser client: `otter-mail`; callback `https://relay.mail.otterware.app/v1/auth/callback/otter`.
 - Both are fixed public clients with S256 PKCE, exact redirects, and `openid profile email`.
-- Code clients use OAuth PKCE and canonical Otter IDs. Dynamic registration is disabled.
+- Dynamic client registration is disabled.
 
 Accounts cookies use the `__Host-otter-accounts` prefix. Never broaden their domain to
 `.otterware.app`: Drive serves executable uploaded content on a sibling origin. Keep Mail's
@@ -109,7 +109,7 @@ provider verified it, so an unverified address never joins or takes over an acco
   anyone could have chosen. Passwords are 10 to 128 characters.
 - Sign-in, sign-up, reset and confirmation requests are rate-limited per client IP
   (`CF-Connecting-IP`) and path in D1 (`rate_limit`). Other endpoints are not limited:
-  Mail and Code reach them from shared servers.
+  Mail reaches them from shared servers.
 
 Mail's `MailIdentity.getSession` adds `user.signInMethods`, how the account can sign in, in
 the order the methods were added: an array of `"google"`, `"microsoft"` and `"password"`
@@ -157,13 +157,3 @@ S256 PKCE and `openid profile email`. Use the Otter `sub` as the canonical accou
 Dynamic client registration is disabled: add a fixed `otter-calendar` client in a SQL migration
 once Calendar's exact callback/logout URLs and lifecycle endpoints are implemented.
 Mail and Drive's existing registration, origins, cookies and lifecycle hooks stay unchanged.
-
-Otterware on a laptop reuses Code's authorization through `POST /v1/auth/suite/session`.
-This returns a separate native Accounts session for the same canonical identity, expiring
-with the latest non-revoked refresh token for that authorization or 30 days after creation,
-whichever comes first; it is reused while more than one day remains and never slides on use.
-Every session lookup checks that the grant remains active. It never exposes the browser
-session token. Mail accepts it through its existing native API; Drive exchanges it for a local native/browser
-session. Code grant revocation deletes the derived Accounts session and runs the existing
-Mail/Drive lifecycle hooks. Gmail and Calendar provider grants remain in their applications.
-The exchange does not move provider credentials to a fleet server.
