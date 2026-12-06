@@ -5,7 +5,7 @@ import { Button } from "@otter/ui/components/button";
 function ErrorBoundaryView({ error, reset }: ErrorComponentProps) {
   const message = error instanceof Error ? error.message : String(error);
   return (
-    <div className="flex h-screen flex-col items-center justify-center gap-4 p-8 text-center">
+    <div className="flex h-screen flex-col items-center justify-center gap-4 bg-frame p-8 text-center">
       <div className="drag-region fixed top-0 right-0 left-0 h-(--workspace-topbar-height)" />
       <div className="flex max-w-md flex-col gap-1.5">
         <h1 className="text-2xl leading-[30px] font-normal tracking-[-0.01em] text-foreground">

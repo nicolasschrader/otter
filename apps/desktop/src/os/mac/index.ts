@@ -1,15 +1,14 @@
-import { app, nativeTheme } from "electron";
+import { app } from "electron";
 
 import type { HostOS } from "../types.ts";
 import { agentNotifications } from "./agent-notifications.ts";
+import { addWindowGlass } from "./glass.ts";
 import { listMailApps, setDefaultMailApp } from "./mail-apps.ts";
 import { menuBar } from "./menu-bar.ts";
 import { macTerminals } from "./terminals.ts";
 
 const TOPBAR_HEIGHT = 42;
 const WINDOW_BUTTON_RADIUS = 7;
-
-const background = () => (nativeTheme.shouldUseDarkColors ? "#09090a" : "#ededf0");
 
 export const macOS: HostOS = {
   agentNotifications,
@@ -19,16 +18,14 @@ export const macOS: HostOS = {
   mainWindowOptions: () => ({
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 14, y: TOPBAR_HEIGHT / 2 - WINDOW_BUTTON_RADIUS },
-    backgroundColor: background(),
+    // See-through, over the glass prepareWindow lays behind the page.
+    transparent: true,
+    backgroundColor: "#00000000",
     webPreferences: {
       scrollBounce: true,
     },
   }),
-  windowFollowsTheme(win) {
-    const update = () => win.setBackgroundColor(background());
-    nativeTheme.on("updated", update);
-    win.once("closed", () => nativeTheme.off("updated", update));
-  },
+  prepareWindow: addWindowGlass,
 
   applicationMenu: (items) => [
     {

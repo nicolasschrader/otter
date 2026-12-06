@@ -21,6 +21,7 @@ from GitHub Releases. Everything in the Mac column works the same, except:
 | Feature                    | Linux                                                                                       |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
 | Window                     | frameless; minimize, maximize and close over the top bar's right end                        |
+| Window glass               | — (a solid frame)                                                                           |
 | Shortcuts                  | Ctrl where the Mac uses ⌘, in shortcuts and clicks (shown so everywhere)                    |
 | Closing the window         | quits (no Dock to bring it back); launching it again opens it                               |
 | Open at login              | ✓ (an XDG autostart entry)                                                                  |
@@ -424,6 +425,7 @@ On iPhone, the bottom holds a pill with the mailbox's picture (tap for every mai
 | Your own themes (T3 Code's editor): duplicate, edit, import/export                                               | ✓   | ✓   | —                                                                                                   |
 | Panel animations                                                                                                 | ✓   | ✓   | —                                                                                                   |
 | Contrast, glass opacity, font size, reading width                                                                | ✓   | ✓   | —                                                                                                   |
+| Window glass: Liquid Glass behind the frame and sidebar (macOS 26; vibrancy before), as clear as Glass opacity   | ✓   | —   | —                                                                                                   |
 | Full-width messages: content edge to edge, without the side inset (off by default)                               | —   | —   | ✓                                                                                                   |
 | Collapsible day separators, on by default in every mail layout                                                   | ✓   | ✓   | ✓                                                                                                   |
 | Message rows: Cards, or Full width (edge to edge with a line between; off by default)                            | ✓   | ✓   | ✓                                                                                                   |

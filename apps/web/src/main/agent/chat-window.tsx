@@ -268,7 +268,7 @@ export function ChatWindow({
           // The mail's one-key shortcuts don't act from in here; ⌘ and Ctrl ones do.
           if (!e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
         }}
-        className="absolute right-1 bottom-1 z-40 h-[min(38rem,calc(100%-5.5rem))] w-[min(25rem,calc(100%-1.5rem))] text-sidebar-foreground"
+        className="absolute right-1 bottom-1 z-40 h-[min(38rem,calc(100%-5.5rem))] w-[min(25rem,calc(100%-1.5rem))] text-sidebar-foreground in-data-window-glass:right-3 in-data-window-glass:bottom-3"
       >
         {/* In the gap round it, outside the clip of its rounded corners. */}
         <button
@@ -292,7 +292,7 @@ export function ChatWindow({
           onPointerDown={(event) => startResize(event, "both")}
           onKeyDown={(event) => resizeWithKeys(event, "both")}
         />
-        <div className="flex size-full flex-col overflow-hidden rounded-xl bg-sidebar-surface">
+        <div className="flex size-full flex-col overflow-hidden rounded-xl bg-sidebar-surface in-data-window-glass:sidebar-glass">
           <div className="relative flex h-11 shrink-0 items-center gap-1.5 border-b border-border/60 ps-3.5 pe-1.5">
             {active && !blank ? (
               <AgentAvatar id={active.provider} agent={openClawAgentId(active.sessionId)} />

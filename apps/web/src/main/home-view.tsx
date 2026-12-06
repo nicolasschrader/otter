@@ -1837,7 +1837,7 @@ function MailHome() {
       <PlaceMenu />
       {features.swipeNavigation ? <HistorySwipeNavigation /> : null}
       <div
-        className="flex h-full flex-col bg-sidebar-surface text-foreground"
+        className="flex h-full flex-col bg-frame text-foreground"
         data-panel-animations={panelAnimationsActive ? "true" : "false"}
         data-mail-layout={ownsMain ? "split" : mailLayout}
         data-sidebar-open={sidebarOpen}
@@ -1908,7 +1908,9 @@ function MailHome() {
                       <div
                         ref={sidebarPaneRef}
                         style={{ width: sidebarWidth }}
-                        className={`${PANE_SIDEBAR} flex shrink-0 flex-col`}
+                        // Its empty space moves the window; a list long enough to scroll doesn't
+                        // (Base UI makes it focusable, so no-drag), or the wheel wouldn't scroll it there.
+                        className={`${PANE_SIDEBAR} drag-region flex shrink-0 flex-col`}
                         data-app-sidebar=""
                       >
                         {settingsRoute ? (
@@ -1925,10 +1927,14 @@ function MailHome() {
                         ) : (
                           <>
                             {/* The traffic lights and the pinned toggle sit over its band. */}
-                            <div className="drag-region h-(--workspace-topbar-height) shrink-0" />
+                            <div className="h-(--workspace-topbar-height) shrink-0" />
                             {sidebar}
                           </>
                         )}
+                        {/* The band again, after the list: Electron doesn't clip regions to a
+                            scroller, so the rows scrolled out of it would take the drag from the
+                            band above. A later region wins. */}
+                        <div className="drag-region absolute inset-x-0 top-0 h-(--workspace-topbar-height)" />
                       </div>
                     </div>
                     {sidebarOpen ? <PaneResizer onPointerDown={sidebarStart} /> : null}

@@ -74,7 +74,7 @@ export function CiteSelectionButton({
       aria-label="Cite selection in composer"
       onMouseDown={(e) => e.preventDefault()}
       onClick={cite}
-      className="surface-glass fixed z-50 flex items-center gap-1 rounded-pill border border-border/60 px-2.5 py-1 text-xs font-medium text-foreground shadow-sm hover:bg-accent-surface margin:shadow-none"
+      className="surface-glass fixed z-50 flex items-center gap-1 rounded-pill px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent-surface"
       style={{
         left: Math.max(8, Math.min(at.right - 24, window.innerWidth - 80)),
         top: Math.min(at.bottom + 6, window.innerHeight - 36),

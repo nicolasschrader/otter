@@ -787,7 +787,7 @@ function RowFlag(params: RowActionsParams) {
 function RowHoverActions({ onSnooze, ...params }: RowActionsParams & { onSnooze: () => void }) {
   const a = useRowActions(params);
   return (
-    <div className="message-list-hover-actions invisible absolute right-3 bottom-2 z-[2] flex items-center gap-0.5 rounded-lg border border-border/60 bg-canvas p-0.5 shadow-sm group-hover/row:visible margin:shadow-none">
+    <div className="message-list-hover-actions surface-glass invisible absolute right-3 bottom-2 z-[2] flex items-center gap-0.5 rounded-pill p-0.5 group-hover/row:visible [&_[data-slot=button]]:rounded-pill">
       {a.trashed || a.junk ? null : (
         <HintTooltip
           label={a.archiveSource ? "Archive" : "Move to inbox"}

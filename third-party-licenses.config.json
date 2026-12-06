@@ -44,13 +44,6 @@
       ]
     },
     {
-      "name": "A sea otter shows its grizzle",
-      "bundles": ["desktop", "web"],
-      "license": "Public domain",
-      "sourceUrl": "https://www.usgs.gov/media/images/a-sea-otter-shows-its-grizzle",
-      "noticeFile": "apps/web/src/main/assets/agent-otter.txt"
-    },
-    {
       "name": "Inter",
       "bundles": ["agents-mobile", "mail-mobile"],
       "license": "OFL-1.1",

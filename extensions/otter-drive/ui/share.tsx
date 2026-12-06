@@ -699,7 +699,7 @@ function PeopleInput({
           id={listId}
           role="listbox"
           aria-label="Suggestions"
-          className="absolute inset-x-0 top-[calc(100%+4px)] z-10 rounded-xl border border-border bg-popover p-1.5 shadow-lg margin:shadow-none margin:border-overlay-edge"
+          className="dropdown-glass absolute inset-x-0 top-[calc(100%+4px)] z-10 rounded-xl p-1.5 shadow-overlay"
         >
           {suggestions.map((person, i) => (
             <li

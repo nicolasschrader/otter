@@ -14,7 +14,7 @@ export function UsageCard() {
       toast.error(`Could not save: ${String(error)}`),
     );
   return (
-    <div className="mx-(--sidebar-content-inset) mb-1 rounded-xl border border-border/60 bg-card px-3 py-2.5">
+    <div className="mx-(--sidebar-content-inset) mb-1 rounded-xl border border-border/60 bg-card px-3 py-2.5 in-data-window-glass:glass-platter">
       <div className="flex items-center gap-2">
         <ChartColumnIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <p className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">

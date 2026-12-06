@@ -67,6 +67,11 @@ export interface BridgeFeatures {
   phoneCalls: boolean;
   /** The next meeting in the menu bar, as Notion Calendar shows it. */
   menuBar: boolean;
+  /**
+   * The window is see-through behind its frame (Liquid Glass on macOS 26, vibrancy before):
+   * the frame is painted over it as see-through as the Glass opacity setting.
+   */
+  windowGlass: boolean;
 }
 
 export interface DesktopBridge {

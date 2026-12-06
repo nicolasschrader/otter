@@ -42,6 +42,7 @@ const FEATURES: BridgeFeatures = {
   browser: false,
   phoneCalls: true,
   menuBar: false,
+  windowGlass: false,
 };
 
 const THEME_SOURCE_KEY = "otter:theme-source";

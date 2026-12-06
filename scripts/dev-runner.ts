@@ -8,6 +8,7 @@ import { parseArgs, parseEnv } from "node:util";
 
 import type { DevData } from "../packages/contracts/src/dev-data.ts";
 import { localConfig } from "../infra/relay/scripts/local-config.ts";
+import { addonPath, buildAddon } from "./build-addon.ts";
 import { buildTranslator, findTranslatorBinary, repoRoot } from "./build-translator.ts";
 import { desktopDataHome, desktopStateDir, prepareData, type DevApp } from "./dev-data.ts";
 import { parseAgents, stopAgents } from "./agents-server.ts";
@@ -99,6 +100,24 @@ function ensureTranslator(): void {
     console.warn(
       `[dev] Skipping the translator; in-app translation will be unavailable.\n${message}`,
     );
+  }
+}
+
+function ensureGlass(): void {
+  if (process.platform !== "darwin") return;
+  const source = NodePath.join(repoRoot, "native", "glass", "glass.m");
+  const built = addonPath("glass");
+  if (
+    NodeFS.existsSync(built) &&
+    NodeFS.statSync(built).mtimeMs >= NodeFS.statSync(source).mtimeMs
+  ) {
+    return;
+  }
+  try {
+    buildAddon("glass", { quiet: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[dev] Skipping Liquid Glass; the window falls back to vibrancy.\n${message}`);
   }
 }
 
@@ -279,6 +298,7 @@ async function main(): Promise<void> {
   });
   if (desktop) {
     ensureTranslator();
+    ensureGlass();
     // A stale bundle would let Electron start before the first fresh build.
     NodeFS.rmSync(NodePath.join(repoRoot, "apps/desktop/dist-electron"), {
       recursive: true,

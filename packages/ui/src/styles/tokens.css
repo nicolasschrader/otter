@@ -10,7 +10,11 @@
   --radius: 0.5rem;
   --glass-blur: 12px;
   --glass-opacity: 80%;
-  --glass-saturation: 1.14;
+  --glass-saturation: 1.6;
+  /* Liquid Glass's edge, lit from above, and a floating control's lift off the page. */
+  --glass-rim: inset 0 1px 0 0 rgb(255 255 255 / 80%), inset 0 0 0 1px rgb(255 255 255 / 35%);
+  --glass-control-shadow: 0 0 0 0.5px rgb(0 0 0 / 12%), 0 6px 18px -6px rgb(0 0 0 / 22%);
+  --frame-opacity: 100%;
   /* The sidebar's insets: its content from its edges, a row's text from the row's. */
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
@@ -102,7 +106,9 @@
 .dark {
   color-scheme: dark;
   --glass-blur: 16px;
-  --glass-saturation: 1.08;
+  --glass-saturation: 1.4;
+  --glass-rim: inset 0 1px 0 0 rgb(255 255 255 / 16%), inset 0 0 0 1px rgb(255 255 255 / 7%);
+  --glass-control-shadow: 0 0 0 0.5px rgb(0 0 0 / 70%), 0 8px 22px -8px rgb(0 0 0 / 65%);
 
   --canvas: #121213;
   --surface-raised: color-mix(in srgb, var(--canvas) 96%, #ffffff);
@@ -142,6 +148,12 @@
   --chat-composer-outline: rgb(255 255 255 / 5%);
   --chat-composer-highlight: rgb(255 255 255 / 3%);
   --shadow-overlay: 0 18px 44px -18px rgb(0 0 0 / 80%);
+}
+
+/* Glass opacity's range (40–100%) is the frame's 0–100%: solid at the top, as the
+   overlays are. Full screen has nothing behind the window to show. */
+html[data-window-glass]:not([data-full-screen]) {
+  --frame-opacity: calc((var(--glass-opacity) - 40%) * 5 / 3);
 }
 
 [data-app-sidebar] {
@@ -211,9 +223,11 @@ html[data-design="margin"] {
   --shadow-overlay: none;
   --shadow-dialog: none;
   --backdrop-blur: 0px;
-  /* Overlays are solid, whatever the transparency setting. */
+  /* Overlays are solid, whatever the transparency setting, and drawn with hairlines. */
   --glass-opacity: 100% !important;
   --glass-blur: 0px !important;
+  --glass-rim: 0 0 #0000;
+  --glass-control-shadow: 0 0 0 1px var(--overlay-edge);
 
   --canvas: #fcfcfb;
   --foreground: #121214;

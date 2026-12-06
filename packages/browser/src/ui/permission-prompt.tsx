@@ -50,7 +50,7 @@ export function PermissionPrompt({ pageId }: { pageId: number | null }) {
   const answer = (allow: boolean, remember: boolean) =>
     void desktopBridge().invoke("browser:answerPermission", { id: request.id, allow, remember });
   return (
-    <div className="absolute top-3 left-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-xl border border-border bg-popover p-4 shadow-lg">
+    <div className="dropdown-glass absolute top-3 left-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-xl p-4 shadow-overlay">
       <div className="flex items-start gap-2">
         <Text className="min-w-0 flex-1">
           <span className="font-medium">{request.site}</span> wants to {wants(request.permissions)}

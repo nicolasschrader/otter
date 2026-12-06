@@ -24,7 +24,7 @@
 | `pnpm bench:desktop`                    | Times the built desktop app on a large made-up mailbox (see [Speed](#speed)).               |
 | `pnpm bench:mobile:mail`                | Otter Mail's JavaScript thread on the simulator over 50,000 messages (see [Speed](#speed)). |
 | `pnpm build:translator`                 | Builds the Swift translator helper.                                                         |
-| `pnpm build:notifier`                   | Builds the addon for agents' notifications with their pictures (see below).                 |
+| `pnpm build:addons`                     | Builds the Mac's addons: agents' notifications (see below) and the window's Liquid Glass.   |
 | `pnpm typecheck`                        | TypeScript across the workspace.                                                            |
 | `pnpm lint` / `pnpm fmt`                | Oxlint and Oxfmt through Vite+.                                                             |
 | `pnpm dist:desktop:dmg`                 | Unsigned DMG + ZIP for this Mac's architecture in `release/`.                               |
@@ -32,7 +32,7 @@
 
 Agents' notifications with the agent's picture (Mac, `native/notifier`) need a Developer ID
 signature and an embedded profile, which the dev app lacks: it falls back to Otter's icon. To see
-them in dev, run `pnpm build:notifier` and set `OTTER_DEV_PROVISIONING_PROFILE` to the "Otter
+them in dev, run `pnpm build:addons` and set `OTTER_DEV_PROVISIONING_PROFILE` to the "Otter
 Desktop Dev Developer ID" profile (for `dev.otterware.mail.dev.desktop`, from the Apple developer
 portal): the dev app then takes that id and is signed with the Developer ID identity in your
 keychain. macOS asks once whether "Otter (Dev)" may send notifications.

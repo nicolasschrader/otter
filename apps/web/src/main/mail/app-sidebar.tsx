@@ -508,12 +508,13 @@ function MailboxGroups({
           />
         ) : null}
         {/* Open, it stays at the top while its folders scroll under it, and covers the gap
-            above it there (always empty, or the scroll fade's) so nothing shows over it. */}
+            above it there (always empty, or the scroll fade's) so nothing shows over it.
+            Over the Mac's glass that surface would be a band: there it scrolls, as in Mail. */}
         <div
           className={cn(
-            "z-10 bg-sidebar-surface",
+            "z-10 bg-sidebar-surface in-data-window-glass:bg-transparent",
             open &&
-              "sticky top-0 before:absolute before:inset-x-0 before:bottom-full before:h-3 before:bg-sidebar-surface",
+              "sticky top-0 before:absolute before:inset-x-0 before:bottom-full before:h-3 before:bg-sidebar-surface in-data-window-glass:static in-data-window-glass:before:hidden",
           )}
         >
           <ContextMenu>

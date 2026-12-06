@@ -24,7 +24,7 @@ export const linuxOS: HostOS = {
     backgroundColor: background(),
     icon: appIconImage(),
   }),
-  windowFollowsTheme(win) {
+  prepareWindow(win) {
     const update = () => {
       win.setTitleBarOverlay({ color: "#00000000", symbolColor: symbolColor() });
       win.setBackgroundColor(background());
