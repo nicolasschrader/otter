@@ -105,7 +105,15 @@ export function desktopPlatform(): Platform {
     secrets: {
       async get(name) {
         const sealed = (await readSecrets())[name];
-        return sealed ? requestMain("unseal", { sealed }) : null;
+        if (!sealed) return null;
+        try {
+          return await requestMain("unseal", { sealed });
+        } catch (error) {
+          // Sealed with a key this Keychain no longer has (another Mac's, a reset Keychain):
+          // gone, as if never saved, so its sign-in asks again.
+          logger.warn("secrets", "a secret can't be unsealed", { name, error: String(error) });
+          return null;
+        }
       },
       async set(name, value) {
         const sealed = await requestMain("seal", { text: value });
