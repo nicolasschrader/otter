@@ -133,7 +133,6 @@ type Item = {
 
 const itemKey = (item: Item) => item.row.turn.id;
 const itemType = (item: Item) => item.row.kind;
-const fromBottom = { startRenderingFromBottom: true };
 
 /** The transcript is scrolled all the way down, give or take a few points. */
 const atBottom = ({
@@ -209,6 +208,9 @@ function Chat({ chat }: { chat: Conversation }) {
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
   const [findAt, setFindAt] = useState(0);
+  const followLatest = () => {
+    if (following.current && !finding) list.current?.scrollToEnd({ animated: false });
+  };
 
   const provider = agents?.providers.find((p) => p.id === chat.provider);
   const gatewayAgent = openClawAgentId(chat.sessionId);
@@ -418,13 +420,14 @@ function Chat({ chat }: { chat: Conversation }) {
             getItemType={itemType}
             renderItem={renderItem}
             renderScrollComponent={TranscriptScroll}
-            contentInsetAdjustmentBehavior="automatic"
-            contentContainerStyle={{ paddingTop: 12 + (finding ? FIND_BAR : 0) }}
+            // End scrolling and keyboard adjustments clamp to a top offset of zero.
+            contentInsetAdjustmentBehavior="never"
+            automaticallyAdjustsScrollIndicatorInsets={false}
+            scrollIndicatorInsets={{ top: headerHeight }}
+            contentContainerStyle={{ paddingTop: headerHeight + 12 + (finding ? FIND_BAR : 0) }}
             initialScrollIndex={items.length > 0 ? items.length - 1 : undefined}
-            maintainVisibleContentPosition={fromBottom}
-            onContentSizeChange={() => {
-              if (following.current && !finding) list.current?.scrollToEnd({ animated: false });
-            }}
+            onLoad={followLatest}
+            onContentSizeChange={followLatest}
             onScrollBeginDrag={() => {
               dragging.current = true;
               following.current = false;
@@ -467,8 +470,7 @@ function Chat({ chat }: { chat: Conversation }) {
           onLayout={(e) => {
             footerHeight.set(e.nativeEvent.layout.height);
             // What the agent asks takes the composer's place, taller: the end stays in view.
-            if (!finding && atEnd.get())
-              requestAnimationFrame(() => list.current?.scrollToEnd({ animated: false }));
+            requestAnimationFrame(followLatest);
           }}
         >
           {voice ? (

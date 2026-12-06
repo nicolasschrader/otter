@@ -14,7 +14,7 @@ public struct LiquidTabItemRecord: Record {
  * - Zero background track at rest: crisp icons sit directly on the faded canvas with a subtle
  *   translucent pill behind only the active tab.
  * - On touch, tap, or horizontal scrub, a real `UIVisualEffectView(effect: UIGlassEffect(style: .clear))`
- *   loupe blooms above the icons (native GPU optical refraction, specular rim & chromatic dispersion),
+ *   loupe blooms behind the icons (native GPU optical refraction, specular rim & chromatic dispersion),
  *   driven by a 120Hz `CADisplayLink` damped spring with velocity-coupled liquid stretch and native
  *   selection haptics — zero JS gesture roundtrips.
  */
@@ -208,11 +208,11 @@ public final class LiquidTabControlView: ExpoView {
       let iv = UIImageView()
       iv.contentMode = .center
       iv.isUserInteractionEnabled = false
-      insertSubview(iv, belowSubview: lensView)
+      // Keep symbols out of the glass backdrop so its edges don't refract them.
+      addSubview(iv)
       iconViews.append(iv)
     }
 
-    bringSubviewToFront(lensView)
     refreshIcons(animated: false)
     hasLaidOut = false
     setNeedsLayout()
