@@ -546,7 +546,11 @@ function msIdToken(email: string, claims: Record<string, unknown> = {}) {
     .sign(signingKey);
 }
 
+/** The scope each request to Microsoft's token endpoint asked for, in order. */
+const microsoftScopes: string[] = [];
+
 async function microsoftToken(form: URLSearchParams): Promise<[number, unknown]> {
+  microsoftScopes.push(form.get("scope") ?? "");
   const notification = form.get("client_id") === NOTIFICATION_MS_CLIENT_ID;
   if (
     (!notification && form.get("client_id") !== MS_CLIENT_ID) ||
@@ -2224,6 +2228,18 @@ describe("web app", () => {
   const callback = (token: string, query: string) =>
     fetch(`${base}/v1/gmail/callback?${query}`, { headers: { authorization: `Bearer ${token}` } });
 
+  it("asks Google only for the chosen services", async () => {
+    const owner = await signIn("gmail-calendar@example.com");
+    const response = await fetch(`${base}/v1/gmail/authorize?services=calendar`, {
+      headers: { authorization: `Bearer ${owner.token}` },
+      redirect: "manual",
+    });
+    const scope = new URL(response.headers.get("location")!).searchParams.get("scope")!;
+    expect(scope).toContain("calendar.readonly");
+    expect(scope).not.toContain("mail.google.com");
+    expect(scope).not.toContain("gmail.");
+  });
+
   it("signs in to Gmail by popup, seals the refresh token, and refreshes it for its owner only", async () => {
     const owner = await signIn("popup-owner@example.com");
     const state = await authorize(owner.token);
@@ -2363,6 +2379,30 @@ describe("web app's Outlook", () => {
       sealed: first.sealed,
     });
     expect(stolen.status).toBe(400);
+  });
+
+  it("asks only for the chosen services, at sign-in and on every refresh", async () => {
+    const owner = await signIn("outlook-calendar@example.com");
+    const response = await fetch(`${base}/v1/outlook/authorize?services=calendar`, {
+      headers: { authorization: `Bearer ${owner.token}` },
+      redirect: "manual",
+    });
+    const url = new URL(response.headers.get("location")!);
+    expect(url.searchParams.get("scope")).toContain("Calendars.ReadWrite");
+    expect(url.searchParams.get("scope")).not.toContain("Mail.");
+    microsoftScopes.length = 0;
+    const { result } = await popupMessage(
+      await callback(
+        owner.token,
+        `code=mcode:cal%40contoso.test&state=${url.searchParams.get("state")}`,
+      ),
+    );
+    await call("POST", "/v1/outlook/token", owner.token, { sealed: result!.sealed });
+    expect(microsoftScopes).toHaveLength(2);
+    for (const scope of microsoftScopes) {
+      expect(scope).toContain("Calendars.ReadWrite");
+      expect(scope).not.toContain("Mail.");
+    }
   });
 
   it("says when Microsoft revoked the sign-in", async () => {

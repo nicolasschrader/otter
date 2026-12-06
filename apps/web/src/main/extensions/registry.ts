@@ -33,7 +33,8 @@ export const CATEGORY_PANE: Record<ExtensionCategory, SettingsPane> = {
   agent: "agents",
   integration: "integrations",
   connection: "accounts",
-  mail: "features",
+  mail: "mail",
+  drive: "drive",
 };
 
 const APP_PLATFORM: AppPlatform =
@@ -47,8 +48,8 @@ export function availableExtensions(): readonly UiExtension[] {
   return EXTENSIONS.filter((e) => runsOn(e.manifest, APP_PLATFORM) && (e.available?.() ?? true));
 }
 
-export function hasIntegrations(): boolean {
-  return availableExtensions().some((e) => e.manifest.category === "integration");
+export function hasCategory(category: ExtensionCategory): boolean {
+  return availableExtensions().some((e) => e.manifest.category === category);
 }
 
 const DISABLED_KEY = "otter:extensions:disabled";

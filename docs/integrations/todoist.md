@@ -14,7 +14,7 @@ Todoist is a built-in extension: the `extensions/todoist` package (`@otter/exten
   access is limited to validating the chosen email and building its link. There are no scheduled
   Todoist background jobs.
 - `ui/`: `index.tsx` is what it contributes (the "Add to Todoist" message action, ⌘K's "Browse
-  Todoist tasks", its dialogs, its page in Settings → Integrations); `api.ts` sends only
+  Todoist tasks", its dialogs, its page in Settings → Accounts); `api.ts` sends only
   `todoist:*` IPC calls.
 - `packages/contracts/src/todoist.ts` and the `./todoist` package export: input schemas and types.
 - `apps/desktop/src/services/todoist-oauth.ts` and its test: temporary loopback callback.
@@ -35,7 +35,7 @@ callback. The feature adds no relay endpoints, OAuth secrets in the build, or iP
 
 ## Removing Todoist
 
-Turning it off on its page in Settings → Integrations hides it. To remove it from the code:
+Turning it off on its page in Settings → Accounts hides it. To remove it from the code:
 
 1. Delete `extensions/todoist`, its three entries in the extension lists above, and the
    dependency on it in `apps/desktop` and `apps/web`. Remove its Settings search item

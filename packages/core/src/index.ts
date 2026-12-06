@@ -122,7 +122,7 @@ export async function startCore(
     void refreshProfiles();
   }
   if (runs("calendar")) {
-    startCalendarSync();
+    void startCalendarSync();
     startCalendarReminders();
   }
 }

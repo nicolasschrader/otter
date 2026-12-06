@@ -17,15 +17,15 @@ export function registerHandlers(): void {
     const p = params as { pane?: unknown; item?: unknown } | undefined;
     const pane =
       p?.pane === "general" ||
-      p?.pane === "appearance" ||
-      p?.pane === "mailboxes" ||
       p?.pane === "accounts" ||
+      p?.pane === "appearance" ||
       p?.pane === "keybindings" ||
+      p?.pane === "mail" ||
+      p?.pane === "calendar" ||
+      p?.pane === "drive" ||
       p?.pane === "agents" ||
       p?.pane === "integrations" ||
-      p?.pane === "features" ||
-      p?.pane === "browser" ||
-      p?.pane === "otter"
+      p?.pane === "browser"
         ? p.pane
         : undefined;
     const item = pane && typeof p?.item === "string" ? p.item : undefined;

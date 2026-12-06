@@ -8,6 +8,7 @@ export interface RelayUser {
   signInMethods?: SignInMethod[];
 }
 
+import type { ResourceKind } from "./connections.ts";
 import type { ImapSettings, MailProviderKind } from "./mail.ts";
 
 export interface RelayAccount {
@@ -75,6 +76,8 @@ export interface OutlookSignInResult {
   sealed: string;
   accessToken: string;
   expiresIn: number;
+  /** What Microsoft's consent granted; absent when it didn't say. */
+  granted?: ResourceKind[];
 }
 
 export interface OutlookTokenResponse {

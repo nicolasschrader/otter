@@ -45,7 +45,7 @@ export function webMicrosoftAuth(deps: {
       expiresAt: Date.now() + result.expiresIn * 1000,
     });
     await save();
-    return { email: result.email, name: result.name };
+    return { email: result.email, name: result.name, granted: result.granted };
   }
 
   function refresh(accountId: string): Promise<OutlookTokenResponse> {
@@ -61,15 +61,18 @@ export function webMicrosoftAuth(deps: {
         body: JSON.stringify({ sealed: stored.sealed }),
       });
       if (response.status === 410) {
-        tokens.delete(accountId);
-        await save();
-        broadcast("gmail:accounts-changed");
+        // Signed in again meanwhile: that sign-in is what counts now.
+        if (tokens.get(accountId) === stored) {
+          tokens.delete(accountId);
+          await save();
+          broadcast("gmail:accounts-changed");
+        }
         throw new Error(OUTLOOK_SIGNED_OUT_MESSAGE);
       }
       if (!response.ok)
         throw new Error(`Couldn't refresh the Microsoft sign-in (${response.status}).`);
       const body = (await response.json()) as OutlookTokenResponse;
-      if (tokens.has(accountId)) {
+      if (tokens.get(accountId) === stored) {
         tokens.set(accountId, {
           sealed: body.sealed,
           accessToken: body.accessToken,
@@ -102,12 +105,14 @@ export function webMicrosoftAuth(deps: {
       if (bytes) tokens = new Map(Object.entries(JSON.parse(new TextDecoder().decode(bytes))));
     },
 
-    async addAccount(loginHint) {
-      const result = await page.request("outlookSignIn", { loginHint }).catch((err: unknown) => {
-        throw err instanceof Error && err.message === SIGN_IN_CANCELLED
-          ? new SignInCancelledError()
-          : err;
-      });
+    async addAccount(loginHint, services) {
+      const result = await page
+        .request("outlookSignIn", { loginHint, services })
+        .catch((err: unknown) => {
+          throw err instanceof Error && err.message === SIGN_IN_CANCELLED
+            ? new SignInCancelledError()
+            : err;
+        });
       return keep(result);
     },
 

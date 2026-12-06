@@ -30,6 +30,8 @@ import {
   listAccounts,
   providerKindOf,
   removeAccount as storeRemoveAccount,
+  servicesToAsk,
+  setGrantedServices,
   updateAccount as storeUpdateAccount,
 } from "../services/account-store.ts";
 import {
@@ -399,10 +401,16 @@ export function registerMailHandlers(): void {
   });
 
   handle("gmail:addAccount", async (params: unknown) => {
-    const email = asString((params as Record<string, unknown> | undefined)?.email);
-    console.log("[gmail:addAccount]", { email });
+    const p = params as Record<string, unknown> | undefined;
+    const email = asString(p?.email);
+    console.log("[gmail:addAccount]", { email, services: p?.services });
     try {
-      const account = await platform().google.addAccount(email);
+      const services = await servicesToAsk(email, p?.services);
+      const signedIn = await platform().google.addAccount(email, services);
+      const account = {
+        ...(await setGrantedServices(signedIn.id, services, signedIn.granted)),
+        capabilities: signedIn.capabilities,
+      };
       forgetRefusals(account.id);
       mailSync.syncAccount(account.id, { force: true });
       void accountAdded(account);

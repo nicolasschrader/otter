@@ -37,6 +37,7 @@ export function runsOn(manifest: ExtensionManifest, platform: AppPlatform): bool
 
 export const EXTENSION_CATEGORIES = {
   mail: "Mail",
+  drive: "Drive",
   integration: "Integrations",
   connection: "Connections",
   agent: "Agents",
@@ -50,7 +51,9 @@ export function extensionManifest(pkg: { otter?: unknown }): ExtensionManifest {
   if (!m || !text(m.id) || !text(m.name) || !text(m.description) || !text(m.dataUse))
     throw new Error("An extension's package.json needs otter.id, name, description and dataUse.");
   if (typeof m.category !== "string" || !(m.category in EXTENSION_CATEGORIES))
-    throw new Error(`${String(m.id)}: otter.category is mail, integration, connection or agent.`);
+    throw new Error(
+      `${String(m.id)}: otter.category is mail, drive, integration, connection or agent.`,
+    );
   const platforms = m.platforms;
   if (
     platforms !== undefined &&

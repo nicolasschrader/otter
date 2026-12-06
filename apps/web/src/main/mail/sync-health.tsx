@@ -8,7 +8,7 @@ import { useMailboxes } from "../mailboxes";
 import { useLatest } from "@otter/client/use-latest";
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { mailApi } from "@otter/client/mail/api";
-import { signInProvider, signsInWithPassword } from "@otter/client/mail/capabilities";
+import { signInAgain, signInProvider, signsInWithPassword } from "@otter/client/mail/capabilities";
 import { syncStatusPollMs, useAddAccount } from "@otter/client/mail/hooks";
 import { toast, type ToastId } from "@otter/ui/components/toast";
 import type { MailAccount, SyncStatus } from "@otter/client/mail/types";
@@ -133,7 +133,7 @@ export function useSignInAgain() {
       return;
     }
     const mutation = signInProvider(account) === "outlook" ? microsoft : google;
-    void mutation.mutateAsync(account.email).catch((err: unknown) => {
+    void mutation.mutateAsync(signInAgain(account)).catch((err: unknown) => {
       toast.error(`Couldn't sign in to ${account.email}`, {
         description: err instanceof Error ? err.message : String(err),
       });

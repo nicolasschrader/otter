@@ -2,16 +2,15 @@ import { ipc, task } from "@otter/client/bridge";
 
 export type SettingsPane =
   | "general"
+  | "accounts"
   | "appearance"
   | "keybindings"
-  | "mailboxes"
-  | "accounts"
+  | "mail"
   | "calendar"
-  | "browser"
+  | "drive"
   | "agents"
   | "integrations"
-  | "features"
-  | "otter";
+  | "browser";
 export type SettingsTarget = { pane?: SettingsPane; item?: string };
 
 export type MailtoTarget = { to: string; cc: string; subject: string; body: string };

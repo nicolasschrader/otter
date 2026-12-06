@@ -52,8 +52,14 @@ function reset<K extends keyof CalendarPreferences>(
   ) : null;
 }
 
-function ConferencingSection({ meetingsByDefault }: { meetingsByDefault: string[] }) {
-  const accounts = calendarAccounts(useAccounts().data ?? []);
+function ConferencingSection({
+  meetingsByDefault,
+  off,
+}: {
+  meetingsByDefault: string[];
+  off: string[];
+}) {
+  const accounts = calendarAccounts(useAccounts().data ?? [], off);
   const lists = useCalendarLists(accounts.map((a) => a.id));
   const rows = accounts.flatMap((account) => {
     const calendars = lists.data?.find((l) => l.accountId === account.id)?.calendars;
@@ -224,75 +230,78 @@ export function CalendarPane() {
         ) : null}
         {features.menuBar ? <MenuBarHoursRow /> : null}
       </SettingsSection>
-      <SettingsSection title="Week">
-        <SettingsRow
-          {...searchableSetting("calendar-week-start")}
-          resetAction={reset(prefs, "weekStart", "start of week")}
-          description="The first day of the week in the week and month views, and the small month."
-          control={
-            <SettingsSelect
-              value={prefs.weekStart}
-              onValueChange={(v) => setCalendarPreference("weekStart", v as WeekStart)}
-              options={WEEK_START_OPTIONS}
-              ariaLabel="Start of week"
-            />
-          }
-        />
-        <SettingsRow
-          {...searchableSetting("calendar-weekends")}
-          resetAction={reset(prefs, "showWeekends", "show weekends")}
-          description="Off, the week and month views show only weekdays."
-          control={
-            <Switch
-              checked={prefs.showWeekends}
-              onCheckedChange={(checked) => setCalendarPreference("showWeekends", checked)}
-              aria-label="Show weekends"
-            />
-          }
-        />
-        <SettingsRow
-          {...searchableSetting("calendar-week-numbers")}
-          resetAction={reset(prefs, "showWeekNumbers", "show week numbers")}
-          description="In the week, day and month views, and the small month."
-          control={
-            <Switch
-              checked={prefs.showWeekNumbers}
-              onCheckedChange={(checked) => setCalendarPreference("showWeekNumbers", checked)}
-              aria-label="Show week numbers"
-            />
-          }
-        />
-      </SettingsSection>
-
-      <SettingsSection title="Events">
-        <SettingsRow
-          {...searchableSetting("calendar-declined")}
-          resetAction={reset(prefs, "showDeclined", "show declined events")}
-          description="Invitations you said no to, struck through."
-          control={
-            <Switch
-              checked={prefs.showDeclined}
-              onCheckedChange={(checked) => setCalendarPreference("showDeclined", checked)}
-              aria-label="Show declined events"
-            />
-          }
-        />
-        <SettingsRow
-          {...searchableSetting("calendar-time-format")}
-          resetAction={reset(prefs, "timeFormat", "time format")}
-          description="How times read on the calendar and its events."
-          control={
-            <SettingsSelect
-              value={prefs.timeFormat}
-              onValueChange={(v) => setCalendarPreference("timeFormat", v as TimeFormat)}
-              options={TIME_FORMAT_OPTIONS}
-              ariaLabel="Time format"
-            />
-          }
-        />
-      </SettingsSection>
-
-      <ConferencingSection meetingsByDefault={prefs.meetingsByDefault} />
+      <ConferencingSection meetingsByDefault={prefs.meetingsByDefault} off={prefs.off} />
     </SettingsPageContainer>
+  );
+}
+
+/** How the calendar looks: Appearance's Calendar section. */
+export function CalendarLookSection() {
+  const prefs = useCalendarPreferences();
+  return (
+    <SettingsSection title="Calendar">
+      <SettingsRow
+        {...searchableSetting("calendar-week-start")}
+        resetAction={reset(prefs, "weekStart", "start of week")}
+        description="The first day of the week in the week and month views, and the small month."
+        control={
+          <SettingsSelect
+            value={prefs.weekStart}
+            onValueChange={(v) => setCalendarPreference("weekStart", v as WeekStart)}
+            options={WEEK_START_OPTIONS}
+            ariaLabel="Start of week"
+          />
+        }
+      />
+      <SettingsRow
+        {...searchableSetting("calendar-weekends")}
+        resetAction={reset(prefs, "showWeekends", "show weekends")}
+        description="Off, the week and month views show only weekdays."
+        control={
+          <Switch
+            checked={prefs.showWeekends}
+            onCheckedChange={(checked) => setCalendarPreference("showWeekends", checked)}
+            aria-label="Show weekends"
+          />
+        }
+      />
+      <SettingsRow
+        {...searchableSetting("calendar-week-numbers")}
+        resetAction={reset(prefs, "showWeekNumbers", "show week numbers")}
+        description="In the week, day and month views, and the small month."
+        control={
+          <Switch
+            checked={prefs.showWeekNumbers}
+            onCheckedChange={(checked) => setCalendarPreference("showWeekNumbers", checked)}
+            aria-label="Show week numbers"
+          />
+        }
+      />
+      <SettingsRow
+        {...searchableSetting("calendar-declined")}
+        resetAction={reset(prefs, "showDeclined", "show declined events")}
+        description="Invitations you said no to, struck through."
+        control={
+          <Switch
+            checked={prefs.showDeclined}
+            onCheckedChange={(checked) => setCalendarPreference("showDeclined", checked)}
+            aria-label="Show declined events"
+          />
+        }
+      />
+      <SettingsRow
+        {...searchableSetting("calendar-time-format")}
+        resetAction={reset(prefs, "timeFormat", "time format")}
+        description="How times read on the calendar and its events."
+        control={
+          <SettingsSelect
+            value={prefs.timeFormat}
+            onValueChange={(v) => setCalendarPreference("timeFormat", v as TimeFormat)}
+            options={TIME_FORMAT_OPTIONS}
+            ariaLabel="Time format"
+          />
+        }
+      />
+    </SettingsSection>
   );
 }

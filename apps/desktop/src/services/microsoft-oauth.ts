@@ -3,7 +3,13 @@ import * as fs from "node:fs/promises";
 import * as http from "node:http";
 import * as path from "node:path";
 
-import { MICROSOFT_AUTHORITY, OUTLOOK_SCOPES } from "@otter/contracts";
+import {
+  MICROSOFT_AUTHORITY,
+  OUTLOOK_SCOPES,
+  grantedServices,
+  outlookScopes,
+  type ResourceKind,
+} from "@otter/contracts";
 import type { DemoOutlookMailbox } from "@otter/contracts/demo";
 import {
   broadcast,
@@ -46,6 +52,8 @@ type StoredTokens = {
   accessToken: string;
   refreshToken: string;
   expiresAt: number;
+  /** What the sign-in asked for, which each refresh must ask again (no more); absent: everything. */
+  scope?: string;
 };
 
 type TokenFile = { version: 1; accounts: Record<string, string> };
@@ -105,21 +113,21 @@ class SignInExpiredError extends Error {}
 type TokenResponse = {
   access_token: string;
   id_token?: string;
+  scope?: string;
   refresh_token?: string;
   expires_in?: number;
   error?: string;
   error_description?: string;
 };
 
-async function tokenRequest(params: Record<string, string>): Promise<TokenResponse> {
+async function tokenRequest(
+  params: Record<string, string>,
+  scope = OUTLOOK_SCOPES.join(" "),
+): Promise<TokenResponse> {
   const response = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: requireClientId(),
-      scope: OUTLOOK_SCOPES.join(" "),
-      ...params,
-    }),
+    body: new URLSearchParams({ client_id: requireClientId(), scope, ...params }),
   });
   const json = (await response.json().catch(() => ({}))) as TokenResponse;
   if (!response.ok || json.error) {
@@ -132,7 +140,11 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
   return json;
 }
 
-function toStored(response: TokenResponse, previousRefreshToken?: string): StoredTokens {
+function toStored(
+  response: TokenResponse,
+  previousRefreshToken?: string,
+  scope?: string,
+): StoredTokens {
   const refreshToken = response.refresh_token ?? previousRefreshToken;
   if (!refreshToken) {
     throw new Error("Microsoft did not return a refresh token. Sign in to this mailbox again.");
@@ -141,6 +153,7 @@ function toStored(response: TokenResponse, previousRefreshToken?: string): Store
     accessToken: response.access_token,
     refreshToken,
     expiresAt: Date.now() + (response.expires_in ?? 3600) * 1000,
+    ...(scope ? { scope } : {}),
   };
 }
 
@@ -150,7 +163,10 @@ function cancelSignIn(): void {
   pendingSignIn?.cancel();
 }
 
-async function authorizeInBrowser(loginHint?: string): Promise<{
+async function authorizeInBrowser(
+  loginHint: string | undefined,
+  scope: string,
+): Promise<{
   code: string;
   redirectUri: string;
   verifier: string;
@@ -224,7 +240,7 @@ async function authorizeInBrowser(loginHint?: string): Promise<{
       redirect_uri: redirectUri,
       response_type: "code",
       response_mode: "query",
-      scope: OUTLOOK_SCOPES.join(" "),
+      scope,
       state,
       code_challenge: challenge,
       code_challenge_method: "S256",
@@ -248,23 +264,28 @@ async function authorizeInBrowser(loginHint?: string): Promise<{
   }
 }
 
-async function addAccount(loginHint?: string): Promise<MicrosoftSignIn> {
+async function addAccount(loginHint?: string, services?: ResourceKind[]): Promise<MicrosoftSignIn> {
+  const scope = outlookScopes(services).join(" ");
   let tokens: StoredTokens;
+  let granted: ResourceKind[] | undefined;
   try {
-    const { code, redirectUri, verifier } = await authorizeInBrowser(loginHint);
-    tokens = toStored(
-      await tokenRequest({
+    const { code, redirectUri, verifier } = await authorizeInBrowser(loginHint, scope);
+    const response = await tokenRequest(
+      {
         grant_type: "authorization_code",
         code,
         redirect_uri: redirectUri,
         code_verifier: verifier,
-      }),
+      },
+      scope,
     );
+    granted = grantedServices(response.scope);
+    tokens = toStored(response, undefined, services ? scope : undefined);
   } catch (err) {
     if (err instanceof SignInCancelledError || err instanceof SignInTimedOutError) throw err;
     throw new Error(`Microsoft sign-in failed: ${String(err)}`, { cause: err });
   }
-  return keepSignIn(tokens);
+  return { ...(await keepSignIn(tokens)), granted };
 }
 
 async function addDemoAccount(mailbox: DemoOutlookMailbox): Promise<MicrosoftSignIn> {
@@ -312,32 +333,36 @@ function refreshTokens(accountId: string): Promise<TokenResponse> {
     if (!stored) throw new Error(OUTLOOK_SIGNED_OUT_MESSAGE);
     let response: TokenResponse;
     try {
-      response = await tokenRequest({
-        grant_type: "refresh_token",
-        refresh_token: stored.refreshToken,
-      });
+      response = await tokenRequest(
+        { grant_type: "refresh_token", refresh_token: stored.refreshToken },
+        stored.scope,
+      );
     } catch (err) {
       if (!(err instanceof SignInExpiredError)) throw err;
       logger.warn("oauth", "Microsoft revoked this mailbox's sign-in", {
         accountId,
         error: err.message,
       });
-      store.delete(accountId);
-      tokenCache.delete(accountId);
-      await saveStore();
-      broadcast("gmail:accounts-changed");
+      // Signed in again (or removed) meanwhile: that sign-in is what counts now.
+      if (store.get(accountId) === stored) {
+        store.delete(accountId);
+        tokenCache.delete(accountId);
+        await saveStore();
+        broadcast("gmail:accounts-changed");
+      }
       throw new Error(OUTLOOK_SIGNED_OUT_MESSAGE, { cause: err });
     }
-    const refreshed = toStored(response, stored.refreshToken);
-    // The mailbox may have been removed while the refresh was in flight.
-    if (store.has(accountId)) {
+    const refreshed = toStored(response, stored.refreshToken, stored.scope);
+    // The mailbox may have been removed, or signed in again, while the refresh was in flight.
+    if (store.get(accountId) === stored) {
       store.set(accountId, refreshed);
+      // Before the save yields, so a removal meanwhile also clears it.
+      tokenCache.set(accountId, {
+        accessToken: refreshed.accessToken,
+        expiresAt: refreshed.expiresAt,
+      });
       await saveStore();
     }
-    tokenCache.set(accountId, {
-      accessToken: refreshed.accessToken,
-      expiresAt: refreshed.expiresAt,
-    });
     return response;
   })().finally(() => refreshes.delete(accountId));
   refreshes.set(accountId, pending);
@@ -392,8 +417,9 @@ export const microsoftAuth: MicrosoftAuth = {
   getAccessToken,
   getIdToken,
   async removeTokens(accountId) {
-    tokenCache.delete(accountId);
     const store = await loadStore();
+    // With the store entry, so a refresh landing in between can't cache it again.
+    tokenCache.delete(accountId);
     if (store.delete(accountId)) await saveStore();
   },
 };

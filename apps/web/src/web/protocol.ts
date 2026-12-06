@@ -1,5 +1,6 @@
 import type { LogLevel, ReportTags, SerializedError } from "@otter/shared/error-reports";
 import type { OutlookSignInResult } from "@otter/contracts/relay";
+import type { ResourceKind } from "@otter/contracts";
 import type { LanguageDetection, PickedFile, TranslationResult } from "@otter/core";
 
 export type GoogleSignInResult = {
@@ -9,6 +10,7 @@ export type GoogleSignInResult = {
   sealed: string;
   accessToken: string;
   expiresIn: number;
+  granted?: ResourceKind[];
 };
 
 export { GMAIL_SIGN_IN_CANCELLED as SIGN_IN_CANCELLED } from "@otter/contracts/relay";
@@ -16,8 +18,14 @@ export { GMAIL_SIGN_IN_CANCELLED as SIGN_IN_CANCELLED } from "@otter/contracts/r
 export type PageRequests = {
   todoistSignIn: { params: { url?: string; close?: boolean }; result: string };
   pickFiles: { params: undefined; result: PickedFile[] };
-  googleSignIn: { params: { loginHint?: string }; result: GoogleSignInResult };
-  outlookSignIn: { params: { loginHint?: string }; result: OutlookSignInResult };
+  googleSignIn: {
+    params: { loginHint?: string; services?: ResourceKind[] };
+    result: GoogleSignInResult;
+  };
+  outlookSignIn: {
+    params: { loginHint?: string; services?: ResourceKind[] };
+    result: OutlookSignInResult;
+  };
   detectLanguage: { params: { text: string }; result: LanguageDetection };
   translate: {
     params: { texts: string[]; source: string; target: string };

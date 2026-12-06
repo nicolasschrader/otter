@@ -23,22 +23,24 @@ export interface SettingsSearchItem {
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPane, string>> = {
   general: "General",
-  otter: "Account",
+  accounts: "Accounts",
   appearance: "Appearance",
   keybindings: "Keybindings",
-  mailboxes: "Mailboxes",
-  accounts: "Connections",
+  mail: "Mail",
   calendar: "Calendar",
+  drive: "Drive",
   agents: "Agents",
   integrations: "Integrations",
-  features: "Features",
   browser: "Browser",
 };
 
-export const PLUG_IN_PANES: readonly SettingsPane[] = [
+/** The modules' panes, after the app's own: the nav sets them apart. */
+export const MODULE_PANES: readonly SettingsPane[] = [
+  "mail",
+  "calendar",
+  "drive",
   "agents",
   "integrations",
-  "features",
   "browser",
 ];
 
@@ -70,8 +72,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "otter-drive",
     title: "Otter Drive",
-    pane: "accounts",
-    item: "otter-drive",
+    pane: "drive",
     available: window.desktopBridge.platform !== "web",
     searchTerms: ["artifacts files documents attachments save sign in organization"],
   },
@@ -85,44 +86,44 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "dock-badge",
     title: "Show unread count on Dock icon",
-    pane: "general",
+    pane: "mail",
     available: features.dockBadge,
     searchTerms: ["badge number unread"],
   },
   {
     id: "sync-interval",
     title: "Check for new mail",
-    pane: "general",
+    pane: "mail",
     searchTerms: ["sync fetch refresh background interval cadence manually minutes seconds"],
   },
   {
     id: "notifications",
     title: "Notifications",
-    pane: "general",
+    pane: "mail",
     searchTerms: ["alerts new mail inbox only all off banner"],
   },
   {
     id: "calendar-week-start",
     title: "Start of week",
-    pane: "calendar",
+    pane: "appearance",
     searchTerms: ["first day week sunday monday saturday calendar"],
   },
   {
     id: "calendar-weekends",
     title: "Show weekends",
-    pane: "calendar",
+    pane: "appearance",
     searchTerms: ["saturday sunday work week weekdays calendar"],
   },
   {
     id: "calendar-week-numbers",
     title: "Show week numbers",
-    pane: "calendar",
+    pane: "appearance",
     searchTerms: ["week number iso w1 w52 calendar"],
   },
   {
     id: "calendar-declined",
     title: "Show declined events",
-    pane: "calendar",
+    pane: "appearance",
     searchTerms: ["declined invitations no rsvp hide calendar"],
   },
   {
@@ -154,20 +155,20 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "calendar-time-format",
     title: "Time format",
-    pane: "calendar",
+    pane: "appearance",
     searchTerms: ["12-hour 24-hour clock AM PM calendar"],
   },
 
   {
     id: "advance-direction",
     title: "After archive, delete, or move",
-    pane: "general",
+    pane: "mail",
     searchTerms: ["next previous message select auto advance"],
   },
   {
     id: "read-languages",
     title: "Languages I read",
-    pane: "features",
+    pane: "mail",
     item: "translation",
     available: features.translation,
     searchTerms: ["translation translate language foreign"],
@@ -175,7 +176,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "auto-translate",
     title: "Translate automatically",
-    pane: "features",
+    pane: "mail",
     item: "translation",
     available: features.translation,
     searchTerms: ["translation language foreign auto"],
@@ -183,7 +184,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "default-mail-app",
     title: "Default email app",
-    pane: "general",
+    pane: "mail",
     available: features.defaultMailApp,
     searchTerms: ["mailto links handler mac system"],
   },
@@ -234,19 +235,29 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "otter-account",
     title: "Otter account",
-    pane: "otter",
+    pane: "accounts",
+    item: "otter",
     searchTerms: ["sign in sign out profile sync devices realtime push"],
+  },
+  {
+    id: "otter-services",
+    title: "Services",
+    pane: "accounts",
+    item: "otter",
+    searchTerms: ["otter sync drive realtime push every device"],
   },
   {
     id: "devices",
     title: "Devices",
-    pane: "otter",
+    pane: "accounts",
+    item: "otter",
     searchTerms: ["signed in sessions sign out computers phones"],
   },
   {
     id: "delete-otter-account",
     title: "Delete Otter account",
-    pane: "otter",
+    pane: "accounts",
+    item: "otter",
     searchTerms: ["remove close"],
   },
   {
@@ -303,7 +314,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "sidebar-mailboxes",
     title: "Mailboxes in the sidebar",
-    pane: "mailboxes",
+    pane: "appearance",
     searchTerms: [
       "all mailboxes together one at a time switcher accounts every inbox sidebar order reorder drag",
     ],
@@ -323,13 +334,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "open-messages-with-arrows",
     title: "Open messages with arrow keys",
-    pane: "appearance",
+    pane: "mail",
     searchTerms: ["keyboard navigation j k highlight selection enter reading pane preview"],
   },
   {
     id: "mark-read-delay",
     title: "Mark as read delay",
-    pane: "appearance",
+    pane: "mail",
     searchTerms: ["unread read timer seconds keyboard arrows preview browsing"],
   },
   {
@@ -348,7 +359,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "mailboxes",
     title: "Mailboxes",
-    pane: "mailboxes",
+    pane: "mail",
     searchTerms: [
       "sidebar accounts inboxes turn on off order reorder drag add custom combined unified all inboxes",
     ],
@@ -356,12 +367,12 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "custom-mailbox",
     title: "Custom mailbox",
-    pane: "mailboxes",
+    pane: "mail",
     searchTerms: ["combined unified all inboxes group several mailboxes together views filters"],
   },
   {
     id: "connections",
-    title: "Connections",
+    title: "Accounts",
     pane: "accounts",
     searchTerms: [
       "accounts connected sign in google gmail outlook microsoft icloud imap todoist otter drive add",
@@ -376,55 +387,57 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "mailbox-display-name",
     title: "Display name",
-    pane: "mailboxes",
+    pane: "accounts",
     searchTerms: ["account rename name sidebar"],
   },
   {
     id: "mailbox-color",
     title: "Mailbox color",
-    pane: "mailboxes",
+    pane: "accounts",
     searchTerms: ["account colour combined custom"],
   },
   {
     id: "mailbox-picture",
     title: "Picture",
-    pane: "mailboxes",
+    pane: "accounts",
     searchTerms: ["mailbox account picture photo avatar image profile icon"],
   },
   {
     id: "signature",
     title: "Signature",
-    pane: "mailboxes",
+    pane: "accounts",
     searchTerms: ["sign off footer replies forwards"],
   },
   {
-    id: "mailbox-access",
-    title: "Access",
+    id: "account-services",
+    title: "Services",
     pane: "accounts",
-    searchTerms: ["permission allow calendar sign in again scopes grant"],
+    searchTerms: [
+      "mail calendar turn on off use permission allow sign in again scopes grant access",
+    ],
   },
   {
     id: "send-as",
     title: "Send from",
-    pane: "mailboxes",
+    pane: "accounts",
     searchTerms: ["alias aliases addresses from custom domain icloud send mail as"],
   },
   {
     id: "own-mailbox",
     title: "Own mailbox",
-    pane: "mailboxes",
+    pane: "accounts",
     searchTerms: ["alias mailbox address tab inbox separate custom domain icloud filter"],
   },
   {
     id: "alias-mail-in-parent",
     title: "Their mail in the account's tab too",
-    pane: "mailboxes",
+    pane: "accounts",
     searchTerms: ["alias mailbox mail parent tab twice duplicate rest only icloud"],
   },
   {
     id: "alias-mailbox",
     title: "Address with its own mailbox",
-    pane: "mailboxes",
+    pane: "accounts",
     searchTerms: ["alias mailbox name color signature stop"],
   },
   {

@@ -6,7 +6,12 @@ import { broadcast } from "../ipc.ts";
 import { logger } from "../logger.ts";
 import { findProvider, isSignedIn } from "../providers/index.ts";
 import { isSingleAddress } from "./outgoing.ts";
-import { keepsSendAsOnDevice, listAccounts, updateAccount } from "./account-store.ts";
+import {
+  grantsService,
+  keepsSendAsOnDevice,
+  listAccounts,
+  updateAccount,
+} from "./account-store.ts";
 import { parseAliasMailboxes } from "./alias-mailboxes.ts";
 import { validAliasMailboxes } from "@otter/contracts";
 import { preferenceChanged } from "./preferences.ts";
@@ -110,7 +115,7 @@ async function refreshSendAs(account: MailAccount): Promise<boolean> {
 export async function refreshSignatures(): Promise<void> {
   let changed = false;
   for (const account of await listAccounts()) {
-    if (!isSignedIn(account)) continue;
+    if (!isSignedIn(account) || !grantsService(account, "mail")) continue;
     try {
       changed = (await refreshSignature(account)) || changed;
     } catch (err) {

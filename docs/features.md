@@ -42,11 +42,17 @@ from GitHub Releases. Everything in the Mac column works the same, except:
 
 ## Mailboxes & accounts
 
-Settings › Connections lists every account you've signed in to and what each gives Otter:
-Google and Microsoft (Mail · Calendar), IMAP (Mail), then other services (Todoist: Tasks). Each
-account opens to its sign-in, access, iPhone notifications and removal. Settings › Mailboxes is what
-the sidebar shows, in its order: each account's mailbox, alias mailboxes and custom mailboxes, with
-their names, colors, pictures, signatures and Send from.
+Settings › Accounts holds your Otter account, which gives Sync (mailboxes, agents, chats and
+preferences on every device) and Drive (turned on or off there; its settings in Settings › Drive),
+and every account you've signed in to (Google, Microsoft, iCloud, IMAP), with the services
+connected here (Todoist). Each account
+opens to its sign-in, its services (Mail and Calendar, each turned on or off on every device), its
+mailbox's name, color, picture, signature and Send from, iPhone notifications and removal. Adding
+one with more than mail (Google, Microsoft) first asks what it's for, Mail, Calendar or both, as
+macOS's Internet Accounts does, and Google or Microsoft is asked to allow only that; turning on a
+service it wasn't allowed signs in again to allow it. With every account's Mail off, Mail says so
+and links to Accounts. Settings › Mail is what the sidebar shows, in its order (each account's
+mailbox, alias mailboxes and custom mailboxes), how mail is checked and read, and the mail plugins.
 
 | Feature                                                                                                                                                  | Mac                | Web                                 | iPhone                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------- | ----------------------------------------- |
@@ -56,7 +62,7 @@ their names, colors, pictures, signatures and Send from.
 | Provider icons in mailbox settings (Gmail, Outlook, iCloud, IMAP)                                                                                        | ✓                  | ✓                                   | ✓ (iCloud's: IMAP's)                      |
 | IMAP through the relay tunnel                                                                                                                            | — (direct)         | ✓ (TLS 1.3 servers only)            | — (direct)                                |
 | Several mailboxes: on/off, reorder (drag them in the sidebar, all together; alias mailboxes anywhere)                                                    | ✓                  | ✓                                   | ✓ (aliases by parent)                     |
-| One sidebar: a mailbox at a time with a switcher, or all together with their folders, each closing to its row (Settings › Mailboxes)                     | ✓                  | ✓                                   | — (bar menu)                              |
+| One sidebar: a mailbox at a time with a switcher, or all together with their folders, each closing to its row (Settings › Appearance)                    | ✓                  | ✓                                   | — (bar menu)                              |
 | Modes at the sidebar's foot: Mail, Calendar, Drive, Agent (G M, G C, G D, G A); each its own sidebar, back where it was; drag to reorder (this computer) | ✓                  | ✓                                   | —                                         |
 | ⌘-click a place (folder, conversation, chat, mode, Settings), or right-click → Open in New Window: a new window                                          | ✓                  | ✓ (browser window)                  | —                                         |
 | Sidebar: each mailbox opens to its folders and labels                                                                                                    | ✓                  | ✓                                   | — (bar menu)                              |
@@ -68,7 +74,7 @@ their names, colors, pictures, signatures and Send from.
 | A message Bcc'd to two of your addresses: a copy in each alias mailbox, shown once elsewhere                                                             | ✓                  | ✓                                   | ✓                                         |
 | The parent without its alias mailboxes' mail (a switch; synced)                                                                                          | ✓                  | ✓                                   | —                                         |
 | Google profile picture per mailbox                                                                                                                       | ✓ (kept current)   | ✓ (kept current)                    | ✓                                         |
-| Your own picture for a mailbox (Settings › Mailboxes; synced, over Google's)                                                                             | ✓                  | ✓                                   | shown                                     |
+| Your own picture for a mailbox (Settings › Accounts; synced, over Google's)                                                                              | ✓                  | ✓                                   | shown                                     |
 | Your own picture for an alias mailbox (its settings; synced with its parent)                                                                             | ✓                  | ✓                                   | shown                                     |
 | Remove a mailbox (unlinks it everywhere)                                                                                                                 | ✓                  | ✓                                   | ✓                                         |
 | Mailbox linked elsewhere shows "signed out"                                                                                                              | ✓                  | ✓                                   | ✓                                         |
@@ -126,10 +132,11 @@ its folder. Deleting an Outlook folder moves it and its mail to Deleted Items.
 ## Extensions
 
 Sign-in codes, Calendar invites, Translation, Todoist, Otter Drive and the kinds of agent (Hermes,
-OpenClaw, varys, Claude, Codex) are built-in extensions (`extensions/`). Settings lists them by kind,
-under "Extensions": Agents (the agents you added, with chat's own settings below them), Integrations (hidden while it has
-none) and Features, each row with its switch; a service you sign in to (Todoist, Otter Drive) is a connection,
-listed in Connections beside the mail accounts. One with something to set up opens to its page: its switch, where its data
+OpenClaw, varys, Claude, Codex) are built-in extensions (`extensions/`), the plugins. Settings lists
+each with the module it's for: Mail's plugins in Mail, Drive's settings in Drive, the agents in Agents
+(the agents you added, with chat's own settings below them), Integrations (hidden while it has none),
+each row with its switch; a service you sign in to (Todoist) is a connection, listed in Accounts
+beside the mail accounts. One with something to set up opens to its page: its switch, where its data
 goes, and its settings. Turning a feature off hides it everywhere (the choice follows the Otter
 account); turning an agent off stops chats on it.
 
@@ -142,7 +149,7 @@ account); turning an agent off stops chats on it.
 
 Implementation boundaries and removal steps: [Todoist feature guide](integrations/todoist.md).
 
-Connect with Todoist in Settings → Integrations (browser consent with PKCE), or use a personal
+Connect with Todoist in Settings → Accounts (browser consent with PKCE), or use a personal
 API token. Credentials stay on each device; OAuth tokens refresh automatically. Todoist data
 is fetched on demand and needs an internet connection. In `pnpm dev:fake`, Connect with Todoist
 opens a pretend account, or use token `demo`; no requests are sent to Todoist. Demo filters
@@ -206,7 +213,7 @@ system's player. Signing out of Otter clears it. What changes elsewhere (on anot
 someone sharing, by an agent) shows at once, without a refresh.
 
 Drive is your Otter account's: signed in to Otter, it's there, with no sign-in of its own (the
-relay trades the Otter session for Drive's). Settings → Connections lists your
+relay trades the Otter session for Drive's). Settings → Drive lists your
 drives with a switch each: a drive that's off is hidden in Drive, can't be saved to, and is refused
 to anything else asking (agents included). Each drive opens its own page there, as in Otter Drive: its
 name (a shared drive's owner renames it), your access, its members, its storage (its owner
@@ -800,7 +807,7 @@ What each scope in `GMAIL_SCOPES` (`packages/contracts/src/google.ts`) is for:
   `calendar.events` the Mac and web apps ask for today. Without it, invitations can't be answered from the card.
 - `calendar.readonly`: every calendar on the account's list (shared, followed: birthdays,
   holidays) and teammates' busy times (⌘P). Older sign-ins see the primary calendar only; the
-  calendar and Settings › Connections › Access say so, with Allow calendar access (signs in again). Outlook needs nothing new for its own calendars (`Calendars.ReadWrite`);
+  calendar and Settings › Accounts › Services say so, with Allow calendar access (signs in again). Outlook needs nothing new for its own calendars (`Calendars.ReadWrite`);
   calendars shared with an Outlook mailbox are listed but can't be read without
   `Calendars.Read.Shared`, which isn't asked for (a refresh asking for an ungranted scope fails).
 - `contacts.readonly` + `contacts.other.readonly`: contact photos for sender avatars.

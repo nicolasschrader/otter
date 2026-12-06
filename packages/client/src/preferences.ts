@@ -40,6 +40,7 @@ const SYNCED_KEYS = [
   "calendar:colors",
   "calendar:teams",
   "calendar:shown",
+  "calendar:off",
   "browser:solve-captchas",
 ] as const;
 

@@ -6,8 +6,7 @@ import type { CalendarEvent } from "../providers/provider.ts";
 import type { MailAccount } from "../types.ts";
 import { listAccounts } from "./account-store.ts";
 import * as calendarStore from "./calendar-store.ts";
-import { onCalendarChanged } from "./calendar-sync.ts";
-import { turnedOffMailboxes } from "./mail-sync.ts";
+import { onCalendarChanged, turnedOffCalendars } from "./calendar-sync.ts";
 import { accountLabel } from "./notifier.ts";
 import { getUiPreferences, onUiPreferencesChanged, type UiPreferences } from "./preferences.ts";
 import { getSettings, onSettingsChanged } from "./settings-store.ts";
@@ -64,9 +63,9 @@ export async function checkReminders(now = Date.now()): Promise<void> {
     for (const [key, at] of reminded) if (at <= now - LATE_MS) reminded.delete(key);
     const reminding = (await getSettings()).calendarReminders;
     if (!reminding) clearPending();
-    const off = turnedOffMailboxes();
+    const off = turnedOffCalendars();
     const accounts = (await listAccounts()).filter(
-      (a) => capabilitiesOf(a)?.calendar && !off.has(a.email.toLowerCase()),
+      (a) => capabilitiesOf(a)?.calendar && !off.has(a.id),
     );
     for (const id of pending.keys()) if (!accounts.some((a) => a.id === id)) clearPending(id);
     const shown = shownOf(await getUiPreferences());

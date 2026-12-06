@@ -45,6 +45,7 @@ import { CALENDAR_MODES, CalendarView } from "./calendar/calendar-view";
 import { calendarAccounts } from "./calendar/calendars";
 import { CalendarPanel } from "./calendar/agenda";
 import { useCalendar } from "./calendar/calendar-store";
+import { useCalendarPreferences } from "./calendar/preferences";
 import type { CalendarMode } from "./calendar/dates";
 import { settleChat } from "@otter/client/agents/chat-actions";
 import {
@@ -155,7 +156,7 @@ import {
 } from "./onboarding/onboarding";
 import { cn } from "@otter/ui/lib/utils";
 import { HintTooltip } from "@otter/ui/components/tooltip";
-import { IconButton } from "@otter/ui/components/button";
+import { Button, IconButton } from "@otter/ui/components/button";
 import { type ChatChange } from "@otter/client/agents/api";
 import { appApi, type MailtoTarget, type SettingsPane } from "./app-api";
 import { useShallow } from "zustand/react/shallow";
@@ -544,8 +545,14 @@ function MailHome() {
   );
 
   const go = (to: Partial<MailLoc>, replace = false) => {
-    if (!mailLoc) return;
-    const next = { ...mailLoc, ...to };
+    // No mail to be in (every account's Mail off): a whole place, a mode's, still opens.
+    const from: MailLoc | null =
+      mailLoc ??
+      (to.mailbox && to.label
+        ? { mailbox: to.mailbox, label: to.label, messageId: null, account: null, focusId: null }
+        : null);
+    if (!from) return;
+    const next = { ...from, ...to };
     const href = hrefOf(next.mailbox, next.label, next.messageId, {
       account: next.account && next.account !== next.mailbox ? next.account : undefined,
       message: next.focusId ?? undefined,
@@ -669,7 +676,8 @@ function MailHome() {
     () => localStorage.getItem("gmail:settings-sidebar-open") !== "0",
   );
   const sidebarOpen = settingsRoute ? settingsSidebarOpen : mailSidebarOpen;
-  const hasCalendars = calendarAccounts(accounts).length > 0;
+  const hasCalendars =
+    calendarAccounts(accountsQuery.data ?? [], useCalendarPreferences().off).length > 0;
   const calendarPanelVisible = calendarPanelOpen && hasCalendars && !settingsRoute && !isChats;
   const {
     width: calendarPanelWidth,
@@ -2027,7 +2035,6 @@ function MailHome() {
                       ) : isCalendar ? (
                         <CalendarView
                           mode={selectedLabelId as CalendarMode}
-                          accounts={accounts}
                           titleLeading={sidebarOpen ? null : titlebarInset}
                           titleTrailing={titleTrailing}
                           onMode={(mode) => go({ label: mode }, true)}
@@ -2062,10 +2069,25 @@ function MailHome() {
                         ) : null
                       ) : (
                         <div className="flex h-full items-center justify-center">
-                          <EmptyState
-                            title="No account selected"
-                            description="Select a mailbox from the sidebar."
-                          />
+                          {accountsQuery.data?.length && !mailboxes.tabs.length ? (
+                            <EmptyState
+                              title="No mailboxes"
+                              description="Mail is turned off for each of your accounts."
+                              actions={
+                                <Button
+                                  size="sm"
+                                  onClick={() => openSettings({ pane: "accounts" })}
+                                >
+                                  Open Accounts
+                                </Button>
+                              }
+                            />
+                          ) : (
+                            <EmptyState
+                              title="No account selected"
+                              description="Select a mailbox from the sidebar."
+                            />
+                          )}
                         </div>
                       )}
                     </div>
@@ -2227,7 +2249,7 @@ function MailHome() {
           onToggleCalendarPanel={hasCalendars ? toggleCalendarPanel : undefined}
           onCompose={() => openCompose()}
           onOpenSettings={(pane) => openSettings({ pane: pane ?? lastPaneRef.current })}
-          onNewCustomMailbox={() => openSettings({ pane: "mailboxes", item: "new" })}
+          onNewCustomMailbox={() => openSettings({ pane: "mail", item: "new" })}
           onToggleChat={toggleChat}
           onToggleSidebar={toggleSidebar}
           onSync={syncNow}

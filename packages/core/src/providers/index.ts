@@ -5,7 +5,7 @@
 
 import type { MailCapabilities, MailProviderKind } from "@otter/contracts";
 
-import { imapHostOf, providerKindOf } from "../services/account-store.ts";
+import { grantsService, imapHostOf, providerKindOf } from "../services/account-store.ts";
 import type { MailAccount } from "../types.ts";
 import { gmailProvider } from "./gmail/index.ts";
 import { imapProvider } from "./imap/index.ts";
@@ -35,7 +35,16 @@ export function providerFor(account: MailAccount | string): MailProvider {
 
 const GMAIL_IMAP_HOSTS = new Set(["imap.gmail.com", "imap.googlemail.com"]);
 
+/** What the provider can do for the account, less a calendar its sign-in wasn't granted. */
 export function capabilitiesOf(account: MailAccount | string): MailCapabilities | null {
+  const capabilities = providerCapabilitiesOf(account);
+  return capabilities?.calendar && !grantsService(account, "calendar")
+    ? { ...capabilities, calendar: false }
+    : capabilities;
+}
+
+/** What the provider can do, whatever its sign-in was granted. */
+export function providerCapabilitiesOf(account: MailAccount | string): MailCapabilities | null {
   const capabilities = findProvider(account)?.capabilities ?? null;
   const host = typeof account === "string" ? imapHostOf(account) : account.imap?.imap.host;
   return capabilities && host && GMAIL_IMAP_HOSTS.has(host.toLowerCase())

@@ -6,7 +6,7 @@ import { broadcast, handle } from "../ipc.ts";
 import { logger } from "../logger.ts";
 import { runs } from "../modules.ts";
 import { platform } from "../platform.ts";
-import { listAccounts } from "../services/account-store.ts";
+import { grantsService, listAccounts } from "../services/account-store.ts";
 import { agentDelivered } from "../services/agent/service.ts";
 import { getAccount } from "../services/account-store.ts";
 import { getImapPassword } from "../services/imap-passwords.ts";
@@ -84,7 +84,13 @@ async function refreshOnce(): Promise<void> {
     const pushed: string[] = [];
     for (const account of await listAccounts()) {
       const watch = findProvider(account)?.watchViaRelay;
-      if (!watch || !linked.has(account.email.toLowerCase()) || !isSignedIn(account)) continue;
+      if (
+        !watch ||
+        !linked.has(account.email.toLowerCase()) ||
+        !isSignedIn(account) ||
+        !grantsService(account, "mail")
+      )
+        continue;
       try {
         if (await watch(account.id, pushTopic)) pushed.push(account.id);
       } catch (err) {

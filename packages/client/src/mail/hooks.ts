@@ -9,7 +9,12 @@ import {
   queryOptions,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { inThreadChange, isFolderLabel, landLabelChange } from "@otter/contracts";
+import {
+  inThreadChange,
+  isFolderLabel,
+  landLabelChange,
+  type ResourceKind,
+} from "@otter/contracts";
 import { listen } from "../bridge.ts";
 import { host } from "../host.ts";
 import {
@@ -774,12 +779,16 @@ function archiveFolderOf(
     ?.capabilities?.archiveFolder;
 }
 
+/** Signs in to an address (or a new account), asking for `services` when given. */
 export function useAddAccount(provider: "gmail" | "outlook" = "gmail") {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (email?: string) => {
-      console.log("[hooks:useAddAccount] adding account", { provider, email });
-      return provider === "outlook" ? mailApi.addOutlookAccount(email) : mailApi.addAccount(email);
+    mutationFn: (input?: string | { email?: string; services?: ResourceKind[] }) => {
+      const { email, services } = typeof input === "object" ? input : { email: input };
+      console.log("[hooks:useAddAccount] adding account", { provider, email, services });
+      return provider === "outlook"
+        ? mailApi.addOutlookAccount(email, services)
+        : mailApi.addAccount(email, services);
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.accounts() });

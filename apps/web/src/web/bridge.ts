@@ -85,6 +85,7 @@ let returnedSignIn: (SignInMessage & { provider: SignInProvider }) | null = (() 
 function signIn<P extends SignInProvider>(
   provider: P,
   loginHint?: string,
+  services?: readonly string[],
 ): Promise<SignInResults[P]> {
   const failed = `${PROVIDER_NAMES[provider]} sign-in failed.`;
   const returned = returnedSignIn?.provider === provider ? returnedSignIn : null;
@@ -94,6 +95,7 @@ function signIn<P extends SignInProvider>(
 
   const url = new URL(`${RELAY_URL}/v1/${provider}/authorize`);
   if (loginHint) url.searchParams.set("login_hint", loginHint);
+  if (services?.length) url.searchParams.set("services", services.join(","));
   signInPopup?.close();
   const popup = window.open(url, `otter-${provider}-sign-in`, "popup,width=520,height=680");
   if (!popup) {
@@ -206,12 +208,13 @@ const backend = connectBackend({
       const { texts, source, target } = params as PageRequests["translate"]["params"];
       return translate(texts, source, target) as never;
     }
-    const loginHint = (params as { loginHint?: string } | undefined)?.loginHint;
+    const { loginHint, services } =
+      (params as { loginHint?: string; services?: string[] } | undefined) ?? {};
     const action =
       started[kind] ??
       (kind === "pickFiles"
         ? pickFiles()
-        : signIn(kind === "outlookSignIn" ? "outlook" : "gmail", loginHint));
+        : signIn(kind === "outlookSignIn" ? "outlook" : "gmail", loginHint, services));
     delete started[kind];
     return action as never;
   },
@@ -258,11 +261,12 @@ async function invoke<T>(channel: string, params?: unknown): Promise<T> {
     channel === "otterDrive:uploadVersion"
   )
     started.pickFiles = pickFiles();
+  const { email, services } = (params as { email?: string; services?: string[] } | undefined) ?? {};
   if (channel === "gmail:addAccount" && !__DEMO__) {
-    started.googleSignIn = signIn("gmail", (params as { email?: string } | undefined)?.email);
+    started.googleSignIn = signIn("gmail", email, services);
   }
   if (channel === "gmail:addOutlookAccount" && !__DEMO__) {
-    started.outlookSignIn = signIn("outlook", (params as { email?: string } | undefined)?.email);
+    started.outlookSignIn = signIn("outlook", email, services);
   }
   if (channel === "gmail:cancelAddAccount") signInPopup?.close();
 

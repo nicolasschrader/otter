@@ -9,10 +9,15 @@ import type { AccessNeed, ConnectionSummary } from "@otter/contracts";
 
 import { broadcast } from "../ipc.ts";
 import { logger } from "../logger.ts";
-import { capabilitiesOf, findProvider, isSignedIn } from "../providers/index.ts";
+import {
+  capabilitiesOf,
+  findProvider,
+  isSignedIn,
+  providerCapabilitiesOf,
+} from "../providers/index.ts";
 import { NoCalendarAccess } from "../providers/provider.ts";
 import type { MailAccount } from "../types.ts";
-import { listAccounts } from "./account-store.ts";
+import { grantsService, listAccounts } from "./account-store.ts";
 
 type Operation = AccessNeed["operation"];
 
@@ -121,11 +126,12 @@ export async function listConnections(): Promise<ConnectionSummary[]> {
       label: account.email,
       signedIn: isSignedIn(account),
       resources: [
-        { kind: "mail", needs: mailNeeds },
-        ...(capabilitiesOf(account)?.calendar
+        { kind: "mail", granted: grantsService(account, "mail"), needs: mailNeeds },
+        ...(providerCapabilitiesOf(account)?.calendar
           ? [
               {
                 kind: "calendar" as const,
+                granted: grantsService(account, "calendar"),
                 needs: ops.has("listCalendars") ? [need("listCalendars")] : [],
               },
             ]

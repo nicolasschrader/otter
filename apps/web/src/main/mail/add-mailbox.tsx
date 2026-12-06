@@ -50,11 +50,14 @@ export function AddMailboxMenu({
   onGmail,
   onAdded,
   align = "start",
+  onOutlook,
   services,
   onCustom,
   children,
 }: {
   onGmail: () => void;
+  /** Instead of signing in to Microsoft at once. */
+  onOutlook?: () => void;
   onAdded?: (account: MailAccount) => void;
   align?: "start" | "end";
   services?: ReactNode;
@@ -70,20 +73,20 @@ export function AddMailboxMenu({
       <DropdownMenu>
         <DropdownMenuTrigger render={children} />
         <DropdownMenuContent align={align}>
-          {services ? <DropdownMenuLabel>Mail & calendar</DropdownMenuLabel> : null}
+          {services ? <DropdownMenuLabel>Accounts</DropdownMenuLabel> : null}
           <DropdownMenuItem icon={<GmailMark />} onClick={onGmail}>
-            Gmail
+            {services ? "Google" : "Gmail"}
           </DropdownMenuItem>
           {providers?.outlook ? (
-            <DropdownMenuItem icon={<MicrosoftMark />} onClick={outlook.start}>
-              Outlook
+            <DropdownMenuItem icon={<MicrosoftMark />} onClick={onOutlook ?? outlook.start}>
+              {services ? "Microsoft" : "Outlook"}
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem icon={<CloudIcon />} onClick={() => setImapOpen("icloud")}>
             iCloud
           </DropdownMenuItem>
           <DropdownMenuItem icon={<ServerIcon />} onClick={() => setImapOpen("other")}>
-            Other mail (IMAP)
+            {services ? "Other (IMAP)" : "Other mail (IMAP)"}
           </DropdownMenuItem>
           {onCustom ? (
             <>
@@ -96,7 +99,7 @@ export function AddMailboxMenu({
           {services ? (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>Other services</DropdownMenuLabel>
+              <DropdownMenuLabel>Services</DropdownMenuLabel>
               {services}
             </>
           ) : null}

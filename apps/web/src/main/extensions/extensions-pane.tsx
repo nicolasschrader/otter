@@ -72,6 +72,7 @@ export function ExtensionCategoryPane({
   title,
   description,
   action,
+  inline,
   children,
 }: {
   category: ExtensionCategory;
@@ -79,20 +80,24 @@ export function ExtensionCategoryPane({
   title: string;
   description: string;
   action?: ReactNode;
+  /** The module is its plugins: their settings are on this page, not a page each. */
+  inline?: boolean;
   children?: ReactNode;
 }) {
   const { entries, setEnabled } = useEntries();
+  const plugins = entries.filter((e) => e.extension.manifest.category === category);
   const entry = item ? entries.find((e) => e.extension.manifest.id === item) : undefined;
-  if (entry && hasPage(entry))
+  if (entry && hasPage(entry) && !inline)
     return <ExtensionPage key={item} entry={entry} setEnabled={setEnabled} />;
   return (
     <SettingsPageContainer title={title} description={description} action={action}>
       {children}
-      {/* "Built-in": extensions from elsewhere will be listed beside them. */}
-      <ExtensionListSection
-        entries={entries.filter((e) => e.extension.manifest.category === category)}
-        setEnabled={setEnabled}
-      />
+      {inline
+        ? plugins
+            .filter((e) => e.enabled)
+            .map((e) => <ExtensionSettings key={e.extension.manifest.id} entry={e} />)
+        : null}
+      <ExtensionListSection entries={plugins} setEnabled={setEnabled} linked={!inline} />
     </SettingsPageContainer>
   );
 }
@@ -100,13 +105,15 @@ export function ExtensionCategoryPane({
 function ExtensionListSection({
   entries,
   setEnabled,
+  linked,
 }: {
   entries: Entry[];
   setEnabled: (entry: Entry, on: boolean) => void;
+  linked: boolean;
 }) {
   const navigate = useNavigate();
   return (
-    <SettingsSection title="Built-in">
+    <SettingsSection title="Plugins">
       {entries.map((e) => {
         const { id, category } = e.extension.manifest;
         return (
@@ -115,7 +122,7 @@ function ExtensionListSection({
             entry={e}
             setEnabled={setEnabled}
             onOpen={
-              hasPage(e)
+              linked && hasPage(e)
                 ? () =>
                     void navigate({
                       to: "/settings/$pane/$item",
@@ -245,41 +252,31 @@ export function ConnectionExtensionPage({ id }: { id: string }) {
   return <ExtensionPage key={id} entry={entry} setEnabled={setEnabled} />;
 }
 
-export function ConnectionExtensionsSection() {
+/** The services connected here (Todoist…), listed with the accounts; the rest are in Add account. */
+export function ConnectedServiceRows() {
   const { entries } = useEntries();
   const navigate = useNavigate();
-  const connections = entries.filter(
-    (e) => e.extension.manifest.category === "connection" && e.extension.connection,
-  );
-  if (connections.length === 0) return null;
-  return (
-    <SettingsSection title="Other services">
-      {connections.map((entry) => (
-        <ConnectionExtensionRow
-          key={entry.extension.manifest.id}
-          entry={entry}
-          onOpen={() =>
-            void navigate({
-              to: "/settings/$pane/$item",
-              params: { pane: "accounts", item: entry.extension.manifest.id },
-            })
-          }
-        />
-      ))}
-    </SettingsSection>
-  );
+  return entries
+    .filter(
+      (e) => e.enabled && e.extension.manifest.category === "connection" && e.extension.connection,
+    )
+    .map((entry) => (
+      <ConnectedServiceRow
+        key={entry.extension.manifest.id}
+        entry={entry}
+        onOpen={() =>
+          void navigate({
+            to: "/settings/$pane/$item",
+            params: { pane: "accounts", item: entry.extension.manifest.id },
+          })
+        }
+      />
+    ));
 }
 
-function ConnectionExtensionRow({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
+function ConnectedServiceRow({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
   const { manifest, connection } = entry.extension;
-  const connected = useQuery(connection!.status).data?.connected;
-  const state = !entry.enabled
-    ? "Turned off"
-    : connected === undefined
-      ? "…"
-      : connected
-        ? "Connected on this device"
-        : "Not connected";
+  if (!useQuery(connection!.status).data?.connected) return null;
   return (
     <div
       data-slot="settings-row"
@@ -291,19 +288,16 @@ function ConnectionExtensionRow({ entry, onOpen }: { entry: Entry; onOpen: () =>
         aria-label={`Open ${manifest.name}`}
         className="absolute inset-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset"
       />
-      <span
-        className={cn(
-          "pointer-events-none flex min-w-0 flex-1 items-center gap-3",
-          (!entry.enabled || !connected) && "opacity-60",
-        )}
-      >
+      <span className="pointer-events-none flex min-w-0 flex-1 items-center gap-3">
         <ExtensionIcon extension={entry.extension} size="sm" />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2 text-sm text-foreground">
             <span className="truncate">{manifest.name}</span>
             <span className="shrink-0 text-xs text-muted-foreground">{connection!.provides}</span>
           </span>
-          <span className="block text-body leading-[18px] text-muted-foreground">{state}</span>
+          <span className="block text-body leading-[18px] text-muted-foreground">
+            Connected on this device
+          </span>
         </span>
       </span>
       <ChevronRightIcon className="pointer-events-none size-4 text-muted-foreground" />

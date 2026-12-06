@@ -1,4 +1,4 @@
-import { GMAIL_CAPABILITIES, type MailCapabilities } from "@otter/contracts";
+import { GMAIL_CAPABILITIES, type MailCapabilities, type ResourceKind } from "@otter/contracts";
 import { useAccounts } from "./hooks.ts";
 import type { MailAccount } from "./types.ts";
 
@@ -16,6 +16,17 @@ export function useCapabilities(accountId: string | null | undefined): MailCapab
   const accounts = useAccounts().data;
   return capabilitiesOf(accounts?.find((a) => a.id === accountId));
 }
+
+/** Whether the account's sign-in was granted `service`; accounts that never chose have every one. */
+export function grantsService(account: MailAccount, service: ResourceKind): boolean {
+  return !account.services || account.services.includes(service);
+}
+
+/** Signing in again asks for what the sign-in has, so it never adds or drops a service. */
+export const signInAgain = (account: MailAccount) => ({
+  email: account.email,
+  services: account.services,
+});
 
 export function signsInWithPassword(account: MailAccount): boolean {
   return account.imap != null;
