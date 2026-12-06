@@ -143,8 +143,10 @@ when a feature lands or goes.
   never edited), the phone's palette, type and fonts over the same names (`src/phone.ts`),
   `useTheme()` (`src/theme.ts`), and the components under `@otter/ui`'s names, drawn with
   `StyleSheet` (no Tailwind on native). Lint keeps the DOM and `@otter/ui` out of all three.
-- `packages/contracts`: types shared by both sides, including `DesktopBridge`, the
-  `window.desktopBridge` API the preload exposes, and the relay's API (`src/relay.ts`).
+- `packages/contracts`: types and Zod schemas shared across the workspace, including
+  `DesktopBridge` (the `window.desktopBridge` API the preload exposes), the relay's API
+  (`src/relay.ts`), Otter Drive's public API schemas, types and constants (`src/drive.ts`,
+  `@otter/contracts/drive`), and shared identity contracts (`src/identity.ts`).
 - `packages/ui` (`@otter/ui`): the design system, shadcn-style on Base UI (Radix is gone, and
   lint refuses it): the tokens (`src/styles/tokens.css`), the Tailwind theme and shared CSS
   (`globals.css`, which the app's `styles.css` imports first), and every component a screen is
@@ -170,6 +172,27 @@ when a feature lands or goes.
   enriches directly from the provider. The web app's Gmail tokens pass through it (never
   stored), the desktop app's never do. See its
   README.
+- `infra/accounts`: https://accounts.otterware.app (`@otter/accounts`), a Cloudflare Worker
+  (Hono, better-auth, Drizzle on D1) owning the shared Otter identity (OIDC provider for Drive
+  and Otter web/relay, plus the private `MailIdentity` service binding for `infra/relay`).
+  Preserve canonical user IDs, existing session tokens, signing keys and secrets; never broaden
+  cookies to `.otterware.app` (Drive serves executable uploaded content on a sibling origin);
+  keep installed Mail clients compatible through the private service binding; apply D1 migrations
+  before deploying; test locally with fake Google identities, never real user accounts.
+- `apps/drive`: https://drive.otterware.app (`@otter/drive`), Otter Drive's standalone web app
+  and API (TanStack Start + Cloudflare Worker, D1, R2, and `usercontent.otterware.app` for
+  content). Keep public API schemas in `packages/contracts/src/drive.ts`; artifact files and
+  published versions are immutable (updates always create a new version); serve raw uploaded
+  content from the cookie-isolated `usercontent.otterware.app` origin; never expose Cloudflare,
+  D1, R2, OAuth or Better Auth secrets to the CLI; write D1 migrations expand-then-contract so
+  they work with the live Worker; read and write bytes through `server/storage/` (`storageFor`,
+  `uploadStorageId`), never `env.ARTIFACTS` directly.
+- `apps/drive-cli`: the `otterdrive` npm package, the CLI for Otter Drive (published via
+  `.github/workflows/publish-otterdrive-cli.yml` when its version bumps on `main`).
+- `apps/website`: https://otterware.app (`@otter/website`), Otter's marketing site, module pages,
+  privacy policy, terms and Otter's changelog (`/mail/changelog/`), plain HTML and CSS assembled
+  by `scripts/build.ts`.
+- `skills/otterdrive`: the agent skill (`SKILL.md`) for the `otterdrive` CLI.
 - `native/translator`: a Swift command-line helper for Apple's on-device Translation. It reads a
   JSON request on stdin and prints JSON. Building it needs full Xcode (macOS 26 SDK).
 - `scripts/`: dev runner, desktop packaging (`build-desktop-artifact.ts`), release helpers.
@@ -180,12 +203,13 @@ when a feature lands or goes.
   `agent/` is Otterware's agent (the Pilot): the app draws it with `AgentIcon`
   (`apps/web/src/main/agent/agent-icon.tsx`), the iPhone with its `OtterAgent` image.
 - `changelog/`: notes on Mac and web releases (`<version>.md`, images in `images/`), shown on
-  otterware.app/mail/changelog (the website repository copies them hourly) and on the version's
-  GitHub Release (workflows copy it there); the app only links there. A note is marketing, written only when the user asks for one (the
-  `write-changelog` skill). Format in `packages/shared/src/changelog.ts`.
+  otterware.app/mail/changelog (built by `apps/website` from `apps/website/changelog/mail/`) and
+  on the version's GitHub Release (workflows copy it there); the app only links there. A note is
+  marketing, written only when the user asks for one (the `write-changelog` skill). Format in
+  `packages/shared/src/changelog.ts`.
 - `site/`: https://otter.otterware.app (mail.otterware.app redirects there), a Cloudflare Worker: the web app, at `/` and any other
   page that isn't a file (the app's own routes). Otter's page, privacy policy and terms are
-  on https://otterware.app/mail/ (the `website` repository, with every Otterware app's page);
+  on https://otterware.app/mail/ (`apps/website`, with every Otterware module's page);
   their old addresses here redirect there.
 - Errors: Sentry, scrubbed, from the desktop app, the web app and the relay
   (`packages/shared/src/error-reports.ts`; docs/error-reports.md). Log with `logger.error`
@@ -193,9 +217,11 @@ when a feature lands or goes.
   says `Fixes <SHORT-ID>` in its commit or PR, so Sentry resolves it with the release.
 - Usage analytics: anonymous and opt-in, to PostHog, only through `@otter/client`'s `track()`
   (docs/analytics.md).
-- Deploys: Cloudflare Workers Builds deploys `infra/relay` on pushes to `main` that touch it;
-  the Release workflow deploys `site/` with each release (below). GitHub Actions smoke-tests the
-  relay every 6 hours (keyless Google Cloud access).
+- Deploys: Cloudflare Workers Builds deploys `infra/relay`, `infra/accounts`, `apps/drive` (D1
+  migrations then deploy) and `apps/website` on pushes to `main` that touch them; the Release
+  workflow deploys `site/` with each release (below); `.github/workflows/publish-otterdrive-cli.yml`
+  publishes `apps/drive-cli` (`otterdrive`) to npm when its version bumps. GitHub Actions
+  smoke-tests the relay every 6 hours (keyless Google Cloud access).
 
 ## How the pieces talk
 
@@ -266,7 +292,8 @@ one release. The desktop app (Mac and Linux) and the web app have stable and nig
 The iPhone apps release separately, each with its own version:
 
 - Mac and Linux: the Release workflow publishes a nightly when `main` has unreleased changes for
-  them (anything but the iPhone apps, `infra`, `docs`, `changelog`, `.github` and `.agents`).
+  them (anything but the iPhone apps, `apps/drive`, `apps/drive-cli`, `apps/website`, `infra`,
+  `skills`, `docs`, `changelog`, `.github` and `.agents`).
   A newer nightly cancels an older one still building. Run it with `gh workflow run release.yml`
   (ships whatever changed), `apps=desktop` for a desktop nightly now, or `channel=stable` to
   promote the latest published nightly commit (an optional stable version overrides its previewed

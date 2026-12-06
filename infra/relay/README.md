@@ -199,7 +199,7 @@ they differ, so their ID tokens can link mailboxes). `MICROSOFT_JWKS_URL`,
 
 ## Shared identity service
 
-Production authentication is owned by [Otter Accounts](https://github.com/otterware-app/otter-accounts),
+Production authentication is owned by [Otter Accounts](../accounts/README.md) (`infra/accounts`),
 with a dedicated Worker and D1 database at `accounts.otterware.app`. The relay keeps legacy
 Mail auth URLs working through the private `ACCOUNTS` service binding (`MailIdentity` entrypoint).
 `IdentityLifecycle` handles session disconnects and account deletion in Mail. Mail's Google Gmail

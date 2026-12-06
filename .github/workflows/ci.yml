@@ -31,6 +31,7 @@ jobs:
       build: ${{ steps.filter.outputs.build }}
       core: ${{ steps.filter.outputs.core }}
       relay: ${{ steps.filter.outputs.relay }}
+      accounts: ${{ steps.filter.outputs.accounts }}
       mobile_licenses: ${{ steps.filter.outputs.mobile_licenses }}
       translator: ${{ steps.filter.outputs.translator }}
       hermes: ${{ steps.filter.outputs.hermes }}
@@ -73,7 +74,7 @@ jobs:
             const match = (re) => runAll || files.some((f) => re.test(f));
             const docsOnly = /^(docs\/|changelog\/|\.agents\/)|(^|\/)README\.md$/;
             const nonWebDesktopOnly =
-              /^(apps\/(mail|agents)-mobile\/|packages\/(mobile|ui-native)\/|infra\/|extensions\/[^/]+\/mobile\/|extensions\/hermes\/gateway\/|native\/|docs\/|changelog\/|\.agents\/)|(^|\/)README\.md$/;
+              /^(apps\/((mail|agents)-mobile|drive|drive-cli|website)\/|packages\/(mobile|ui-native)\/|infra\/|extensions\/[^/]+\/mobile\/|extensions\/hermes\/gateway\/|native\/|skills\/|docs\/|changelog\/|\.agents\/)|(^|\/)README\.md$/;
             const rootConfigs =
               /^(package\.json$|pnpm-(lock\.yaml|workspace\.yaml)$|patches\/|tsconfig.*\.json$|vite\.config\.|\.github\/(actions\/setup\/|workflows\/(ci|checks)\.yml$))/;
 
@@ -82,6 +83,8 @@ jobs:
             const coreChanged = match(/^(packages\/(core|contracts|shared)\/)/) || match(rootConfigs);
             const relayChanged =
               match(/^(infra\/relay\/|packages\/(core|contracts|shared)\/)/) || match(rootConfigs);
+            const accountsChanged =
+              match(/^(infra\/accounts\/|packages\/(contracts|shared)\/)/) || match(rootConfigs);
             const mobileLicensesChanged =
               match(
                 /^(apps\/(mail|agents)-mobile\/|packages\/(core|client|contracts|mobile|shared|ui-native)\/|extensions\/(translation|hermes|openclaw|varys|claude|codex)\/|third-party-licenses|scripts\/(export-mobile-licenses|lib\/third-party-licenses)\.ts$|(.+\/)?package\.json$)/,
@@ -100,6 +103,7 @@ jobs:
               build: buildChanged,
               core: coreChanged,
               relay: relayChanged,
+              accounts: accountsChanged,
               mobile_licenses: mobileLicensesChanged,
               translator: translatorChanged,
               hermes: hermesChanged,
@@ -120,6 +124,7 @@ jobs:
       tests: ${{ needs.changes.outputs.code == 'true' }}
       core: ${{ needs.changes.outputs.core == 'true' }}
       relay: ${{ needs.changes.outputs.relay == 'true' }}
+      accounts: ${{ needs.changes.outputs.accounts == 'true' }}
       mobile_licenses: ${{ needs.changes.outputs.mobile_licenses == 'true' }}
 
   build:

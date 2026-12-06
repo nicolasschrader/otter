@@ -6,11 +6,16 @@
  * account's, from the made-up relay. Its state is a file of the app's own, so renames, versions,
  * moves and sharing stay.
  */
+import {
+  API_VERSION,
+  DEFAULT_API_URL,
+  type Folder as ContractFolder,
+  type ShareRole,
+} from "@otter/contracts/drive";
 import { fromBase64, toBase64, utf8Decode, utf8Encode } from "../bytes.ts";
 import type { Platform } from "../platform.ts";
 import { DEMO_USER, DRIVE_TOKEN } from "./relay.ts";
 
-const BASE = "https://drive.otterware.app";
 const FILE = "demo-drive.json";
 /** Seeds again when the seed changes. */
 const STATE_VERSION = 1;
@@ -19,8 +24,7 @@ const LATENCY_MS = 30;
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-type Role = "owner" | "editor" | "viewer";
-type ShareRole = "viewer" | "editor";
+type Role = ContractFolder["role"];
 type Person = { userId: string | null; email: string; name: string | null };
 type Entry = Person & { id: string; role: ShareRole; viaLink: boolean };
 type Link = { token: string; role: ShareRole };
@@ -945,7 +949,7 @@ function docJson(doc: Doc) {
     description: doc.description,
     updatedAt: doc.updatedAt,
     archivedAt: doc.archivedAt,
-    url: `${BASE}/${folderById(doc.folderId)?.slug ?? "shared"}/a/${doc.slug}`,
+    url: `${DEFAULT_API_URL}/${folderById(doc.folderId)?.slug ?? "shared"}/a/${doc.slug}`,
     thumbnailUrl:
       current?.contentType.startsWith("image/") && (current.base64?.length ?? 0) < 300_000
         ? dataUrl(current)
@@ -1002,7 +1006,9 @@ function sharingJson(target: Folder | Doc) {
       ...inherited.map(({ entry, from }) => person(entry, from)),
       ...target.people.map((e) => person(e, null)),
     ],
-    link: target.link ? { url: `${BASE}/s/${target.link.token}`, role: target.link.role } : null,
+    link: target.link
+      ? { url: `${DEFAULT_API_URL}/s/${target.link.token}`, role: target.link.role }
+      : null,
     inheritedLink,
   };
 }
@@ -1180,7 +1186,12 @@ async function answerArtifact(
       uploads.set(upload.id, upload);
       return data({
         id: upload.id,
-        files: [{ path: file.path, uploadUrl: `${BASE}/api/v1/uploads/${upload.id}/file` }],
+        files: [
+          {
+            path: file.path,
+            uploadUrl: `${DEFAULT_API_URL}/api/${API_VERSION}/uploads/${upload.id}/file`,
+          },
+        ],
       });
     }
     default:
@@ -1305,7 +1316,7 @@ export async function answerDrive(
   }
 
   const parts = path
-    .replace(/^\/api\/v1\/?/, "")
+    .replace(new RegExp(`^/api/${API_VERSION}/?`), "")
     .split("/")
     .filter(Boolean)
     .map(decodeURIComponent);
@@ -1466,7 +1477,7 @@ export async function installFakeDrive(demoFiles: Platform["files"]): Promise<vo
   globalThis.fetch = async (input, init) => {
     const request = input instanceof Request ? input : null;
     const url = new URL(request ? request.url : String(input));
-    if (url.origin !== BASE) return next(input, init);
+    if (url.origin !== DEFAULT_API_URL) return next(input, init);
     const response = await answerDrive(
       url,
       (init?.method ?? request?.method ?? "GET").toUpperCase(),

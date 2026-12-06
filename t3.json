@@ -4,7 +4,7 @@
   "scripts": [
     {
       "name": "Setup Worktree",
-      "command": "pnpm install && ln -sf \"$T3CODE_PROJECT_ROOT/.env.local\" .env.local && ln -sf \"$T3CODE_PROJECT_ROOT/infra/relay/.dev.vars\" infra/relay/.dev.vars",
+      "command": "pnpm install && ln -sf \"$T3CODE_PROJECT_ROOT/.env.local\" .env.local && if [ -f \"$T3CODE_PROJECT_ROOT/infra/relay/.dev.vars\" ]; then ln -sf \"$T3CODE_PROJECT_ROOT/infra/relay/.dev.vars\" infra/relay/.dev.vars; fi && if [ -f \"$T3CODE_PROJECT_ROOT/infra/accounts/.dev.vars\" ]; then ln -sf \"$T3CODE_PROJECT_ROOT/infra/accounts/.dev.vars\" infra/accounts/.dev.vars; fi && if [ -f \"$T3CODE_PROJECT_ROOT/apps/drive/.dev.vars\" ]; then ln -sf \"$T3CODE_PROJECT_ROOT/apps/drive/.dev.vars\" apps/drive/.dev.vars; fi",
       "icon": "configure",
       "runOnWorktreeCreate": true
     },

@@ -7,6 +7,10 @@ breaks. The details behind each step are in `docs/release.md`, `infra/relay/READ
 | Part            | Ships                                 | You do                 |
 | --------------- | ------------------------------------- | ---------------------- |
 | Relay           | on merge to `main`                    | nothing                |
+| Accounts        | on merge to `main`                    | nothing                |
+| Drive           | on merge to `main`                    | nothing                |
+| Website         | on merge to `main`                    | nothing                |
+| Drive CLI       | version bump on `main`                | bump `package.json`    |
 | Mac, Linux, web | every 6h + on demand, when it changed | promote a nightly      |
 | Otter Mail      | every 6h + on demand, when it changed | TestFlight / App Store |
 | Otter Agents    | every 6h + on demand, when it changed | TestFlight             |
@@ -18,11 +22,11 @@ Every app ships through **Release** (`.github/workflows/release.yml`). It runs e
 which apps have unreleased changes on `main` (`scripts/release-plan.ts`) and says so in the
 run's summary; only those apps' jobs run (and a run with nothing new is a ~10s no-op).
 
-| A change to                                                                      | Ships                   |
-| -------------------------------------------------------------------------------- | ----------------------- |
-| anything but the iPhone apps, `infra`, `docs`, `changelog`, `.github`, `.agents` | Mac, Linux and web      |
-| `apps/mail-mobile` and what it bundles                                           | Otter Mail for iPhone   |
-| `apps/agents-mobile` and its shared packages                                     | Otter Agents for iPhone |
+| A change to                                                                                                                                | Ships                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| anything but the iPhone apps, `apps/drive`, `apps/drive-cli`, `apps/website`, `infra`, `skills`, `docs`, `changelog`, `.github`, `.agents` | Mac, Linux and web      |
+| `apps/mail-mobile` and what it bundles                                                                                                     | Otter Mail for iPhone   |
+| `apps/agents-mobile` and its shared packages                                                                                               | Otter Agents for iPhone |
 
 Run it by hand (Actions → **Release** → Run workflow, or `gh workflow run release.yml`) and it
 ships whatever `main` has that an app's last release doesn't: the way to finish a release that
@@ -168,7 +172,8 @@ See [verified background notifications](#verified-background-notifications) for 
 - **Google Cloud:** project `otterware`. Until Gmail access is verified, only accounts listed as
   test users (Google Auth Platform → Audience, 100 max) can sign in. See
   `docs/google-verification.md`.
-- **Cloudflare:** the `otter-mail-relay` and site workers.
+- **Cloudflare:** the `otter-mail-relay`, `otter-accounts`, `otterware` (Drive), `otterware-site`
+  (`apps/website`) and `otter-mail-site` (`site/`) workers.
 - **Back up `~/.otter/signing`** (a password manager works). Losing it means new
   certificates and keys from Apple's portals.
 

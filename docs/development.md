@@ -39,7 +39,8 @@ keychain. macOS asks once whether "Otter (Dev)" may send notifications.
 
 The dev commands pick ports from the worktree path, so several checkouts can run at once. Set
 `OTTER_PORT_OFFSET` to choose one yourself. `t3.json` sets up new T3 Code worktrees (install,
-then symlinks to the main checkout's `.env.local` and `infra/relay/.dev.vars`) and offers the dev
+then symlinks to the main checkout's `.env.local`, `infra/relay/.dev.vars`,
+`infra/accounts/.dev.vars` and `apps/drive/.dev.vars`) and offers the dev
 commands, all but `:real`, as scripts. These files are shared, so editing them in a worktree changes the main
 checkout's copy too.
 
@@ -175,7 +176,7 @@ browser needed; otherwise it runs the same browser flow with identity scopes onl
 
 The consent screen is published but not yet verified by Google, so sign-in shows an "unverified
 app" warning and is capped at 100 users. The home page, privacy policy and terms it links to are
-on https://otterware.app/mail/ (the `website` repository); the web app, at
+on https://otterware.app/mail/ (`apps/website`); the web app, at
 https://otter.otterware.app, is `site/`, which the Release workflow deploys with each nightly and
 stable release (docs/runbook.md).
 
@@ -352,9 +353,9 @@ informational. What it prints, and doing it by hand: `apps/mail-mobile/README.md
 
 A pull request runs `.github/workflows/ci.yml`: its `Changes` job inspects the PR's changed
 paths via the GitHub API (~2s) and runs only the jobs that the PR can affect—`Lint` always,
-plus `Typecheck`, `Test`, `Test (core)`, `Test (relay)`, `Mobile licenses`, `Build`, the
-translator Swift build, the Hermes plugin tests, and unsigned desktop packaging when their
-inputs changed. The lint, typecheck, test and mobile license jobs live in
+plus `Typecheck`, `Test`, `Test (core)`, `Test (relay)`, `Test (accounts)`, `Mobile licenses`,
+`Build`, the translator Swift build, the Hermes plugin tests, and unsigned desktop packaging when
+their inputs changed. The lint, typecheck, test and mobile license jobs live in
 `.github/workflows/checks.yml`, which a release runs too.
 
 The iPhone apps' TypeScript, lint, tests and license manifests run on Linux in PR CI; full

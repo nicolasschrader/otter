@@ -19,9 +19,13 @@ const NAMES: Record<App, string> = {
 const NOT_DESKTOP = [
   "apps/agents-mobile/",
   "apps/mail-mobile/",
+  "apps/drive/",
+  "apps/drive-cli/",
+  "apps/website/",
   "packages/mobile/",
   "packages/ui-native/",
   "infra/",
+  "skills/",
   "docs/",
   "changelog/",
   ".github/",

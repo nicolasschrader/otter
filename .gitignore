@@ -7,8 +7,10 @@ node_modules/
 .env*
 !.env.example
 apps/*/dist
+apps/drive-cli/dist
 site/dist/
 infra/relay/dist/
+infra/accounts/dist
 dist-electron/
 .electron-runtime/
 release/
@@ -19,8 +21,12 @@ native/*/.build/
 tmp/
 .claude/skills/synced
 .wrangler/
+apps/drive/.wrangler/
+apps/website/.wrangler/
+apps/drive/worker-configuration.d.ts
 .dev.vars
 infra/relay/.wrangler.local.jsonc
+infra/accounts/.wrangler.local.jsonc
 apps/*-mobile/ios/
 apps/*-mobile/android/
 apps/*-mobile/.expo/

@@ -1,12 +1,12 @@
-name: Publish CLI to npm
+name: Publish Otter Drive CLI to npm
 
-# Bump apps/cli/package.json and merge: a version not yet on npm is published.
-# Run it by hand (`gh workflow run publish-cli.yml`) to retry a failed publish.
+# Bump apps/drive-cli/package.json and merge: a version not yet on npm is published.
+# Run it by hand (`gh workflow run publish-otterdrive-cli.yml`) to retry a failed publish.
 on:
   push:
     branches: [main]
     paths:
-      - apps/cli/package.json
+      - apps/drive-cli/package.json
   workflow_dispatch:
 
 permissions:
@@ -17,27 +17,27 @@ concurrency:
   group: publish-otterdrive-cli
   cancel-in-progress: false
 
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
+          node-version-file: package.json
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-
-      - name: Use an npm CLI with trusted publishing support
-        run: npm install --global npm@latest
 
       - name: Check whether this version needs publishing
         id: version
         shell: bash
         run: |
-          version="$(node -p "require('./apps/cli/package.json').version")"
+          version="$(node -p "require('./apps/drive-cli/package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if npm view "otterdrive@$version" version >/dev/null 2>&1; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -47,23 +47,24 @@ jobs:
             echo "otterdrive@$version will be published."
           fi
 
-      - uses: pnpm/action-setup@v6.0.9
+      - name: Setup
         if: steps.version.outputs.publish == 'true'
+        uses: ./.github/actions/setup
 
-      - name: Install dependencies
+      - name: Use an npm CLI with trusted publishing support
         if: steps.version.outputs.publish == 'true'
-        run: pnpm install --frozen-lockfile
+        run: npm install --global npm@latest
 
       - name: Verify CLI
         if: steps.version.outputs.publish == 'true'
         run: |
-          pnpm --dir apps/cli typecheck
-          pnpm --dir apps/cli test
-          pnpm --dir apps/cli build
+          vp run --filter otterdrive typecheck
+          vp run --filter otterdrive test
+          pnpm --filter otterdrive build
 
       - name: Publish CLI
         if: steps.version.outputs.publish == 'true'
-        working-directory: apps/cli
+        working-directory: apps/drive-cli
         run: npm publish --access public
 
       - name: Verify registry release
@@ -99,4 +100,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Otter Drive CLI v$version" \
             --generate-notes \
-            --latest
+            --latest=false

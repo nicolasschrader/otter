@@ -32,8 +32,9 @@ writes its choice to the run's summary; the other apps' jobs are skipped.
   release or OTA update (its newest release or `ios-update-*` / `ios-agents-update-*` tag; the releases' own
   version-bump commits don't count). When nothing changed, the run is a ~10s no-op. The Mac,
   Linux and web app is built from the whole repository, less what only another part ships:
-  `apps/mail-mobile`, `apps/agents-mobile`, `packages/mobile`, `packages/ui-native`, `infra`
-  (the relay, which Cloudflare deploys), `docs`, `changelog`, `.github` and `.agents`. Otter
+  `apps/mail-mobile`, `apps/agents-mobile`, `apps/drive`, `apps/drive-cli`, `apps/website`,
+  `packages/mobile`, `packages/ui-native`, `infra` (the relay and accounts Workers, which
+  Cloudflare deploys), `skills`, `docs`, `changelog`, `.github` and `.agents`. Otter
   Mail ships on changes to `apps/mail-mobile` and what it bundles: `packages/core`, `client`,
   `contracts`, `mobile`, `shared` and `ui-native`, the Translation extension's core, `patches/`,
   the lockfile and `scripts/release-ios.ts`. Otter Agents likewise for `apps/agents-mobile`,
@@ -255,3 +256,10 @@ ID's capabilities invalidates its profiles: regenerate them and update the secre
 The App Store Connect app is "Otter Agents" (ID 6833242723). Builds go to its internal TestFlight
 group, Nightly (Internal), automatically. Release builds sign in to Google with Otter Mail's
 "iOS" OAuth clients.
+
+## Otter Drive CLI
+
+The `otterdrive` CLI (`apps/drive-cli`) publishes to npm through
+`.github/workflows/publish-otterdrive-cli.yml` when `apps/drive-cli/package.json`'s version bumps
+on `main` (or via manual workflow dispatch). It tags `otterdrive-vX.Y.Z` with `--latest=false` so
+it does not replace the desktop app's latest GitHub Release.

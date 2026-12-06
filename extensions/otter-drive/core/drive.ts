@@ -7,6 +7,25 @@
  * that's off is refused below, whoever asks (the workspace or an agent).
  */
 
+import {
+  API_VERSION,
+  DEFAULT_API_URL,
+  type AcceptLinkResponse,
+  type ApiError,
+  type ApiSuccess,
+  type Artifact,
+  type ArtifactListResponse,
+  type ArtifactVersion,
+  type CompleteUploadResponse,
+  type DriveStorage,
+  type Folder,
+  type Person,
+  type ShareRole,
+  type SharedItem,
+  type Sharing,
+  type SharingResponse,
+  type UploadSession,
+} from "@otter/contracts/drive";
 import type { DriveSessionResponse } from "@otter/contracts/relay";
 import {
   broadcast,
@@ -22,9 +41,30 @@ import {
   utf8Encode,
 } from "@otter/core/extension-kit";
 
+import type {
+  ApiKey,
+  DriveArtifact,
+  DriveFolder,
+  DriveMember,
+  DrivePreview,
+  DriveVersion,
+  ShareTarget,
+  StorageChange,
+} from "../shared/api.ts";
 import * as local from "./local.ts";
 
-const BASE = "https://drive.otterware.app";
+export type {
+  ApiKey,
+  DriveArtifact,
+  DriveFolder,
+  DriveMember,
+  DrivePreview,
+  DriveVersion,
+  ShareRole,
+  ShareTarget,
+};
+
+const API = `/api/${API_VERSION}`;
 const SECRET = "otter-drive";
 
 /**
@@ -32,46 +72,7 @@ const SECRET = "otter-drive";
  * turned off on this device (their ids, or "shared" for Shared with me).
  */
 type Session = { token: string; user: string; hidden?: string[] };
-export type DriveFolder = {
-  id: string;
-  name: string;
-  slug: string;
-  parentId: string | null;
-  kind: "personal" | "shared" | "folder";
-  role: "owner" | "editor" | "viewer";
-  shared: boolean;
-};
 export const SHARED = "shared";
-export type DriveVersion = {
-  number: number;
-  label: string;
-  entryPath: string;
-  createdAt: string;
-  createdBy: string | null;
-  fileCount: number;
-  byteSize: number;
-};
-export type DriveArtifact = {
-  id: string;
-  folderId: string;
-  role: "owner" | "editor" | "viewer" | null;
-  shared: boolean;
-  slug: string;
-  title: string;
-  description: string;
-  updatedAt: string;
-  archived: boolean;
-  url: string;
-  thumbnailUrl: string | null;
-  versionCount: number;
-  current: DriveVersion | null;
-};
-export type DrivePreview =
-  | { kind: "markdown" | "table" | "text"; text: string; delimiter?: string; truncated: boolean }
-  | { kind: "workbook"; sheets: { name: string; rows: string[][] }[]; truncated: boolean }
-  | { kind: "video"; url: string; expiresAt?: string }
-  | { kind: "image"; url: string; expiresAt?: string }
-  | { kind: "frame"; url: string; expiresAt?: string };
 /** The drives turned off here: kept apart from the session, which changes. */
 const HIDDEN = "otter-drive-hidden";
 
@@ -176,7 +177,7 @@ async function call(
   waitForMore();
   let response: Response;
   try {
-    response = await fetch(path.startsWith("https:") ? path : `${BASE}${path}`, {
+    response = await fetch(path.startsWith("https:") ? path : `${DEFAULT_API_URL}${path}`, {
       ...init,
       headers,
       credentials: "omit",
@@ -212,9 +213,10 @@ async function call(
     );
   }
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: { message?: string } | string;
-    } | null;
+    const body = (await response.json().catch(() => null)) as
+      | ApiError
+      | { error?: { message?: string } | string }
+      | null;
     if (response.status === 401)
       throw new Error("Otter Drive didn't accept your Otter account. Try again.");
     throw new Error(
@@ -275,7 +277,7 @@ let folderCache: { at: number; user: string; list: DriveFolder[] } | null = null
 async function allFolders(auth: Session): Promise<DriveFolder[]> {
   if (folderCache?.user === auth.user && Date.now() - folderCache.at < 30_000)
     return folderCache.list;
-  const result = await request<{ data: DriveFolder[] }>("/api/v1/folders", {}, auth);
+  const result = await request<ApiSuccess<Folder[]>>(`${API}/folders`, {}, auth);
   const list = result.data.map(({ id, name, slug, parentId, kind, role, shared }) => ({
     id,
     name,
@@ -352,11 +354,11 @@ function refusal(
 async function documentAccess(
   id: string,
   hint: string | undefined,
-): Promise<{ auth: Session; folder: string | undefined; raw: RawArtifact }> {
+): Promise<{ auth: Session; folder: string | undefined; raw: Artifact }> {
   const auth = await signedIn();
   let cached = looked.get(id);
   if (!cached || cached.user !== auth.user || Date.now() - cached.at > LOOKED_FOR) {
-    const raw = request<{ data: RawArtifact }>(`/api/v1/artifacts/${ref(id)}`, {}, auth, hint).then(
+    const raw = request<ApiSuccess<Artifact>>(`${API}/artifacts/${ref(id)}`, {}, auth, hint).then(
       (r) => r.data,
     );
     cached = { at: Date.now(), user: auth.user, raw };
@@ -375,7 +377,7 @@ async function documentAccess(
  * its preview and its versions at once, and each needs to know where it is.
  * One opened from a list is known already. Renaming or archiving one drops it.
  */
-const looked = new Map<string, { at: number; user: string; raw: Promise<RawArtifact> }>();
+const looked = new Map<string, { at: number; user: string; raw: Promise<Artifact> }>();
 const LOOKED_FOR = 60_000;
 
 /** The links lists came with: each opens its document's version for minutes, wherever it is. */
@@ -384,7 +386,7 @@ const links = new Map<
   { user: string; version: number; url: string; expiresAt: string; contentType: string }
 >();
 
-function seen(auth: Session, list: RawArtifact[]) {
+function seen(auth: Session, list: Artifact[]) {
   const at = Date.now();
   for (const raw of list) {
     looked.set(raw.id, { at, user: auth.user, raw: Promise.resolve(raw) });
@@ -412,31 +414,7 @@ export function changedElsewhere(): void {
   broadcast("otterDrive:changed", null);
 }
 
-type RawVersion = {
-  number: number;
-  label: string;
-  entryPath: string;
-  createdAt: string;
-  createdBy: { name: string } | null;
-  fileCount: number;
-  byteSize: number;
-};
-type RawArtifact = Omit<
-  DriveArtifact,
-  "archived" | "current" | "thumbnailUrl" | "role" | "shared" | "folderId"
-> & {
-  folderId?: string;
-  organizationId?: string;
-  role?: DriveArtifact["role"];
-  shared?: boolean;
-  archivedAt: string | null;
-  thumbnailUrl?: string | null;
-  currentVersion: RawVersion | null;
-  /** The current version's link, in lists that ask for it. */
-  preview?: { url: string; expiresAt: string; contentType?: string };
-};
-
-const version = (v: RawVersion): DriveVersion => ({
+const version = (v: ArtifactVersion): DriveVersion => ({
   number: v.number,
   label: v.label,
   entryPath: v.entryPath,
@@ -446,7 +424,7 @@ const version = (v: RawVersion): DriveVersion => ({
   byteSize: v.byteSize,
 });
 
-const artifact = (a: RawArtifact): DriveArtifact => ({
+const artifact = (a: Artifact): DriveArtifact => ({
   id: a.id,
   folderId: a.folderId ?? a.organizationId ?? "",
   role: a.role ?? null,
@@ -473,14 +451,14 @@ function remember(list: DriveArtifact[]): DriveArtifact[] {
 
 export async function artifacts(folderId: string, archived = false): Promise<DriveArtifact[]> {
   const auth = await reachable(folderId);
-  const list: RawArtifact[] = [];
+  const list: Artifact[] = [];
   let cursor: string | null = null;
   do {
     const query = new URLSearchParams({ limit: "100", preview: "true" });
     if (archived) query.set("archived", "only");
     if (cursor) query.set("cursor", cursor);
-    const page = await request<{ data: RawArtifact[]; pagination: { nextCursor: string | null } }>(
-      `/api/v1/artifacts?${query}`,
+    const page = await request<ArtifactListResponse>(
+      `${API}/artifacts?${query}`,
       {},
       auth,
       folderId,
@@ -536,11 +514,7 @@ export function prefetch(folderId: string): Promise<void> {
 
 export async function sharedWithMe(): Promise<DriveArtifact[]> {
   const auth = await reachable(undefined);
-  const result = await request<{ data: { type: string; artifact?: RawArtifact }[] }>(
-    "/api/v1/shared",
-    {},
-    auth,
-  );
+  const result = await request<ApiSuccess<SharedItem[]>>(`${API}/shared`, {}, auth);
   const raws = result.data.flatMap((item) =>
     item.type === "artifact" && item.artifact ? [item.artifact] : [],
   );
@@ -597,8 +571,8 @@ export async function getArtifact(id: string, folderId?: string): Promise<DriveA
 
 export async function versions(id: string, folderId?: string): Promise<DriveVersion[]> {
   const { auth, folder } = await documentAccess(id, folderId);
-  const result = await request<{ data: RawVersion[] }>(
-    `/api/v1/artifacts/${ref(id)}/versions`,
+  const result = await request<ApiSuccess<ArtifactVersion[]>>(
+    `${API}/artifacts/${ref(id)}/versions`,
     {},
     auth,
     folder,
@@ -695,10 +669,15 @@ export async function preview(
     const page =
       listed ??
       (
-        await request<{
-          data: { url: string; expiresAt?: string; contentType: string; version: RawVersion };
-        }>(
-          `/api/v1/artifacts/${ref(id)}/preview${versionNumber ? `?version=${versionNumber}` : ""}`,
+        await request<
+          ApiSuccess<{
+            url: string;
+            expiresAt?: string;
+            contentType: string;
+            version: ArtifactVersion;
+          }>
+        >(
+          `${API}/artifacts/${ref(id)}/preview${versionNumber ? `?version=${versionNumber}` : ""}`,
           {},
           auth,
           folder,
@@ -729,7 +708,7 @@ export async function preview(
   const since = local.keeping();
   const params = new URLSearchParams({ path: entryPath, version: String(target.number) });
   const response = await call(
-    `/api/v1/artifacts/${ref(id)}/content?${params}`,
+    `${API}/artifacts/${ref(id)}/content?${params}`,
     { headers: { accept: "*/*" } },
     auth,
     folder,
@@ -804,7 +783,7 @@ async function keep(
   const since = local.keeping();
   const params = new URLSearchParams({ path: entryPath, version: String(number) });
   const response = await call(
-    `/api/v1/artifacts/${ref(id)}/content?${params}`,
+    `${API}/artifacts/${ref(id)}/content?${params}`,
     { headers: { accept: "*/*" } },
     auth,
     folder,
@@ -837,7 +816,7 @@ export async function stream(
   const number = versionNumber ?? raw.currentVersion?.number;
   if (!number) throw new Error("This document has no version yet.");
   return {
-    url: `${BASE}/api/v1/artifacts/${ref(id)}/content?version=${number}`,
+    url: `${DEFAULT_API_URL}${API}/artifacts/${ref(id)}/content?version=${number}`,
     headers: {
       authorization: `Bearer ${auth.token}`,
       ...(folder ? { "x-otterdrive-folder": folder } : {}),
@@ -872,8 +851,8 @@ export async function rename(
   const clean = title.trim().slice(0, 200);
   if (!clean) throw new Error("Give it a title.");
   const { auth, folder } = await documentAccess(id, folderId);
-  const result = await request<{ data: RawArtifact }>(
-    `/api/v1/artifacts/${ref(id)}`,
+  const result = await request<ApiSuccess<Artifact>>(
+    `${API}/artifacts/${ref(id)}`,
     { method: "PATCH", body: JSON.stringify({ title: clean }) },
     auth,
     folder,
@@ -890,7 +869,7 @@ export async function setArchived(
 ): Promise<void> {
   const { auth, folder } = await documentAccess(id, folderId);
   await request(
-    `/api/v1/artifacts/${ref(id)}${archived ? "" : "/restore"}`,
+    `${API}/artifacts/${ref(id)}${archived ? "" : "/restore"}`,
     { method: archived ? "DELETE" : "POST" },
     auth,
     folder,
@@ -929,8 +908,8 @@ async function publishFile(
   if (file.bytes.length > MAX_UPLOAD) throw new Error(`${file.path} is over 100 MB.`);
   const title = meta.title.trim().slice(0, 200) || file.path;
   const label = "Saved from Otter";
-  const created = await request<{ data: { id: string } }>(
-    "/api/v1/artifacts",
+  const created = await request<ApiSuccess<{ id: string }>>(
+    `${API}/artifacts`,
     {
       method: "POST",
       body: JSON.stringify({
@@ -948,7 +927,7 @@ async function publishFile(
     return await uploadVersion(auth, folderId, created.data.id, file, label, 0);
   } catch (error) {
     await request(
-      `/api/v1/artifacts/${created.data.id}/draft`,
+      `${API}/artifacts/${created.data.id}/draft`,
       { method: "DELETE" },
       auth,
       folderId,
@@ -973,13 +952,8 @@ async function uploadVersion(
 ): Promise<DriveArtifact> {
   if (file.bytes.length > MAX_UPLOAD) throw new Error(`${file.path} is over 100 MB.`);
   const sha256 = await sha256Hex(file.bytes);
-  const upload = await request<{
-    data: {
-      id: string;
-      files: { path: string; uploadUrl: string; multipart?: boolean; partSize?: number }[];
-    };
-  }>(
-    `/api/v1/artifacts/${ref(id)}/uploads`,
+  const upload = await request<ApiSuccess<UploadSession>>(
+    `${API}/artifacts/${ref(id)}/uploads`,
     {
       method: "POST",
       body: JSON.stringify({
@@ -1026,8 +1000,8 @@ async function uploadVersion(
   } else {
     await put(remote.uploadUrl, file.bytes);
   }
-  const done = await request<{ data: { artifact: RawArtifact } }>(
-    `/api/v1/uploads/${upload.data.id}/complete`,
+  const done = await request<CompleteUploadResponse>(
+    `${API}/uploads/${upload.data.id}/complete`,
     { method: "POST" },
     auth,
     folderId,
@@ -1104,8 +1078,8 @@ export async function download(
   const { auth, folder, raw } = await documentAccess(id, folderId);
   let entry = raw.currentVersion;
   if (versionNumber && versionNumber !== entry?.number) {
-    const all = await request<{ data: RawVersion[] }>(
-      `/api/v1/artifacts/${ref(id)}/versions`,
+    const all = await request<ApiSuccess<ArtifactVersion[]>>(
+      `${API}/artifacts/${ref(id)}/versions`,
       {},
       auth,
       folder,
@@ -1118,7 +1092,7 @@ export async function download(
   if (entry.fileCount === 1) {
     query.set("path", entry.entryPath);
     const response = await call(
-      `/api/v1/artifacts/${ref(id)}/content?${query}`,
+      `${API}/artifacts/${ref(id)}/content?${query}`,
       { headers: { accept: "*/*" } },
       auth,
       folder,
@@ -1127,7 +1101,7 @@ export async function download(
     return platform().userFiles.save(name, new Uint8Array(await response.arrayBuffer()));
   }
   const response = await call(
-    `/api/v1/artifacts/${ref(id)}/download${query.size ? `?${query}` : ""}`,
+    `${API}/artifacts/${ref(id)}/download${query.size ? `?${query}` : ""}`,
     { headers: { accept: "application/zip" } },
     auth,
     folder,
@@ -1190,7 +1164,7 @@ export async function saveEdit(
     bytes = utf8Encode(delimited(edit.sheets[0]?.rows ?? [], extension === "tsv" ? "\t" : ","));
   } else if (extension === "xlsx") {
     const response = await call(
-      `/api/v1/artifacts/${ref(id)}/content?${new URLSearchParams({ path, version: String(current.number) })}`,
+      `${API}/artifacts/${ref(id)}/content?${new URLSearchParams({ path, version: String(current.number) })}`,
       { headers: { accept: "*/*" } },
       auth,
       folder,
@@ -1249,8 +1223,8 @@ export async function promoteVersion(
   versionNumber: number,
 ): Promise<DriveArtifact> {
   const { auth, folder } = await documentAccess(id, folderId);
-  const result = await request<{ data: RawArtifact }>(
-    `/api/v1/artifacts/${ref(id)}/promote`,
+  const result = await request<ApiSuccess<Artifact>>(
+    `${API}/artifacts/${ref(id)}/promote`,
     { method: "POST", body: JSON.stringify({ version: versionNumber }) },
     auth,
     folder,
@@ -1266,8 +1240,8 @@ export async function move(
 ): Promise<DriveArtifact> {
   const { auth, folder } = await documentAccess(id, folderId);
   await reachable(destination);
-  const result = await request<{ data: RawArtifact }>(
-    `/api/v1/artifacts/${ref(id)}/move`,
+  const result = await request<ApiSuccess<Artifact>>(
+    `${API}/artifacts/${ref(id)}/move`,
     { method: "POST", body: JSON.stringify({ folderId: destination }) },
     auth,
     folder,
@@ -1278,7 +1252,7 @@ export async function move(
 
 export async function deletePermanently(id: string, folderId: string | undefined): Promise<void> {
   const { auth, folder } = await documentAccess(id, folderId);
-  await request(`/api/v1/artifacts/${ref(id)}/permanent`, { method: "DELETE" }, auth, folder);
+  await request(`${API}/artifacts/${ref(id)}/permanent`, { method: "DELETE" }, auth, folder);
   forget(id);
 }
 
@@ -1286,8 +1260,8 @@ export async function createFolder(parentId: string, name: string): Promise<{ id
   const auth = await reachable(parentId);
   const clean = name.trim().slice(0, 80);
   if (!clean) throw new Error("Give it a name.");
-  const result = await request<{ data: { id: string } }>(
-    "/api/v1/folders",
+  const result = await request<ApiSuccess<{ id: string }>>(
+    `${API}/folders`,
     { method: "POST", body: JSON.stringify({ name: clean, parentId, kind: "folder" }) },
     auth,
   );
@@ -1304,7 +1278,7 @@ export async function updateFolder(
   const name = change.name?.trim().slice(0, 80);
   if (change.name !== undefined && !name) throw new Error("Give it a name.");
   await request(
-    `/api/v1/folders/${ref(id)}`,
+    `${API}/folders/${ref(id)}`,
     {
       method: "PATCH",
       body: JSON.stringify({
@@ -1319,18 +1293,15 @@ export async function updateFolder(
 
 export async function deleteFolder(id: string): Promise<void> {
   const auth = await reachable(id);
-  await request(`/api/v1/folders/${ref(id)}`, { method: "DELETE" }, auth);
+  await request(`${API}/folders/${ref(id)}`, { method: "DELETE" }, auth);
   forget();
 }
 
-export type ShareTarget = { type: "folder" | "artifact"; id: string; folderId?: string };
-export type ShareRole = "viewer" | "editor";
-
-async function sharingCall(
+async function sharingCall<T>(
   target: ShareTarget,
   rest: string,
   init: RequestInit = {},
-): Promise<unknown> {
+): Promise<T> {
   if (target.type === "folder") {
     // A shared drive's members are managed from Settings, on or off here; its
     // folders, like its documents, only when it's on.
@@ -1338,21 +1309,21 @@ async function sharingCall(
     const list = await allFolders(auth);
     const drive = list.find((f) => f.id === target.id && f.kind === "shared" && !f.parentId);
     if (!drive) await reachable(target.id);
-    return request(`/api/v1/folders/${ref(target.id)}/sharing${rest}`, init, auth);
+    return request<T>(`${API}/folders/${ref(target.id)}/sharing${rest}`, init, auth);
   }
   const { auth, folder } = await documentAccess(target.id, target.folderId);
-  return request(`/api/v1/artifacts/${ref(target.id)}/sharing${rest}`, init, auth, folder);
+  return request<T>(`${API}/artifacts/${ref(target.id)}/sharing${rest}`, init, auth, folder);
 }
 
-export async function sharing(target: ShareTarget): Promise<unknown> {
-  return ((await sharingCall(target, "")) as { data: unknown }).data;
+export async function sharing(target: ShareTarget): Promise<Sharing> {
+  return (await sharingCall<ApiSuccess<Sharing>>(target, "")).data;
 }
 
 export async function sharePeople(
   target: ShareTarget,
   input: { emails: string[]; role: ShareRole; notify: boolean; message?: string },
-): Promise<unknown> {
-  const done = await sharingCall(target, "/people", {
+): Promise<SharingResponse> {
+  const done = await sharingCall<SharingResponse>(target, "/people", {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -1365,8 +1336,8 @@ export async function setShareRole(
   target: ShareTarget,
   entryId: string,
   role: ShareRole | null,
-): Promise<unknown> {
-  const done = await sharingCall(
+): Promise<ApiSuccess<Sharing> | null> {
+  const done = await sharingCall<ApiSuccess<Sharing> | undefined>(
     target,
     `/people/${ref(entryId)}`,
     role ? { method: "PATCH", body: JSON.stringify({ role }) } : { method: "DELETE" },
@@ -1377,8 +1348,11 @@ export async function setShareRole(
 }
 
 /** Anyone with the link: on as a viewer's or an editor's, or off (null). */
-export async function setShareLink(target: ShareTarget, role: ShareRole | null): Promise<unknown> {
-  const done = await sharingCall(
+export async function setShareLink(
+  target: ShareTarget,
+  role: ShareRole | null,
+): Promise<ApiSuccess<Sharing>> {
+  const done = await sharingCall<ApiSuccess<Sharing>>(
     target,
     "/link",
     role ? { method: "PUT", body: JSON.stringify({ role }) } : { method: "DELETE" },
@@ -1388,10 +1362,10 @@ export async function setShareLink(target: ShareTarget, role: ShareRole | null):
   return done;
 }
 
-export async function suggestPeople(query: string): Promise<unknown> {
+export async function suggestPeople(query: string): Promise<Person[]> {
   const auth = await signedIn();
-  const result = await request<{ data: unknown }>(
-    `/api/v1/people?q=${encodeURIComponent(query)}`,
+  const result = await request<ApiSuccess<Person[]>>(
+    `${API}/people?q=${encodeURIComponent(query)}`,
     {},
     auth,
   );
@@ -1403,7 +1377,7 @@ let whoCache: { user: string; userId: string } | null = null;
 export async function me(): Promise<{ userId: string }> {
   const auth = await signedIn();
   if (whoCache?.user !== auth.user) {
-    const result = await request<{ data: { userId: string } }>("/api/v1/me", {}, auth);
+    const result = await request<ApiSuccess<{ userId: string }>>(`${API}/me`, {}, auth);
     whoCache = { user: auth.user, userId: result.data.userId };
   }
   return { userId: whoCache.userId };
@@ -1423,7 +1397,7 @@ export async function resolveLink(
   } catch {
     return null;
   }
-  if (url.origin !== BASE) return null;
+  if (url.origin !== DEFAULT_API_URL) return null;
   const auth = await signedIn();
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   // Opened by its id, which reaches it anywhere (and checks its drive is on).
@@ -1439,17 +1413,15 @@ export async function resolveLink(
     );
     if (folder) {
       await reachable(folder.id);
-      const found = await request<{ data: RawArtifact }>(
-        `/api/v1/artifacts/${ref(slug)}`,
+      const found = await request<ApiSuccess<Artifact>>(
+        `${API}/artifacts/${ref(slug)}`,
         {},
         auth,
         folder.id,
       );
       return byId(found.data.id);
     }
-    const shared = await request<{
-      data: { type: string; folderSlug: string; artifact?: RawArtifact }[];
-    }>("/api/v1/shared", {}, auth);
+    const shared = await request<ApiSuccess<SharedItem[]>>(`${API}/shared`, {}, auth);
     const item = shared.data.find(
       (i) =>
         i.artifact?.slug === slug &&
@@ -1461,9 +1433,11 @@ export async function resolveLink(
   };
   try {
     if (parts[0] === "s" && parts[1]) {
-      const opened = await request<{
-        data: { type: "folder" | "artifact"; folderId: string; slug: string | null };
-      }>(`/api/v1/links/${ref(parts[1])}`, { method: "POST" }, auth);
+      const opened = await request<AcceptLinkResponse>(
+        `${API}/links/${ref(parts[1])}`,
+        { method: "POST" },
+        auth,
+      );
       forget();
       const { type, folderId, slug } = opened.data;
       if (type === "artifact" && slug) return await bySlug(slug, { folderId });
@@ -1490,8 +1464,8 @@ export async function createDrive(name: string): Promise<{ id: string }> {
   const auth = await signedIn();
   const clean = name.trim().slice(0, 80);
   if (!clean) throw new Error("Give it a name.");
-  const result = await request<{ data: { id: string } }>(
-    "/api/v1/folders",
+  const result = await request<ApiSuccess<{ id: string }>>(
+    `${API}/folders`,
     { method: "POST", body: JSON.stringify({ name: clean, kind: "shared" }) },
     auth,
   );
@@ -1504,7 +1478,7 @@ export async function renameDrive(id: string, name: string): Promise<void> {
   const clean = name.trim().slice(0, 80);
   if (!clean) throw new Error("Give it a name.");
   await request(
-    `/api/v1/folders/${ref(id)}`,
+    `${API}/folders/${ref(id)}`,
     { method: "PATCH", body: JSON.stringify({ name: clean }) },
     auth,
   );
@@ -1513,20 +1487,13 @@ export async function renameDrive(id: string, name: string): Promise<void> {
 
 export async function deleteDrive(id: string): Promise<void> {
   const auth = await signedIn();
-  await request(`/api/v1/folders/${ref(id)}`, { method: "DELETE" }, auth);
+  await request(`${API}/folders/${ref(id)}`, { method: "DELETE" }, auth);
   forget();
 }
 
-export type DriveMember = {
-  id: string;
-  email: string;
-  role: "viewer" | "editor";
-  userId: string | null;
-};
-
 export async function driveMembers(id: string): Promise<DriveMember[]> {
   const auth = await signedIn();
-  return (await request<{ data: DriveMember[] }>(`/api/v1/folders/${ref(id)}/members`, {}, auth))
+  return (await request<ApiSuccess<DriveMember[]>>(`${API}/folders/${ref(id)}/members`, {}, auth))
     .data;
 }
 
@@ -1534,16 +1501,17 @@ export async function driveMembers(id: string): Promise<DriveMember[]> {
 export async function transferDrive(id: string, userId: string): Promise<void> {
   const auth = await signedIn();
   await request(
-    `/api/v1/folders/${ref(id)}/owner`,
+    `${API}/folders/${ref(id)}/owner`,
     { method: "POST", body: JSON.stringify({ userId }) },
     auth,
   );
   forget();
 }
 
-export async function storage(id: string): Promise<unknown> {
+export async function storage(id: string): Promise<DriveStorage> {
   const auth = await signedIn();
-  return (await request<{ data: unknown }>(`/api/v1/folders/${ref(id)}/storage`, {}, auth)).data;
+  return (await request<ApiSuccess<DriveStorage>>(`${API}/folders/${ref(id)}/storage`, {}, auth))
+    .data;
 }
 
 /**
@@ -1551,20 +1519,13 @@ export async function storage(id: string): Promise<unknown> {
  * choose the one for new uploads (`default`, null for Otterware's), replace a
  * bucket's keys (`keys`), `verify` it, or `disconnect` it.
  */
-export async function changeStorage(
-  id: string,
-  change:
-    | { action: "connect"; input: Record<string, string | boolean> }
-    | { action: "default"; backendId: string | null }
-    | { action: "keys"; backendId: string; keys: Record<string, string> }
-    | { action: "verify" | "disconnect"; backendId: string },
-): Promise<unknown> {
+export async function changeStorage(id: string, change: StorageChange): Promise<unknown> {
   const auth = await signedIn();
-  const base = `/api/v1/folders/${ref(id)}/storage`;
+  const base = `${API}/folders/${ref(id)}/storage`;
   switch (change.action) {
     case "connect":
       return (
-        await request<{ data: unknown }>(
+        await request<ApiSuccess<unknown>>(
           base,
           { method: "POST", body: JSON.stringify(change.input) },
           auth,
@@ -1588,13 +1549,6 @@ export async function changeStorage(
       return request(`${base}/${ref(change.backendId)}`, { method: "DELETE" }, auth);
   }
 }
-
-export type ApiKey = {
-  id: string;
-  name: string | null;
-  start: string | null;
-  createdAt: string;
-};
 
 export async function apiKeys(): Promise<ApiKey[]> {
   const auth = await signedIn();

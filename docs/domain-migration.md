@@ -2,7 +2,8 @@
 
 Otter Mail moved on 30 September 2026 to `mail.otterware.app`, with its relay at
 `relay.mail.otterware.app` and its repository at
-https://github.com/otterware-app/otter-mail. The root Otterware website is a separate project.
+https://github.com/otterware-app/otter-mail. The root Otterware website (`apps/website`) deploys
+separately as `otterware-site`.
 
 ## Cloudflare
 
