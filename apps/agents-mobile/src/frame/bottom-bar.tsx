@@ -23,25 +23,25 @@ import { TABS, type Tab } from "./tabs.ts";
 export const TABS_HEIGHT = FLOATING_TABS_HEIGHT;
 export const BAR_HEIGHT = FLOATING_BAR_HEIGHT;
 
-/** What the tabs show: how many chats are unread or wait on you, and "!" while a task fails. */
-function useBadges(): Partial<Record<Tab, string>> {
+/** How many chats are unread or wait on you, and whether a scheduled task fails. */
+function useBadges() {
   const unread = useChats((s) => unreadChats(s).size);
   const failing = scheduledSummary(useScheduledTasks().data ?? []).failing;
-  return { chats: unread > 0 ? String(unread) : undefined, scheduled: failing ? "!" : undefined };
+  return { unread: unread > 0 ? String(unread) : undefined, failing };
 }
 
 /**
  * Floating Liquid Glass ask bar above the frameless native Liquid Glass tab bar.
  */
 export function BottomBar({ tab, hidden }: { tab: Tab; hidden: boolean }) {
-  const badges = useBadges();
+  const { unread, failing } = useBadges();
   const items: LiquidTabItem[] = TABS.map((t) => ({
     id: t.id,
     label: t.name,
     icon: t.icon,
     activeIcon: t.activeIcon,
-    badge: badges[t.id],
-    badgeVariant: t.id === "scheduled" ? "destructive" : "primary",
+    badge: t.id === "chats" ? unread : undefined,
+    dot: t.id === "scheduled" && failing ? "error" : undefined,
     onPress: () => router.navigate(t.href),
     onLongPress: () => showCard({ kind: "recents", tab: t.id }),
   }));
