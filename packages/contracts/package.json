@@ -14,15 +14,19 @@
     "./todoist": "./src/todoist.ts",
     "./extensions": "./src/extensions.ts",
     "./dev-data": "./src/dev-data.ts",
-    "./agent-sync": "./src/agent-sync.ts"
+    "./agent-sync": "./src/agent-sync.ts",
+    "./drive": "./src/drive.ts",
+    "./identity": "./src/identity.ts"
   },
   "scripts": {
+    "test": "vp test run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.mobile.json"
   },
   "dependencies": {
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
   }
 }

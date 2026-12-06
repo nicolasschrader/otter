@@ -1,4 +1,4 @@
-import { openLink } from "@otter/web/extension-kit";
+import { openLink } from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import {
   ArchiveIcon,

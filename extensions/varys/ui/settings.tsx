@@ -1,4 +1,8 @@
-import { osNames, searchableSetting, type AgentSettingsProps } from "@otter/web/extension-kit";
+import {
+  osNames,
+  searchableSetting,
+  type AgentSettingsProps,
+} from "@otter/otter-web/extension-kit";
 import { Button } from "@otter/ui/components/button";
 
 import { useVarysConnection } from "../shared/connect";

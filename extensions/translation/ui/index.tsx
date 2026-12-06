@@ -5,7 +5,7 @@ import {
   type ConversationInput,
   type MessageBodyInput,
   type UiExtension,
-} from "@otter/web/extension-kit";
+} from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import { LanguagesIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";

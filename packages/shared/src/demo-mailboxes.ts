@@ -1180,7 +1180,7 @@ const work: SeedAccount = {
 
 export const DEMO_ACCOUNTS: SeedAccount[] = [personal, work];
 
-// A mailbox for the web demo's pretend Microsoft Graph (apps/web/src/web/demo/outlook.ts):
+// A mailbox for the web demo's pretend Microsoft Graph (apps/otter-web/src/web/demo/outlook.ts):
 // folders rather than labels, categories, flags and importance. Not in the
 // iPhone app's bundle (that's DEMO_ACCOUNTS).
 

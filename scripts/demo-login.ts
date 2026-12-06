@@ -3,7 +3,7 @@
 // Microsoft, once, as the app would, and saves each sign-in in .env.local's
 // OTTER_DEMO_MAILBOXES for the demo runs to use
 // (packages/contracts/src/demo.ts). The browser half is the installed-app
-// flow with PKCE and a loopback redirect, like apps/desktop/src/services/gmail-oauth.ts
+// flow with PKCE and a loopback redirect, like apps/otter-desktop/src/services/gmail-oauth.ts
 // and microsoft-oauth.ts.
 
 import * as NodeChildProcess from "node:child_process";

@@ -19,8 +19,8 @@ const LINUX_NAME = "otter-mail";
 const MAINTAINER = "Christophe Kafrouni <chris.kafrouni@gmail.com>";
 const DEFAULT_UPDATE_REPOSITORY = "otterware-app/otter";
 
-const desktopDir = NodePath.join(repoRoot, "apps", "desktop");
-const webDir = NodePath.join(repoRoot, "apps", "web");
+const desktopDir = NodePath.join(repoRoot, "apps", "otter-desktop");
+const webDir = NodePath.join(repoRoot, "apps", "otter-web");
 const vpBin = NodePath.join(repoRoot, "node_modules", ".bin", "vp");
 const electronBuilderBin = NodePath.join(desktopDir, "node_modules", ".bin", "electron-builder");
 const NOTICES = ["LICENSE", "THIRD_PARTY_NOTICES.md"];
@@ -34,9 +34,9 @@ Options:
                             always built too (auto-update needs it). linux: deb.
   --arch arm64|x64          Target architecture. mac: arm64 (Apple Silicon only).
                             linux: x64 (default) or arm64.
-  --build-version <v>       App version. Default: apps/desktop/package.json version.
+  --build-version <v>       App version. Default: apps/otter-desktop/package.json version.
   --output-dir <dir>        Where artifacts are copied. Default: release/.
-  --skip-build              Reuse existing apps/web/dist, apps/desktop/dist-electron
+  --skip-build              Reuse existing apps/otter-web/dist, apps/otter-desktop/dist-electron
                             and translator builds.
   --keep-stage              Keep the temporary staging directory.
   --signed                  macOS: sign with Developer ID (CSC_LINK and CSC_KEY_PASSWORD, or
@@ -457,13 +457,13 @@ async function main(): Promise<void> {
     : start(vpBin, ["build"], {
         cwd: webDir,
         env: { ...process.env, OTTER_VERSION: options.version },
-        label: "(apps/web) vp build",
+        label: "(apps/otter-web) vp build",
       });
   if (!options.skipBuild) {
     run(vpBin, ["pack"], {
       cwd: desktopDir,
       env: { ...process.env, OTTER_VERSION: options.version },
-      label: `(apps/desktop) OTTER_VERSION=${options.version} vp pack`,
+      label: `(apps/otter-desktop) OTTER_VERSION=${options.version} vp pack`,
     });
   }
   const translatorBinary = mac ? resolveTranslatorBinary(options) : null;

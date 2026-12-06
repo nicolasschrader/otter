@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - infra/relay/**
+      - apps/otter-server/**
       - packages/contracts/**
       - packages/core/**
       - packages/shared/**
@@ -34,10 +34,10 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Build
-        run: pnpm --filter @otter/relay run build
+        run: pnpm --filter @otter/otter-server run build
 
       - name: Upload
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-        run: pnpm --filter @otter/relay exec sentry-cli sourcemaps upload --org "$SENTRY_ORG" --project otter-mail-relay dist
+        run: pnpm --filter @otter/otter-server exec sentry-cli sourcemaps upload --org "$SENTRY_ORG" --project otter-mail-relay dist

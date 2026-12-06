@@ -63,18 +63,18 @@ come back as text and rows, the tables windowed with TanStack Virtual; videos, i
 everything else (pages, sites of several files, PDFs, audio) load from Drive's preview URL on
 `usercontent.otterware.app`, which opens a content session for that version (a cookie) and
 streams the files, with ranges for video. That host is on the web app's site; the desktop
-window isn't, so its session (`apps/desktop/src/services/drive-content.ts`) lets the cookie go
+window isn't, so its session (`apps/otter-desktop/src/services/drive-content.ts`) lets the cookie go
 cross-site and drops Drive's same-site resource policy for that host only, and the main window
 lets frames load there rather than opening them in the browser. The app's CSP allows it in
 `frame-src`.
 
 ## App entry points
 
-`apps/desktop/src/extensions.ts` and `apps/web/src/web/extensions.ts` (core half) and `apps/web/src/main/extensions/registry.ts` (UI
+`apps/otter-desktop/src/extensions.ts` and `apps/otter-web/src/web/extensions.ts` (core half) and `apps/otter-web/src/main/extensions/registry.ts` (UI
 half). Nothing else in the app imports it; it reaches the app only through its slots
-(`workspaces`, `messageActions`, `paletteSearch`, `bodyLinks`, `Dialogs`, `Settings`). Its one relay endpoint is `/v1/drive/session` (`infra/relay/src/worker.ts`); its one platform method is the optional `files.uri` (the iPhone's, for the files it keeps), and it adds no OAuth secrets in the build.
+(`workspaces`, `messageActions`, `paletteSearch`, `bodyLinks`, `Dialogs`, `Settings`). Its one relay endpoint is `/v1/drive/session` (`apps/otter-server/src/worker.ts`); its one platform method is the optional `files.uri` (the iPhone's, for the files it keeps), and it adds no OAuth secrets in the build.
 
-Otter Agents for iPhone runs its core half (`apps/agents-mobile/src/core.ts`) and draws Drive
+Otter Agents for iPhone runs its core half (`apps/otter-agents-mobile/src/core.ts`) and draws Drive
 itself from `shared/`: the Drive tab (`src/drive/`, routes in `src/app/(tabs)/(drive)/`) and its
 Settings page (`settings/drive`). Each draws in the document's screen. Images and PDFs (up to
 50 MB) are downloaded once per version and kept (`otter-drive/files`, 500 MB at most), by account

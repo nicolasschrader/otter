@@ -7,7 +7,7 @@ import * as NodeReadline from "node:readline";
 import { parseArgs, parseEnv } from "node:util";
 
 import type { DevData } from "../packages/contracts/src/dev-data.ts";
-import { localConfig } from "../infra/relay/scripts/local-config.ts";
+import { localConfig } from "../apps/otter-server/scripts/local-config.ts";
 import { addonPath, buildAddon } from "./build-addon.ts";
 import { buildTranslator, findTranslatorBinary, repoRoot } from "./build-translator.ts";
 import { desktopDataHome, desktopStateDir, prepareData, type DevApp } from "./dev-data.ts";
@@ -31,10 +31,10 @@ type Mode = keyof typeof MODES;
 
 const HELP = `Usage: pnpm dev[:desktop][:fake|:demo|:real] [options]
 
-  pnpm dev                The web app (apps/web) and a local relay (infra/relay) to sign in
+  pnpm dev                The web app (apps/otter-web) and a local relay (apps/otter-server) to sign in
                           through. Open the printed URL in a browser.
   pnpm dev:desktop        The desktop app: the web dev server, \`vp pack --watch\`
-                          (apps/desktop) and Electron against them.
+                          (apps/otter-desktop) and Electron against them.
 
   What they open on (docs/development.md#what-a-dev-run-opens-on):
     (nothing)  An empty sandbox: add what you need.
@@ -122,7 +122,7 @@ function ensureGlass(): void {
 }
 
 function prepareRelay(wrangler: string): void {
-  const relayDir = NodePath.join(repoRoot, "infra/relay");
+  const relayDir = NodePath.join(repoRoot, "apps/otter-server");
   const varsFile = NodePath.join(relayDir, ".dev.vars");
   const vars = NodeFS.existsSync(varsFile) ? parseEnv(NodeFS.readFileSync(varsFile, "utf8")) : {};
   // Without them the relay starts, then fails every sign-in with a bare 500.
@@ -131,7 +131,7 @@ function prepareRelay(wrangler: string): void {
   );
   if (missing.length > 0) {
     throw new Error(
-      `infra/relay/.dev.vars needs ${missing.join(" and ")} (see docs/development.md#the-web-app).`,
+      `apps/otter-server/.dev.vars needs ${missing.join(" and ")} (see docs/development.md#the-web-app).`,
     );
   }
   const migrate = NodeChildProcess.spawnSync(
@@ -203,11 +203,11 @@ async function main(): Promise<void> {
   const relayUrl = `http://localhost:${relayPort}`;
 
   const vp = NodePath.join(repoRoot, "node_modules", ".bin", "vp");
-  const wrangler = NodePath.join(repoRoot, "infra/relay/node_modules/.bin/wrangler");
+  const wrangler = NodePath.join(repoRoot, "apps/otter-server/node_modules/.bin/wrangler");
   // Beside wrangler.jsonc, so Wrangler still finds the relay's .dev.vars.
-  const relayConfig = NodePath.join(repoRoot, "infra/relay/.wrangler.local.jsonc");
+  const relayConfig = NodePath.join(repoRoot, "apps/otter-server/.wrangler.local.jsonc");
   const tasks: Task[] = [
-    { name: "web", command: vp, args: ["dev"], cwd: NodePath.join(repoRoot, "apps/web") },
+    { name: "web", command: vp, args: ["dev"], cwd: NodePath.join(repoRoot, "apps/otter-web") },
   ];
   if (relay) {
     tasks.push({
@@ -231,7 +231,7 @@ async function main(): Promise<void> {
         "TUNNEL_ALLOW_PRIVATE:true",
         ...(data === "demo" ? ["--var", "DEV_DEMO:true"] : []),
       ],
-      cwd: NodePath.join(repoRoot, "infra/relay"),
+      cwd: NodePath.join(repoRoot, "apps/otter-server"),
     });
   }
   if (desktop) {
@@ -240,13 +240,13 @@ async function main(): Promise<void> {
         name: "pack",
         command: vp,
         args: ["pack", "--watch"],
-        cwd: NodePath.join(repoRoot, "apps/desktop"),
+        cwd: NodePath.join(repoRoot, "apps/otter-desktop"),
       },
       {
         name: "electron",
         command: process.execPath,
         args: ["scripts/dev-electron.mjs"],
-        cwd: NodePath.join(repoRoot, "apps/desktop"),
+        cwd: NodePath.join(repoRoot, "apps/otter-desktop"),
       },
     );
   }
@@ -300,7 +300,7 @@ async function main(): Promise<void> {
     ensureTranslator();
     ensureGlass();
     // A stale bundle would let Electron start before the first fresh build.
-    NodeFS.rmSync(NodePath.join(repoRoot, "apps/desktop/dist-electron"), {
+    NodeFS.rmSync(NodePath.join(repoRoot, "apps/otter-desktop/dist-electron"), {
       recursive: true,
       force: true,
     });
@@ -387,7 +387,7 @@ async function main(): Promise<void> {
 // so the dev server port is free again. One file per runner (named by its
 // pid), so runs side by side (\`pnpm dev\` next to \`pnpm dev:desktop\`) leave
 // each other alone.
-const groupsDir = NodePath.join(repoRoot, "apps/desktop/.electron-runtime/dev-groups");
+const groupsDir = NodePath.join(repoRoot, "apps/otter-desktop/.electron-runtime/dev-groups");
 
 function recordGroups(pids: number[]): void {
   NodeFS.mkdirSync(groupsDir, { recursive: true });

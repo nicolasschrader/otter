@@ -17,20 +17,20 @@ Todoist is a built-in extension: the `extensions/todoist` package (`@otter/exten
   Todoist tasks", its dialogs, its page in Settings → Accounts); `api.ts` sends only
   `todoist:*` IPC calls.
 - `packages/contracts/src/todoist.ts` and the `./todoist` package export: input schemas and types.
-- `apps/desktop/src/services/todoist-oauth.ts` and its test: temporary loopback callback.
-- `apps/web/src/web/todoist-auth.ts`, `todoist-callback.ts`, and
-  `apps/web/todoist-callback/`: browser popup and dedicated callback page.
-- `apps/web/src/web/demo/todoist.ts`: fake Todoist service and device-local demo state.
+- `apps/otter-desktop/src/services/todoist-oauth.ts` and its test: temporary loopback callback.
+- `apps/otter-web/src/web/todoist-auth.ts`, `todoist-callback.ts`, and
+  `apps/otter-web/todoist-callback/`: browser popup and dedicated callback page.
+- `apps/otter-web/src/web/demo/todoist.ts`: fake Todoist service and device-local demo state.
 
 ## App entry points
 
-The shells list it: `apps/desktop/src/extensions.ts` and `apps/web/src/web/extensions.ts` (core
-half), `apps/web/src/main/extensions/registry.ts` (UI half). Nothing else in the app imports it.
+The shells list it: `apps/otter-desktop/src/extensions.ts` and `apps/otter-web/src/web/extensions.ts` (core
+half), `apps/otter-web/src/main/extensions/registry.ts` (UI half). Nothing else in the app imports it.
 `Platform.todoistSignIn` is implemented in the two platform files. Web popup routing is explicitly
 named `todoistSignIn` in `web/protocol.ts`, `backend.ts`, and `bridge.ts`; it is not part of Google
 sign-in. The demo fetch dispatcher installs the fake in `web/demo/gmail.ts`.
 
-The web build's `todoist-callback` input and `site/scripts/build.ts` copy rule ship the OAuth
+The web build's `todoist-callback` input and `apps/otter-web-server/scripts/build.ts` copy rule ship the OAuth
 callback. The feature adds no relay endpoints, OAuth secrets in the build, or iPhone code.
 
 ## Removing Todoist
@@ -38,7 +38,7 @@ callback. The feature adds no relay endpoints, OAuth secrets in the build, or iP
 Turning it off on its page in Settings → Accounts hides it. To remove it from the code:
 
 1. Delete `extensions/todoist`, its three entries in the extension lists above, and the
-   dependency on it in `apps/desktop` and `apps/web`. Remove its Settings search item
+   dependency on it in `apps/otter-desktop` and `apps/otter-web`. Remove its Settings search item
    (`settings-search.ts`).
 2. Remove the contract file and package export.
 3. Remove `Platform.todoistSignIn`, both platform implementations, the desktop OAuth service/test,

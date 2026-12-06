@@ -1,37 +1,34 @@
+import type {
+  AccessEntry,
+  Artifact,
+  ArtifactVersion,
+  DriveMember,
+  DriveStorage,
+  Folder,
+  Person,
+  ShareRole,
+  Sharing,
+  SharingResponse,
+  StorageBackend,
+  StorageLocation,
+} from "@otter/contracts/drive";
 import { ipc, task } from "@otter/client/bridge";
 
-export type DriveRole = "owner" | "editor" | "viewer";
-export type DriveFolder = {
-  id: string;
-  name: string;
-  slug: string;
-  parentId: string | null;
-  kind: "personal" | "shared" | "folder";
-  role: DriveRole;
-  shared: boolean;
-};
-export type DriveVersion = {
-  number: number;
-  label: string;
-  entryPath: string;
-  createdAt: string;
+export type { AccessEntry, DriveStorage, ShareRole, Sharing, StorageBackend, StorageLocation };
+
+export type DriveRole = Folder["role"];
+export type DriveFolder = Omit<Folder, "ownerUserId" | "shared"> & { shared: boolean };
+export type DriveVersion = Omit<ArtifactVersion, "id" | "createdBy" | "contentHash"> & {
   createdBy: string | null;
-  fileCount: number;
-  byteSize: number;
 };
-export type DriveArtifact = {
-  id: string;
-  folderId: string;
+export type DriveArtifact = Pick<
+  Artifact,
+  "id" | "folderId" | "slug" | "title" | "description" | "updatedAt" | "url" | "versionCount"
+> & {
   role: DriveRole | null;
   shared: boolean;
-  slug: string;
-  title: string;
-  description: string;
-  updatedAt: string;
   archived: boolean;
-  url: string;
   thumbnailUrl: string | null;
-  versionCount: number;
   current: DriveVersion | null;
 };
 export type DrivePreview =
@@ -42,74 +39,9 @@ export type DrivePreview =
   | { kind: "image"; url: string; expiresAt?: string }
   | { kind: "frame"; url: string; expiresAt?: string };
 
-export type ShareRole = "viewer" | "editor";
 export type ShareTarget = { type: "folder" | "artifact"; id: string; folderId?: string };
-export type DrivePerson = {
-  userId: string | null;
-  email: string;
-  name: string | null;
-  image: string | null;
-};
-export type AccessEntry = DrivePerson & {
-  id: string;
-  role: ShareRole;
-  inheritedFrom: { id: string; name: string } | null;
-  viaLink: boolean;
-};
-export type Sharing = {
-  resource: {
-    type: "folder" | "artifact";
-    id: string;
-    name: string;
-    folderKind: "personal" | "shared" | "folder" | null;
-  };
-  drive: { id: string; name: string; kind: "personal" | "shared"; memberCount: number };
-  owner: DrivePerson;
-  role: DriveRole;
-  canShare: boolean;
-  people: AccessEntry[];
-  link: { url: string; role: ShareRole } | null;
-  inheritedLink: { folderId: string; folderName: string; role: ShareRole } | null;
-};
-
-export type DriveMember = {
-  id: string;
-  email: string;
-  role: ShareRole;
-  userId: string | null;
-};
-export type StorageLocation =
-  | {
-      provider: "s3";
-      bucket: string;
-      region: string;
-      endpoint: string | null;
-      pathStyle: boolean;
-      prefix: string;
-    }
-  | { provider: "gcs"; bucket: string; prefix: string }
-  | {
-      provider: "azure";
-      account: string;
-      container: string;
-      endpoint: string | null;
-      prefix: string;
-    };
-export type StorageBackend = {
-  id: string;
-  name: string;
-  location: StorageLocation;
-  isDefault: boolean;
-  fileCount: number;
-  byteSize: number;
-  createdAt: string;
-  verifiedAt: string | null;
-};
-export type DriveStorage = {
-  defaultBackendId: string | null;
-  otterware: { fileCount: number; byteSize: number };
-  backends: StorageBackend[];
-};
+export type DrivePerson = Person;
+export type { DriveMember };
 export type ApiKey = { id: string; name: string | null; start: string | null; createdAt: string };
 export type StorageChange =
   | { action: "connect"; input: Record<string, string | boolean> }
@@ -171,8 +103,7 @@ export const driveApi = {
   sharePeople: (
     target: ShareTarget,
     input: { emails: string[]; role: ShareRole; notify: boolean; message?: string },
-  ): Promise<{ data: Sharing; notified?: boolean }> =>
-    task("otterDrive:sharePeople", { ...target, ...input }),
+  ): Promise<SharingResponse> => task("otterDrive:sharePeople", { ...target, ...input }),
   setShareRole: (
     target: ShareTarget,
     entryId: string,

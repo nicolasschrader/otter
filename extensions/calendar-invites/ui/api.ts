@@ -1,5 +1,5 @@
 import { track } from "@otter/client/usage";
-import { task } from "@otter/web/extension-kit";
+import { task } from "@otter/otter-web/extension-kit";
 
 export type RsvpResponse = "accepted" | "declined" | "tentative";
 

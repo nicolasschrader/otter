@@ -1,4 +1,4 @@
-import { features, searchableSetting } from "@otter/web/extension-kit";
+import { features, searchableSetting } from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import { DEFAULT_SETTINGS } from "@otter/contracts";
 import { useQueryClient } from "@tanstack/react-query";

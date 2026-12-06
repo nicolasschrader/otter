@@ -20,7 +20,7 @@ import {
   desktopDir,
   electronChildEnv,
   resolveElectronPath,
-} from "../apps/desktop/scripts/electron-launcher.mjs";
+} from "../apps/otter-desktop/scripts/electron-launcher.mjs";
 
 const { values } = parseArgs({
   options: {

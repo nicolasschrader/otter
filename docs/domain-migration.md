@@ -2,7 +2,8 @@
 
 Otter Mail moved on 30 September 2026 to `mail.otterware.app`, with its relay at
 `relay.mail.otterware.app` and its repository at
-https://github.com/otterware-app/otter-mail. The root Otterware website is a separate project.
+https://github.com/otterware-app/otter-mail. The root Otterware website (`apps/website`) deploys
+separately as `otterware-site`.
 
 ## Cloudflare
 
@@ -28,7 +29,7 @@ and `PUSH_AUDIENCE`. Local development still overrides these settings with local
 
 The domain migration retained the `otter-mail` project and its OAuth client IDs.
 The later move to `otterware` keeps those clients for existing grants; see
-[Google OAuth verification](google-verification.md) and [relay setup](../infra/relay/README.md#google-cloud-setup-project-otterware-number-997327858649).
+[Google OAuth verification](google-verification.md) and [relay setup](../apps/otter-server/README.md#google-cloud-setup-project-otterware-number-997327858649).
 For the original Google Auth Platform's
 **Otter Mail - Web** client, retain the old URLs and localhost entries and add:
 
@@ -55,7 +56,7 @@ The GitHub Workload Identity provider `github/otter-mail` trusts repository ID `
 and owner ID `334293156`, rather than a name that could be reused. The `relay-smoke` service
 account's Token Creator binding and the `gmail-push` topic's Publisher binding use
 `attribute.repository/otterware-app/otter-mail`. Remove the old owner bindings after the
-transfer. `pnpm --filter @otter-mail/relay smoke` verifies Google sign-in, Pub/Sub delivery,
+transfer. `pnpm --filter @otter/otter-server smoke` verifies Google sign-in, Pub/Sub delivery,
 the event WebSocket and account deletion using only the smoke-test service account.
 
 ## GitHub and releases

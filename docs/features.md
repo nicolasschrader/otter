@@ -1,8 +1,8 @@
 # Features
 
 Every user-facing feature and where it works, checked against the code. Mac and Web are the
-same renderer (`apps/web`) over core, so they match unless noted; the iPhone app is its own
-Expo app (`apps/mail-mobile`) over the same core. Otter Agents, the second iPhone app, has [its own section](#otter-agents-iphone). Gmail, IMAP and Outlook are noted where they differ
+same renderer (`apps/otter-web`) over core, so they match unless noted; the iPhone app is its own
+Expo app (`apps/otter-mail-mobile`) over the same core. Otter Agents, the second iPhone app, has [its own section](#otter-agents-iphone). Gmail, IMAP and Outlook are noted where they differ
 ([Outlook](outlook.md): Microsoft Graph, on Mac, Linux, web and iPhone).
 The Mac app supports Apple Silicon Macs (arm64).
 The Linux app is the same desktop app; it matches the Mac column except where
@@ -404,7 +404,7 @@ permit content); they are not end-to-end encrypted against Otter. Local alerts c
 unconnected mailboxes. Watches/subscriptions renew on the server; Off/revocation/unlink stop future
 routing. Apple delivery/enrichment remain best effort. Once Gmail or Outlook mail is read or deleted
 elsewhere, the server tells the iPhones it alerted with a silent push, and they remove the alert;
-iOS may hold such a push back, so the app also removes alerts for read mail when it opens. See [behavior and setup](../apps/mail-mobile/README.md#verified-background-notifications).
+iOS may hold such a push back, so the app also removes alerts for read mail when it opens. See [behavior and setup](../apps/otter-mail-mobile/README.md#verified-background-notifications).
 
 ## Offline & sync
 
@@ -647,7 +647,7 @@ claude.ai connectors) can't reach a server on the Mac.
 
 ## Otter Agents (iPhone)
 
-A second iPhone app (`apps/agents-mobile`): the Agent mode on its own, laid out like T3 Code's
+A second iPhone app (`apps/otter-agents-mobile`): the Agent mode on its own, laid out like T3 Code's
 phone app. It has no mail; its chats and settings are the Otter account's, the same as every
 other app's. What the Mac and web apps' chat does, and whether Otter Agents does it:
 
@@ -793,8 +793,8 @@ Chrome, Brave and Chromium.
 
 The Google-backed Otter identity also signs in to Otter Drive. Drive receives only identity
 claims; Gmail authorization stays with Mail. Existing Mail accounts and sessions keep their IDs.
-Sign-in and account management live at `accounts.otterware.app`, an independent service with
-its own identity database. Mail's old endpoints remain compatible with installed clients.
+Sign-in and account management live at `accounts.otterware.app` (`apps/otter-accounts-server`), a dedicated
+service with its own identity database. Mail's old endpoints remain compatible with installed clients.
 The web apps automatically reuse an existing Accounts login in the same browser. **Sign out
 of Otter** in either web app signs out of both Mail and Drive in that browser, including
 older sessions. Other browsers, the Mac and iPhone apps, and CLI credentials stay signed in.

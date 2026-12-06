@@ -5,7 +5,7 @@ import {
   searchableSetting,
   type AgentSettingsProps,
   type ProviderSnapshot,
-} from "@otter/web/extension-kit";
+} from "@otter/otter-web/extension-kit";
 import { Button } from "@otter/ui/components/button";
 
 import { hermesConnected, hermesSettings, useConnectHermes } from "../shared/connect";

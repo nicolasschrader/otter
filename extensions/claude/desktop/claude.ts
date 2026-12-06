@@ -30,7 +30,7 @@ import {
   toolAccess,
   withAttachmentPaths,
   type ToolAccess,
-} from "@otter/desktop/extension-kit";
+} from "@otter/otter-desktop/extension-kit";
 import { TOOL_OUTPUT_CHARS, claudeStep, TextStream } from "@otter/core/extension-kit";
 import type {
   AgentType,

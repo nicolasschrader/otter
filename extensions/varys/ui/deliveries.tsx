@@ -1,4 +1,4 @@
-import { searchableSetting } from "@otter/web/extension-kit";
+import { searchableSetting } from "@otter/otter-web/extension-kit";
 import { Button } from "@otter/ui/components/button";
 
 import { useVarysRelay, type RelayState } from "../shared/connect";

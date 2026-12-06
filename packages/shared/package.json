@@ -15,14 +15,16 @@
     "./sign-in-page": "./src/sign-in-page.ts",
     "./verification-code": "./src/verification-code.ts",
     "./error-reports": "./src/error-reports.ts",
-    "./third-party-licenses": "./src/third-party-licenses.ts"
+    "./third-party-licenses": "./src/third-party-licenses.ts",
+    "./google-jwt": "./src/google-jwt.ts"
   },
   "scripts": {
     "test": "vp test run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.mobile.json"
   },
   "dependencies": {
-    "@sentry/core": "11.8.0"
+    "@sentry/core": "11.8.0",
+    "jose": "^6.2.12"
   },
   "devDependencies": {
     "@types/node": "catalog:",

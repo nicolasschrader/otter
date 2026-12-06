@@ -7,9 +7,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { otterHome } from "../apps/desktop/scripts/dev-home.mjs";
+import { otterHome } from "../apps/otter-desktop/scripts/dev-home.mjs";
 
-/** Its data (`~/.otter/userdata`; apps/desktop/src/paths.ts). */
+/** Its data (`~/.otter/userdata`; apps/otter-desktop/src/paths.ts). */
 export const installedStateDir = (): string => NodePath.join(otterHome(), "userdata");
 
 const BUNDLES = [
@@ -24,7 +24,7 @@ const BUNDLES = [
  * The OAuth clients built into the installed app (the Release workflow's OTTER_* variables).
  * Its Google and Microsoft sign-ins only refresh with the client that made them, and a dev
  * checkout's `.env.local` has its own. Read from its bundle, where the build put them: a desktop
- * app's client secret is public (apps/desktop/src/services/credentials-store.ts).
+ * app's client secret is public (apps/otter-desktop/src/services/credentials-store.ts).
  */
 export function installedOAuthClients(): Record<string, string> {
   const bundle = BUNDLES.find((file) => NodeFS.existsSync(file));
@@ -73,7 +73,7 @@ const LEFT_BEHIND = new Set([
 /**
  * Makes `target` a copy of the installed app's data, signed in to the same mailboxes, calendars,
  * agents and services, but not to the Otter account. Its secrets stay sealed under the
- * installed app's Keychain key, which the dev app uses for this data (apps/desktop/src/paths.ts).
+ * installed app's Keychain key, which the dev app uses for this data (apps/otter-desktop/src/paths.ts).
  */
 export function copyInstalledData(target: string): void {
   const source = installedStateDir();

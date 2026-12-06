@@ -49,7 +49,8 @@ describe("scrubText", () => {
   });
 
   it("keeps what says where an error happened", () => {
-    const text = "GmailApiError: HTTP 429 at apps/desktop/src/main.ts:12:3 (backend.cjs:400:9)";
+    const text =
+      "GmailApiError: HTTP 429 at apps/otter-desktop/src/main.ts:12:3 (backend.cjs:400:9)";
     expect(scrubText(text)).toBe(text);
   });
 });

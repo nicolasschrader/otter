@@ -1,6 +1,6 @@
 # Shared Otter identity
 
-[Otter Accounts](https://github.com/otterware-app/otter-accounts) owns the shared Better Auth
+[Otter Accounts](../apps/otter-accounts-server/README.md) (`apps/otter-accounts-server`) owns the shared Better Auth
 identity at `https://accounts.otterware.app/v1/auth`. It has its own Cloudflare Worker and
 D1 database; Mail retains only the local user profile needed by its application tables.
 Discovery is at `/v1/auth/.well-known/openid-configuration` on Accounts.
@@ -80,9 +80,9 @@ removes the app link and identity. Retrying partial failures is idempotent.
 
 ## Moving to the independent Accounts service
 
-The Accounts repo owns its deployment config, identity schema and tests. This repo owns
-Mail's profile projection and lifecycle adapter. The Drive repo configures its issuer.
-All three deploy separately; Otter Code still uses Clerk.
+`apps/otter-accounts-server` owns its deployment config, identity schema and tests. `apps/otter-server` owns
+Mail's profile projection and lifecycle adapter. `apps/otter-drive-server` configures its issuer.
+All three deploy as separate Cloudflare Workers; Otter Code still uses Clerk.
 
 Pause relay account requests with `IDENTITY_MODE=paused` while copying the auth tables into
 Accounts. Preserve auth secrets before import. Keep Accounts in `MAINTENANCE=true` until

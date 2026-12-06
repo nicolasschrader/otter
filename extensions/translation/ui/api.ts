@@ -1,5 +1,5 @@
 import { track } from "@otter/client/usage";
-import { ipc, task } from "@otter/web/extension-kit";
+import { ipc, task } from "@otter/otter-web/extension-kit";
 
 export type TranslationSettings = {
   readLanguages: string[];

@@ -6,8 +6,8 @@ import { chromium } from "playwright-core";
 
 const root = NodePath.resolve(import.meta.dirname, "..");
 const at = (file: string) => NodePath.join(root, file);
-const catalog = "apps/mail-mobile/assets/Assets.xcassets";
-const agentsCatalog = "apps/agents-mobile/assets";
+const catalog = "apps/otter-mail-mobile/assets/Assets.xcassets";
+const agentsCatalog = "apps/otter-agents-mobile/assets";
 
 const IVORY = "#f8f5ec";
 const CHARCOAL = "#2c2f31";
@@ -156,23 +156,26 @@ try {
   write("assets/prod/otter-mail-ios-1024.png", await png(square(iphone(light)), 1024));
   write("assets/dev/blueprint-macos-1024.png", await png(mac(dev), 1024));
   write("assets/dev/blueprint-ios-1024.png", await png(square(iphone(dev)), 1024));
-  write("apps/desktop/resources/icon.icns", await icns((size) => png(mac(light), size)));
-  write("apps/desktop/resources/icon-dev.icns", await icns((size) => png(mac(dev), size)));
-  write("apps/desktop/resources/icon.png", await png(tile(light), 512));
-  write("apps/desktop/resources/icon-dev.png", await png(tile(dev), 512));
+  write("apps/otter-desktop/resources/icon.icns", await icns((size) => png(mac(light), size)));
+  write("apps/otter-desktop/resources/icon-dev.icns", await icns((size) => png(mac(dev), size)));
+  write("apps/otter-desktop/resources/icon.png", await png(tile(light), 512));
+  write("apps/otter-desktop/resources/icon-dev.png", await png(tile(dev), 512));
   const nightly = nightSky();
   write("assets/nightly/nightly-macos-1024.png", await png(mac(nightly), 1024));
   write("assets/nightly/nightly-linux-1024.png", await png(tile(nightly), 1024));
-  write("apps/desktop/resources/icon-nightly.icns", await icns((size) => png(mac(nightly), size)));
-  write("apps/desktop/resources/icon-nightly.png", await png(tile(nightly), 512));
+  write(
+    "apps/otter-desktop/resources/icon-nightly.icns",
+    await icns((size) => png(mac(nightly), size)),
+  );
+  write("apps/otter-desktop/resources/icon-nightly.png", await png(tile(nightly), 512));
   const agentTile = tile({ ...flat(CHARCOAL, IVORY), mark: AGENT });
-  write("apps/web/public/agent-icon.png", await png(agentTile, 192));
+  write("apps/otter-web/public/agent-icon.png", await png(agentTile, 192));
 
   for (const [channel, icon] of [
     ["dev", dev],
     ["nightly", nightly],
   ] as const) {
-    const directory = `apps/web/public/icons/${channel}`;
+    const directory = `apps/otter-web/public/icons/${channel}`;
     write(`${directory}/favicon.svg`, tile(icon));
     const sizes = [];
     for (const size of [16, 32, 48]) sizes.push({ size, data: await png(tile(icon), size) });
@@ -181,7 +184,7 @@ try {
   }
 
   write(
-    "apps/web/public/favicon.svg",
+    "apps/otter-web/public/favicon.svg",
     svg(
       `<style>.tile{fill:${IVORY}}.mark{fill:${CHARCOAL}}@media (prefers-color-scheme: dark){.tile{fill:${CHARCOAL}}.mark{fill:${IVORY}}}</style>` +
         `<rect class="tile" width="1024" height="1024" rx="230"/><path class="mark" fill-rule="evenodd" d="${OTTERWARE}"/>`,
@@ -189,9 +192,9 @@ try {
   );
   const favicons = [];
   for (const size of [16, 32, 48]) favicons.push({ size, data: await png(tile(light), size) });
-  write("apps/web/public/favicon.ico", ico(favicons));
-  write("apps/web/public/apple-touch-icon.png", await png(square(light), 180));
-  write("apps/web/src/main/assets/otter-icon.png", await png(square(light), 192));
+  write("apps/otter-web/public/favicon.ico", ico(favicons));
+  write("apps/otter-web/public/apple-touch-icon.png", await png(square(light), 180));
+  write("apps/otter-web/src/main/assets/otter-icon.png", await png(square(light), 192));
 
   /** An iPhone app's icons: releases wear its mark on ivory (dark and tinted too), Debug builds the blueprint. */
   async function iphoneIcons(catalog: string, mark: string, welcome?: string) {
@@ -228,8 +231,8 @@ try {
       info,
     });
   }
-  await iphoneIcons(catalog, MAIL, "apps/mail-mobile/src/account/otter-mark.png");
-  await iphoneIcons(agentsCatalog, AGENT, "apps/agents-mobile/src/account/otter-mark.png");
+  await iphoneIcons(catalog, MAIL, "apps/otter-mail-mobile/src/account/otter-mark.png");
+  await iphoneIcons(agentsCatalog, AGENT, "apps/otter-agents-mobile/src/account/otter-mark.png");
 } finally {
   await browser.close();
 }

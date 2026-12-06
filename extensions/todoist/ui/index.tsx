@@ -1,4 +1,4 @@
-import type { UiExtension } from "@otter/web/extension-kit";
+import type { UiExtension } from "@otter/otter-web/extension-kit";
 import { CheckIcon, ListPlusIcon } from "lucide-react";
 
 import { manifest } from "../manifest";

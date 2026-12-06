@@ -1,4 +1,4 @@
-import type { UiExtension } from "@otter/web/extension-kit";
+import type { UiExtension } from "@otter/otter-web/extension-kit";
 
 import { manifest } from "../manifest";
 import { traits } from "../shared/traits";

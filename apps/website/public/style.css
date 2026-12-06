@@ -1,0 +1,664 @@
+@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400;500&display=swap");
+
+/* Otter's site: warm paper and ink, oil-painted still lifes for mood, Otter's own screens shown
+   plainly (every image is made in design/marketing.pen). */
+:root {
+  color-scheme: light;
+  --bg: #f4f2ee;
+  --surface: #ffffff;
+  --fg: #171614;
+  --text: #2e2c29;
+  --dim: rgba(23, 22, 20, 0.62);
+  --faint: rgba(23, 22, 20, 0.42);
+  --line: rgba(23, 22, 20, 0.12);
+  --line-soft: rgba(23, 22, 20, 0.07);
+  --sans: Geist, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+}
+html {
+  scroll-padding-top: 5.5rem;
+}
+body {
+  min-height: 100vh;
+  overflow-x: clip;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: rgba(23, 22, 20, 0.85);
+  color: var(--bg);
+}
+a {
+  color: var(--fg);
+  text-underline-offset: 0.2em;
+  text-decoration-color: var(--line);
+}
+a:hover {
+  text-decoration-color: currentColor;
+}
+h2 {
+  color: var(--fg);
+  font-weight: 500;
+}
+img {
+  max-width: 100%;
+}
+.wrap {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0 2rem;
+}
+
+/* The nav stays at the top; once the page scrolls under it, a hairline shows. */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+@supports (animation-timeline: scroll()) {
+  .top {
+    animation: lift linear both;
+    animation-timeline: scroll();
+    animation-range: 0 3rem;
+  }
+}
+@keyframes lift {
+  to {
+    box-shadow: 0 1px 0 var(--line-soft);
+  }
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  height: 3.75rem;
+  font-size: 0.8125rem;
+}
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--fg);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  text-decoration: none;
+}
+.nav .apps {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  margin: 0 auto;
+}
+.nav .links {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+.nav .apps a,
+.nav .links a {
+  color: var(--dim);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+.nav .apps a:hover,
+.nav .apps a[aria-current],
+.nav .links a:hover {
+  color: var(--fg);
+}
+.nav .links .account {
+  display: inline-flex;
+  align-items: center;
+  height: 1.9rem;
+  padding: 0 0.8rem;
+  border-radius: 8px;
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 500;
+  transition: background 0.15s;
+}
+.nav .links .account:hover {
+  background: #3b3935;
+  color: var(--bg);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  height: 2.5rem;
+  padding: 0 1.1rem;
+  border-radius: 10px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 0.875rem;
+  font-weight: 550;
+  text-decoration: none;
+  transition: background 0.15s;
+}
+.btn:hover {
+  background: #3b3935;
+}
+.text-link {
+  color: var(--dim);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+.text-link:hover {
+  color: var(--fg);
+}
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  margin: 1.5rem 0 0;
+}
+
+/* Otter's page and the modules': a headline beside a sentence, then the stage. */
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 3rem;
+  padding: 4.5rem 0 3rem;
+}
+.intro h1 {
+  margin: 0;
+  color: var(--fg);
+  font-size: clamp(2.6rem, 6vw, 4.6rem);
+  font-weight: 500;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+}
+.intro-side p {
+  margin: 0;
+  color: var(--dim);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.module-icon {
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 1.5rem;
+}
+.stage {
+  margin: 0;
+}
+.stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.home section {
+  margin-top: 9rem;
+}
+.home section > h2,
+.feature-text h2,
+.agents-copy h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.9rem, 3.6vw, 2.8rem);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.section-lead {
+  max-width: 38rem;
+  margin: 0 0 2.5rem;
+  color: var(--dim);
+}
+
+/* The modules, each a painting. */
+.paintings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 2.5rem;
+}
+.painting {
+  color: inherit;
+  text-decoration: none;
+}
+.painting img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 6px;
+  transition: opacity 0.2s;
+}
+.painting:hover img {
+  opacity: 0.88;
+}
+.painting h3 {
+  margin: 1rem 0 0.25rem;
+  color: var(--fg);
+  font-size: 1rem;
+  font-weight: 500;
+}
+.painting h3 span {
+  color: var(--faint);
+}
+.painting p {
+  margin: 0;
+  color: var(--dim);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* A screen with what it's for: the text above, the screen full width under it. */
+.screen {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.feature-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 0.5rem 3rem;
+  margin-bottom: 2rem;
+}
+.feature-text h2 {
+  margin: 0;
+}
+.feature-text p {
+  margin: 0;
+  color: var(--dim);
+}
+.feature-text .text-link {
+  grid-column: 2;
+}
+
+.agents-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+  align-items: center;
+  gap: 4rem;
+}
+.agents-copy p {
+  color: var(--dim);
+  text-wrap: pretty;
+}
+.screen.chat {
+  max-width: 30rem;
+  justify-self: center;
+}
+.providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.providers li {
+  padding: 0.2rem 0.6rem;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line-soft);
+  color: var(--fg);
+  font: 0.75rem var(--mono);
+}
+
+.ask-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 2rem;
+}
+.ask-grid img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* What's in a module, three to a row. */
+.points {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem 2rem;
+  margin-top: 6rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--line-soft);
+}
+.points h3 {
+  margin: 0 0 0.35rem;
+  color: var(--fg);
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+.points p {
+  margin: 0;
+  color: var(--dim);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.closeups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 3rem;
+  margin-top: 6rem;
+}
+.closeups figure {
+  margin: 0;
+}
+.closeups figcaption {
+  margin-top: 0.75rem;
+  color: var(--dim);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.platforms {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2rem;
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line-soft);
+}
+.platforms h3 {
+  margin: 0 0 0.4rem;
+  color: var(--fg);
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+.platforms p {
+  margin: 0 0 0.75rem;
+  color: var(--dim);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.privacy-line {
+  max-width: 46rem;
+  margin: 3.5rem 0 0;
+  color: var(--faint);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+.privacy-line a {
+  color: var(--dim);
+}
+.horizon {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 8rem;
+  border-radius: 6px;
+}
+
+/* A terminal, for the CLI. */
+.cli {
+  margin-top: 7rem;
+}
+.cli pre {
+  margin: 0;
+  padding: 1.75rem 2rem;
+  overflow-x: auto;
+  border-radius: 12px;
+  background: #1c1b19;
+  color: #e9e6df;
+  font: 0.875rem/1.75 var(--mono);
+}
+.cli .c {
+  color: #8d877c;
+}
+
+/* The footer: a line to end on, then the links. */
+footer {
+  display: grid;
+  grid-template-columns: 2fr repeat(3, 1fr);
+  gap: 2rem;
+  margin-top: 3rem;
+  padding: 3rem 0 2.5rem;
+  border-top: 1px solid var(--line-soft);
+  font-size: 0.85rem;
+}
+.module footer,
+.page footer {
+  margin-top: 8rem;
+}
+.footer-line {
+  margin: 0;
+  color: var(--fg);
+  font-size: clamp(1.2rem, 2.2vw, 1.6rem);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+footer nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+footer h2 {
+  margin: 0 0 0.5rem;
+  color: var(--faint);
+  font: 500 0.7rem var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+footer nav a {
+  color: var(--dim);
+  text-decoration: none;
+}
+footer nav a:hover {
+  color: var(--fg);
+}
+.footer-legal {
+  grid-column: 1 / -1;
+  margin: 2rem 0 0;
+  color: var(--faint);
+  font: 0.7rem var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The pages under the nav (the changelog, privacy, terms): a title, then the page. */
+.page header {
+  padding: 4rem 0 0;
+}
+.page h1 {
+  margin: 0;
+  color: var(--fg);
+  font-size: 2.25rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.page header p {
+  margin: 0.5rem 0 0;
+  color: var(--dim);
+}
+
+/* Privacy, terms: one column of text. */
+.doc {
+  max-width: 44rem;
+}
+.doc header {
+  margin-bottom: 2.5rem;
+}
+
+/* The changelog: every note on one page, the versions down the side (after conductor.build's). */
+.changelog-layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 44rem);
+  gap: 4rem;
+  margin-top: 3.5rem;
+}
+.toc {
+  position: sticky;
+  top: 6.5rem;
+  align-self: start;
+  max-height: calc(100vh - 8.5rem);
+  overflow-y: auto;
+}
+.toc ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.toc li {
+  margin: 0;
+}
+.toc a {
+  display: block;
+  overflow: hidden;
+  padding: 0.3rem 0;
+  color: var(--faint);
+  font-size: 0.8125rem;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+.toc a:hover,
+.toc a[aria-current] {
+  color: var(--fg);
+}
+.changelog .version {
+  display: inline-block;
+  min-width: 3.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.entry {
+  scroll-margin-top: 1rem;
+}
+.entry + .entry {
+  margin-top: 4rem;
+  padding-top: 4rem;
+  border-top: 1px solid var(--line-soft);
+}
+.entry .meta {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.entry .meta a {
+  color: inherit;
+  text-decoration: none;
+}
+.entry .meta a:hover {
+  color: var(--fg);
+}
+.entry h2 {
+  margin: 0.35rem 0 0;
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+}
+.entry h2 + p {
+  margin-top: 0.75rem;
+  color: var(--fg);
+  font-size: 1.05rem;
+}
+.entry h3 {
+  margin: 1.75rem 0 0.25rem;
+  color: var(--fg);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.entry p,
+.entry li {
+  color: var(--dim);
+}
+.entry figure {
+  margin: 2rem 0;
+}
+.entry figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.entry figcaption {
+  margin-top: 0.6rem;
+  color: var(--faint);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+.entry code,
+.doc code {
+  font: 0.85em var(--mono);
+}
+
+@media (max-width: 60rem) {
+  .nav {
+    gap: 1rem;
+  }
+  .nav .apps {
+    flex: 1;
+    gap: 1rem;
+    margin: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav .links > a:not(.account) {
+    display: none;
+  }
+  .intro,
+  .agents-split,
+  .feature-text {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .intro {
+    gap: 1.5rem;
+  }
+  .feature-text .text-link {
+    grid-column: 1;
+  }
+  .paintings,
+  .platforms,
+  .points {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  footer {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .footer-line {
+    grid-column: 1 / -1;
+  }
+  .changelog-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .toc {
+    display: none;
+  }
+}
+@media (max-width: 40rem) {
+  .wrap {
+    padding: 0 1rem;
+  }
+  .home section {
+    margin-top: 6rem;
+  }
+  .paintings,
+  .platforms,
+  .points,
+  .ask-grid,
+  .closeups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  footer {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

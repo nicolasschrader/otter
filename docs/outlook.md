@@ -21,11 +21,11 @@ MailProvider               packages/core/src/providers/provider.ts
 - It's the platform's `MicrosoftAuth` (core's platform.ts), like Google's `GoogleAuth`:
   - the desktop app signs in itself, installed-app flow with PKCE and a loopback redirect
     (`http://localhost:<port>`), as a public client (no secret); tokens sealed with safeStorage
-    in `microsoft-tokens.json` (`apps/desktop/src/services/microsoft-oauth.ts`);
+    in `microsoft-tokens.json` (`apps/otter-desktop/src/services/microsoft-oauth.ts`);
   - the web app signs in through the relay's popup (`/v1/outlook/authorize`), which exchanges the
     code with its confidential client and seals the refresh token for the Otter user; the browser
     keeps the sealed token and asks `/v1/outlook/token` for access tokens
-    (`apps/web/src/web/microsoft.ts`, `infra/relay/src/outlook.ts`).
+    (`apps/otter-web/src/web/microsoft.ts`, `apps/otter-server/src/outlook.ts`).
 - Microsoft rotates refresh tokens: every refresh stores the new one (the relay answers a new
   sealed token).
 - The mailbox's address is Graph's `/me` `mail` (else `userPrincipalName`), lowercased; it's the
@@ -33,10 +33,10 @@ MailProvider               packages/core/src/providers/provider.ts
 - Linking it to the Otter account proves the sign-in with a Microsoft ID token
   (`PUT /v1/accounts/:email` with `provider: "outlook"`). Microsoft's `email` claim isn't verified
   for work accounts, so the relay takes the address from `preferred_username`, or from `email`
-  only for personal accounts or with the `xms_edov` claim (`infra/relay/src/microsoft-jwt.ts`).
+  only for personal accounts or with the `xms_edov` claim (`apps/otter-server/src/microsoft-jwt.ts`).
 - Builds without a Microsoft client (`OTTER_MICROSOFT_CLIENT_ID` on the desktop, the relay's
   `MICROSOFT_CLIENT_ID` and secret for the web app) don't offer Outlook (`gmail:mailProviders`).
-  The Azure app registration is described in infra/relay/README.md.
+  The Azure app registration is described in apps/otter-server/README.md.
 
 ## Outlook on the Gmail-shaped cache
 
@@ -149,7 +149,7 @@ Otter Mail for iPhone uses the same Outlook provider as the desktop and web apps
 
 - Optional verified APNs use a separate server `Mail.ReadBasic` grant; the phone fetches the
   preview directly through Graph. The server renews that subscription without relying on app
-  launches. See [background notifications](../apps/mail-mobile/README.md#verified-background-notifications).
+  launches. See [background notifications](../apps/otter-mail-mobile/README.md#verified-background-notifications).
 - It lacks: Outlook's calendar (invitations), and making,
   renaming or deleting labels (the iPhone doesn't for any mailbox).
 

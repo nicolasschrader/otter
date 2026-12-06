@@ -1,4 +1,4 @@
-import type { MessageDetail } from "@otter/web/extension-kit";
+import type { MessageDetail } from "@otter/otter-web/extension-kit";
 import { createContext, useContext, useState } from "react";
 import { ChevronDownIcon, LanguagesIcon } from "lucide-react";
 import { Button, IconButton } from "@otter/ui/components/button";

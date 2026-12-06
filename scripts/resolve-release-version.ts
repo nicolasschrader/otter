@@ -46,17 +46,17 @@ const APPS: Record<App, { prefix: string; name: string; sourceVersion: () => str
   mac: {
     prefix: "v",
     name: "Otter",
-    sourceVersion: () => packageVersion("apps/desktop"),
+    sourceVersion: () => packageVersion("apps/otter-desktop"),
   },
   ios: {
     prefix: "ios-v",
     name: "Otter Mail for iPhone",
-    sourceVersion: () => packageVersion("apps/mail-mobile"),
+    sourceVersion: () => packageVersion("apps/otter-mail-mobile"),
   },
   agents: {
     prefix: "ios-agents-v",
     name: "Otter Agents for iPhone",
-    sourceVersion: () => packageVersion("apps/agents-mobile"),
+    sourceVersion: () => packageVersion("apps/otter-agents-mobile"),
   },
 };
 

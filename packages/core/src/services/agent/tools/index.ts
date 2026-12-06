@@ -2,7 +2,7 @@
  * The tools Otter gives the agents it runs: the user's mailboxes and
  * calendars, whatever provider each one uses, so an agent needs no mail CLI
  * of its own, and the app's color themes. The shell serves them (the Mac app:
- * an MCP server that Claude and Codex are pointed at, and other agents on the Mac given a token, apps/desktop
+ * an MCP server that Claude and Codex are pointed at, and other agents on the Mac given a token, apps/otter-desktop
  * agent/mcp-server.ts) and says who is calling; tools that change a mailbox ask that chat's user first, the way
  * the agents' own approvals do, unless the chat has full access.
  */

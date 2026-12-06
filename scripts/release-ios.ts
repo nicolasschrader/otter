@@ -3,12 +3,12 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
-import { otterHome } from "../apps/desktop/scripts/dev-home.mjs";
+import { otterHome } from "../apps/otter-desktop/scripts/dev-home.mjs";
 import * as NodePath from "node:path";
 
 const APPS = {
   mail: {
-    project: "apps/mail-mobile",
+    project: "apps/otter-mail-mobile",
     versionEnv: "OTTER_MAIL_RELEASE_VERSION",
     buildEnv: "OTTER_MAIL_RELEASE_BUILD",
     scheme: "OtterMail",
@@ -19,7 +19,7 @@ const APPS = {
     sentryProject: "otter-mail-ios",
   },
   agents: {
-    project: "apps/agents-mobile",
+    project: "apps/otter-agents-mobile",
     versionEnv: "OTTER_AGENTS_RELEASE_VERSION",
     buildEnv: "OTTER_AGENTS_RELEASE_BUILD",
     scheme: "OtterAgents",

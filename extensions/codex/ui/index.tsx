@@ -3,7 +3,7 @@ import {
   type AgentSettingsProps,
   type LocalAgentRuntime,
   type UiExtension,
-} from "@otter/web/extension-kit";
+} from "@otter/otter-web/extension-kit";
 
 import { manifest } from "../manifest";
 import { OpenAIIcon } from "./icon";
