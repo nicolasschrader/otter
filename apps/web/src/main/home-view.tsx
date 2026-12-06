@@ -23,7 +23,7 @@ import { EmptyState } from "@otter/ui/components/empty-state";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast, type ToastId } from "@otter/ui/components/toast";
 import { setDraftOpener } from "./mail/undo-send";
-import { AppSidebar, loadModeOrder, orderModes } from "./mail/app-sidebar";
+import { AppSidebar, loadModeOrder, ModuleRail, orderModes } from "./mail/app-sidebar";
 import { SidebarPeekCard, useSidebarPeek } from "./mail/sidebar-peek";
 import { MessageList } from "./mail/message-list";
 import { MessageReader } from "./mail/message-reader";
@@ -132,7 +132,6 @@ import {
   spansMailboxes as spanning,
 } from "./mail/spaces";
 import { useSignInAlerts } from "./mail/sync-health";
-import { useRecordRecentlyViewed } from "./recently-viewed";
 import { takeNewWindowClick, watchNewWindowClicks } from "./new-window-click";
 import { PlaceMenu } from "./place-menu";
 import { HistorySwipeNavigation } from "./history-swipe";
@@ -166,6 +165,8 @@ const READER_MIN_WIDTH = 360;
 const AUTO_SPLIT_READER_WIDTH = 560;
 const BROWSER_OPEN_WIDTH = 720;
 const FRAME_INSET = 4;
+/** `--workspace-rail-width`. */
+const RAIL_WIDTH = 52;
 const IN_EVERY_MAILBOX = new Set(["INBOX", "SENT", "DRAFT", "STARRED", "UNREAD", "SPAM", "TRASH"]);
 
 type MailLoc = {
@@ -690,12 +691,18 @@ function MailHome() {
     220,
     480,
     -1,
-    () => window.innerWidth - FRAME_INSET - (sidebarOpen ? sidebarWidth : 0) - READER_MIN_WIDTH,
+    () =>
+      window.innerWidth -
+      RAIL_WIDTH -
+      FRAME_INSET -
+      (sidebarOpen ? sidebarWidth : 0) -
+      READER_MIN_WIDTH,
     undefined,
     (width) => dragAutoLayout("calendar", width),
   );
   const browserRoomBeside = (list: boolean) =>
     window.innerWidth -
+    RAIL_WIDTH -
     FRAME_INSET -
     (sidebarOpen ? sidebarWidth : 0) -
     (calendarPanelVisible ? calendarPanelWidth : 0) -
@@ -748,6 +755,7 @@ function MailHome() {
   const windowWidth = useSyncExternalStore(onWindowResize, () => window.innerWidth);
   const splitFits = ({ sidebar, list, browser, calendar }: PaneWidths) =>
     windowWidth -
+      RAIL_WIDTH -
       FRAME_INSET -
       (sidebarOpen ? sidebar : 0) -
       list -
@@ -1666,29 +1674,6 @@ function MailHome() {
     selectedRows: chatSelection,
     quote: pendingQuote,
   });
-  const locationHref = router.state.location.href;
-  const [workspaceTitle, setWorkspaceTitle] = useState<{ href: string; title: string } | null>(
-    null,
-  );
-  // Bound to this address, so a new address asks again (even for an equal title).
-  const nameWorkspacePlace = useCallback(
-    (title: string | null) => setWorkspaceTitle(title ? { href: locationHref, title } : null),
-    [locationHref],
-  );
-  useRecordRecentlyViewed({
-    ready: initialized,
-    href: locationHref,
-    workspaceTitle: workspaceTitle?.href === locationHref ? workspaceTitle.title : null,
-    settingsPane: settingsRoute?.pane ?? null,
-    composing: composeOpen,
-    mailbox: selectedAccountId,
-    label: selectedLabelId,
-    messageId: selectedMessageId,
-    readerAccount,
-    accounts,
-    aliases,
-    tabs: mailboxes.tabs,
-  });
   const hasListTarget = effectiveAccountId != null && !ownsMain;
   const showMain =
     !!settingsRoute || !fullInbox || !hasListTarget || !!selectedMessageId || composeOpen;
@@ -1811,11 +1796,9 @@ function MailHome() {
           ? { workspace, location: selectedLabelId, item: workspaceItem, go: goInWorkspace }
           : null
       }
-      settingsOpen={settingsRoute !== null}
       composing={composeOpen}
       onGo={h.goToSpace}
       onMoveMailbox={mailboxes.move}
-      onMode={h.switchMode}
       onSelectChat={(id) => h.go({ label: id }, true)}
       onNewChat={h.startNewChat}
       onCompose={h.composeFromSidebar}
@@ -1852,6 +1835,19 @@ function MailHome() {
         }
       >
         <div className="flex min-h-0 flex-1">
+          <div
+            data-app-sidebar=""
+            className="drag-region flex w-(--workspace-rail-width) shrink-0 flex-col text-sidebar-foreground"
+          >
+            <div className="h-(--workspace-topbar-height) shrink-0" />
+            <ModuleRail
+              mode={composeOpen ? "mail" : mode}
+              accounts={accounts}
+              settingsOpen={settingsRoute !== null}
+              onMode={h.switchMode}
+              onOpenSettings={() => h.openSettings({ pane: lastPaneRef.current })}
+            />
+          </div>
           {/* The frame's width round the cards (the right edge is the last
               card's own gap), so they float with every corner rounded. */}
           <div className="relative isolate flex min-w-0 flex-1 pb-(--workspace-frame-inset) pl-1">
@@ -2034,7 +2030,6 @@ function MailHome() {
                           location={selectedLabelId}
                           item={workspaceItem}
                           go={goInWorkspace}
-                          setTitle={nameWorkspacePlace}
                           titleLeading={sidebarOpen ? null : titlebarInset}
                           titleTrailing={titleTrailing}
                         />

@@ -41,7 +41,7 @@ export type UiExtension = {
  */
 export type WorkspaceContribution = {
   id: string;
-  /** Its mark in the mode switcher and tabs: solid when selected, contoured when not. */
+  /** Its mark in the rail and tabs: solid when selected, contoured when not. */
   Icon: ComponentType<{ selected?: boolean; className?: string }>;
   home: string;
   Sidebar: ComponentType<WorkspaceProps>;
@@ -56,8 +56,6 @@ export type WorkspaceProps = WorkspaceLocation & {
 };
 
 export type WorkspaceMainProps = WorkspaceProps & {
-  /** Names where it is in its tab and history (a document's title); null for the workspace's name. */
-  setTitle: (title: string | null) => void;
   titleLeading: ReactNode;
   titleTrailing: ReactNode;
 };

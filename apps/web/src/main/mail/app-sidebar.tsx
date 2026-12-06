@@ -30,7 +30,8 @@ import {
   SidebarAction,
   sidebarRowClassName,
   SidebarBody,
-  SidebarPicker,
+  SidebarRail,
+  SidebarRailButton,
   SidebarSwitcher,
   SidebarBadge,
 } from "@otter/ui/components/sidebar";
@@ -49,8 +50,6 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@otter/ui/components/context-menu";
-import { HintTooltip } from "@otter/ui/components/tooltip";
-import { IconButton } from "@otter/ui/components/button";
 import { cn } from "@otter/ui/lib/utils";
 import type { SettingsPane } from "../app-api";
 
@@ -61,9 +60,7 @@ function AppSidebarView({
   spaceId,
   labelId,
   workspace,
-  settingsOpen,
   composing,
-  onMode,
   onGo,
   onMoveMailbox,
   onSelectChat,
@@ -80,9 +77,7 @@ function AppSidebarView({
   spaceId: string | null;
   labelId: string;
   workspace: (WorkspaceProps & { workspace: Workspace }) | null;
-  settingsOpen: boolean;
   composing: boolean;
-  onMode: (mode: AppMode) => void;
   onGo: (spaceId: string, labelId?: string) => void;
   /** Puts mailbox `id` before or after `target`. */
   onMoveMailbox: (id: string, target: string, after: boolean) => void;
@@ -112,9 +107,6 @@ function AppSidebarView({
     : accounts.map((a) => a.id);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-col px-(--sidebar-content-inset) pt-(--sidebar-content-inset) pb-2">
-        <ModePicker mode={composing ? "mail" : mode} accounts={accounts} onMode={onMode} />
-      </div>
       {workspace && !composing ? (
         <workspace.workspace.Sidebar
           location={workspace.location}
@@ -165,32 +157,28 @@ function AppSidebarView({
       )}
       <SignInCards accountIds={healthIds} />
       <UsageCard />
-      <div className="flex shrink-0 items-center gap-0.5 px-(--sidebar-content-inset) pb-(--sidebar-content-inset)">
-        <HintTooltip label="Settings" hint={shortcutText("mod+,")}>
-          <IconButton
-            label="Settings"
-            active={settingsOpen}
-            onClick={() => onOpenSettings()}
-            {...PLACE}
-          >
-            <SettingsIcon />
-          </IconButton>
-        </HintTooltip>
-        {mode === "mail" ? <SyncButton accountIds={healthIds} /> : null}
-        <UpdateButton />
-      </div>
+      {mode === "mail" ? (
+        <div className="flex shrink-0 items-center gap-0.5 px-(--sidebar-content-inset) pb-(--sidebar-content-inset)">
+          <SyncButton accountIds={healthIds} />
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function ModePicker({
+/** The modules down the window's left edge, with an update and Settings at its foot. */
+export function ModuleRail({
   mode,
   accounts,
+  settingsOpen,
   onMode,
+  onOpenSettings,
 }: {
   mode: AppMode;
   accounts: MailAccount[];
+  settingsOpen: boolean;
   onMode: (mode: AppMode) => void;
+  onOpenSettings: () => void;
 }) {
   const unread = Object.values(
     useInboxUnread(accounts.map((account) => ({ id: account.id, account }))),
@@ -231,27 +219,41 @@ function ModePicker({
     saveModeOrder(next);
   };
   return (
-    <SidebarPicker
+    <SidebarRail
       tour="modes"
+      className="relative flex-1 pb-(--sidebar-content-inset) after:pointer-events-none after:absolute after:top-0 after:right-0 after:bottom-(--sidebar-content-inset) after:w-px after:bg-sidebar-line"
       itemProps={PLACE}
-      selectedId={mode}
+      selectedId={settingsOpen ? null : mode}
       onSelect={(id) => onMode(id as AppMode)}
       onMove={move}
       items={sorted.map((m, i) => ({
         id: m.mode,
         label: m.label,
-        icon: <m.Icon selected={m.mode === mode} />,
+        icon: <m.Icon selected={!settingsOpen && m.mode === mode} />,
         hint:
           i < MODE_JUMP_COMMANDS.length ? (
             <ShortcutText command={MODE_JUMP_COMMANDS[i]} />
           ) : undefined,
         dot: m.dot,
       }))}
+      footer={
+        <>
+          <UpdateButton />
+          <SidebarRailButton
+            label="Settings"
+            hint={shortcutText("mod+,")}
+            icon={<SettingsIcon />}
+            selected={settingsOpen}
+            onClick={onOpenSettings}
+            {...PLACE}
+          />
+        </>
+      }
     />
   );
 }
 
-/** This computer's order of the mode switcher; not synced. */
+/** This computer's order of the rail's modes; not synced. */
 const MODE_ORDER_KEY = "otter:mode-order";
 /** Mailboxes closed in the sidebar on this computer; not synced. */
 const CLOSED_MAILBOXES_KEY = "otter:closed-mailboxes";
@@ -275,7 +277,7 @@ function saveList(key: string, list: string[]): void {
 
 export const loadModeOrder = () => loadList(MODE_ORDER_KEY);
 
-/** The mode switcher's order: modes not yet ordered (new ones) keep their place after the ordered ones. */
+/** The rail's order: modes not yet ordered (new ones) keep their place after the ordered ones. */
 export function orderModes<T extends { mode: string }>(modes: T[], order: string[]): T[] {
   const rank = (mode: string) => {
     const at = order.indexOf(mode);

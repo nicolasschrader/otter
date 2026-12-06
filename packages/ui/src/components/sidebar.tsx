@@ -351,34 +351,82 @@ function SidebarSwitcher({
   );
 }
 
-type SidebarPickerItem = {
+type SidebarRailItem = {
   id: string;
   label: string;
   icon: ReactNode;
   /** After the label in its tooltip (a shortcut). */
   hint?: ReactNode;
-  /** Added to the tooltip: "Mail · in iCloud". */
-  detail?: string;
   dot?: boolean | "attention";
 };
 
-/** The row of spaces at the sidebar's top (Mail, Calendar, Agents…): icons, the chosen one named. */
-function SidebarPicker({
+/** A button in the rail: a 36px tile round its icon, named by its tooltip. */
+function SidebarRailButton({
+  label,
+  hint,
+  icon,
+  selected = false,
+  dot = false,
+  className,
+  ...props
+}: Omit<ComponentProps<"button">, "children"> & {
+  label: string;
+  hint?: ReactNode;
+  icon: ReactNode;
+  selected?: boolean;
+  dot?: boolean | "attention";
+}) {
+  return (
+    <HintTooltip label={label} hint={hint} side="right">
+      <button
+        type="button"
+        aria-label={label}
+        aria-current={selected ? "page" : undefined}
+        {...props}
+        className={cn(
+          "no-drag relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-focus-ring active:bg-sidebar-row-active [&_svg]:size-[1.125rem]",
+          selected
+            ? "bg-sidebar-row-selected text-sidebar-foreground"
+            : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+          className,
+        )}
+      >
+        {icon}
+        {dot && !selected ? (
+          <span
+            aria-hidden
+            className={cn(
+              "absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-sidebar-surface",
+              dot === "attention" ? "bg-warning" : "bg-sidebar-foreground",
+            )}
+          />
+        ) : null}
+      </button>
+    </HintTooltip>
+  );
+}
+
+/** The window's left rail (ChatGPT's): the modules, one above another, and what `footer` puts at its foot. */
+function SidebarRail({
   items,
   selectedId,
   onSelect,
   onMove,
+  footer,
   itemProps,
   tour,
+  className,
 }: {
-  items: readonly SidebarPickerItem[];
+  items: readonly SidebarRailItem[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   /** Given, the items drag into order: `id` goes before or after `target`. */
   onMove?: (id: string, target: string, after: boolean) => void;
+  footer?: ReactNode;
   /** Spread on each item's button. */
   itemProps?: ComponentProps<"button"> & { [data: `data-${string}`]: string | undefined };
   tour?: string;
+  className?: string;
 }) {
   const [dragged, setDragged] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
@@ -387,29 +435,38 @@ function SidebarPicker({
     setDrop(null);
   };
   return (
-    <div
-      data-slot="sidebar-picker"
-      className="flex min-w-0 flex-wrap items-center gap-0.5"
-      data-tour={tour}
+    <nav
+      data-slot="sidebar-rail"
+      aria-label="Modules"
+      className={cn("flex min-h-0 flex-col items-center gap-1", className)}
     >
-      {items.map(({ id, label, icon, hint, detail, dot = false }) => {
-        const selected = id === selectedId;
-        const dropHere = drop?.id === id ? drop : null;
-        return (
-          <HintTooltip
-            key={id}
-            label={detail ? `${label} · ${detail}` : label}
-            hint={hint}
-            disabled={selected || dragged !== null}
-            // Above it are the title bar and the window's buttons.
-            side="bottom"
-          >
-            <button
-              type="button"
-              aria-label={label}
-              aria-current={selected ? "page" : undefined}
+      <div data-tour={tour} className="flex flex-col items-center gap-1">
+        {items.map(({ id, label, icon, hint, dot }) => {
+          const dropHere = drop?.id === id ? drop : null;
+          return (
+            <SidebarRailButton
+              key={id}
+              label={label}
+              hint={hint}
+              icon={
+                <>
+                  {icon}
+                  {dropHere ? (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "pointer-events-none absolute inset-x-1.5 h-0.5 rounded-full bg-primary",
+                        dropHere.after ? "-bottom-0.5" : "-top-0.5",
+                      )}
+                    />
+                  ) : null}
+                </>
+              }
+              selected={id === selectedId}
+              dot={dot}
               onClick={() => onSelect(id)}
               {...itemProps}
+              className={cn(dragged === id && "opacity-40")}
               draggable={onMove ? true : undefined}
               onDragStart={
                 onMove
@@ -428,7 +485,7 @@ function SidebarPicker({
                   return;
                 }
                 const box = e.currentTarget.getBoundingClientRect();
-                setDrop({ id, after: e.clientX > box.left + box.width / 2 });
+                setDrop({ id, after: e.clientY > box.top + box.height / 2 });
               }}
               onDrop={(e) => {
                 if (!dragged) return;
@@ -437,53 +494,12 @@ function SidebarPicker({
                 endDrag();
               }}
               onDragEnd={endDrag}
-              className={cn(
-                "relative flex h-8 min-w-0 shrink-0 cursor-pointer items-center rounded-lg px-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                selected
-                  ? "max-w-full shrink bg-sidebar-row-selected text-sidebar-foreground"
-                  : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-                dragged === id && "opacity-40",
-              )}
-            >
-              {dropHere ? (
-                <span
-                  aria-hidden
-                  className={cn(
-                    "pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-primary",
-                    dropHere.after ? "-right-0.5" : "-left-0.5",
-                  )}
-                />
-              ) : null}
-              <span className="relative flex size-5 shrink-0 items-center justify-center [&>svg]:size-4">
-                {icon}
-                {dot && !selected ? (
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "absolute -right-0.5 -top-0.5 size-2 rounded-full ring-2 ring-sidebar-surface",
-                      dot === "attention" ? "bg-warning" : "bg-sidebar-foreground",
-                    )}
-                  />
-                ) : null}
-              </span>
-              {/* Its width opens from nothing (a grid track 0fr → 1fr, its padding
-                  clipped while folded), and it fades in. */}
-              <span
-                aria-hidden
-                className={cn(
-                  "grid min-w-0 overflow-hidden transition-[grid-template-columns,opacity] duration-200 ease-out motion-reduce:transition-none",
-                  selected
-                    ? "grid-cols-[minmax(0,1fr)] opacity-100"
-                    : "grid-cols-[minmax(0,0fr)] opacity-0",
-                )}
-              >
-                <span className="truncate ps-2 pe-1">{label}</span>
-              </span>
-            </button>
-          </HintTooltip>
-        );
-      })}
-    </div>
+            />
+          );
+        })}
+      </div>
+      {footer ? <div className="mt-auto flex flex-col items-center gap-1">{footer}</div> : null}
+    </nav>
   );
 }
 
@@ -492,12 +508,13 @@ export {
   SidebarBadge,
   SidebarBody,
   SidebarCollapse,
-  SidebarPicker,
+  SidebarRail,
+  SidebarRailButton,
   SidebarRow,
   SidebarSection,
   SidebarSectionAction,
   SidebarSwitcher,
   sidebarRowClassName,
-  type SidebarPickerItem,
+  type SidebarRailItem,
   type SidebarSwitcherItem,
 };

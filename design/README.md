@@ -55,7 +55,7 @@ new component starts in `@otter/ui` when more than one screen will use it, else 
 | Alert / warning                                                                                     | `packages/ui/src/components/alert.tsx`                                                 |
 | EmptyState                                                                                          | `packages/ui/src/components/empty-state.tsx`                                           |
 | Command / commands, people, prompt · CommandItem                                                    | `packages/ui/src/components/command.tsx`, `apps/web/src/main/mail/command-palette.tsx` |
-| SidebarRow / default, selected · SidebarSection · SidebarPicker / mail, calendar, agent             | `packages/ui/src/components/sidebar.tsx`                                               |
+| SidebarRow / default, selected · SidebarSection · SidebarRail / mail, calendar, agent               | `packages/ui/src/components/sidebar.tsx`                                               |
 | Popover / event · Guest Row                                                                         | `packages/ui/src/components/popover.tsx`, `apps/web/src/main/calendar/event-panel.tsx` |
 | Message / read, unread, selected · Group Header · Date Divider · List Header · Message List         | `apps/web/src/main/mail/message-list.tsx`                                              |
 | Mail Sidebar · Sidebar Footer                                                                       | `apps/web/src/main/mail/app-sidebar.tsx`                                               |

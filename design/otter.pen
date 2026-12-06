@@ -7366,16 +7366,6 @@
                   "children": [
                     {
                       "type": "icon",
-                      "id": "NzIDI",
-                      "name": "Settings",
-                      "width": 16,
-                      "height": 16,
-                      "icon": "settings",
-                      "library": "lucide",
-                      "fill": "$muted-foreground"
-                    },
-                    {
-                      "type": "icon",
                       "id": "bnwiW",
                       "name": "Refresh",
                       "width": 16,
@@ -10645,23 +10635,6 @@
                       "gap": 1,
                       "children": [
                         {
-                          "id": "jEXqA",
-                          "type": "ref",
-                          "ref": "QNGI5",
-                          "variant": {
-                            "app": "mail"
-                          },
-                          "name": "App Switcher",
-                          "width": "fill_container"
-                        },
-                        {
-                          "type": "frame",
-                          "id": "a28Pa",
-                          "name": "Gap",
-                          "width": "fill_container",
-                          "height": 6
-                        },
-                        {
                           "id": "sLDeO",
                           "type": "ref",
                           "ref": "lIxY1",
@@ -12634,16 +12607,6 @@
                   ],
                   "children": [
                     {
-                      "id": "U6wOt",
-                      "type": "ref",
-                      "ref": "QNGI5",
-                      "variant": {
-                        "app": "calendar"
-                      },
-                      "name": "App Switcher",
-                      "width": "fill_container"
-                    },
-                    {
                       "type": "frame",
                       "id": "bR5WV",
                       "name": "Gap",
@@ -14022,16 +13985,6 @@
                   ],
                   "children": [
                     {
-                      "id": "JDM6c",
-                      "type": "ref",
-                      "ref": "QNGI5",
-                      "variant": {
-                        "app": "agent"
-                      },
-                      "name": "App Switcher",
-                      "width": "fill_container"
-                    },
-                    {
                       "type": "frame",
                       "id": "D7B6T",
                       "name": "Gap",
@@ -14392,7 +14345,7 @@
             {
               "type": "frame",
               "id": "A1xnU",
-              "name": "App Switcher · mail / calendar",
+              "name": "Rail · mail / calendar / agent",
               "layout": "vertical",
               "gap": 12,
               "children": [
@@ -14401,7 +14354,7 @@
                   "id": "vQdgT",
                   "name": "Label",
                   "fill": "$faint-foreground",
-                  "content": "SidebarPicker · mail / calendar",
+                  "content": "SidebarRail · mail / calendar / agent",
                   "fontFamily": "$font-sans",
                   "fontSize": 12,
                   "fontWeight": "500"
@@ -14409,7 +14362,7 @@
                 {
                   "type": "variants",
                   "id": "QNGI5",
-                  "name": "SidebarPicker",
+                  "name": "SidebarRail",
                   "reusable": {
                     "app": [
                       "mail",
@@ -14424,300 +14377,474 @@
                     4,
                     4
                   ],
-                  "layout": "vertical",
                   "gap": 8,
                   "padding": 12,
                   "children": [
                     {
                       "type": "frame",
-                      "id": "u5y7h",
-                      "name": "SidebarPicker / mail",
+                      "id": "voKWe",
+                      "name": "SidebarRail / mail",
                       "reusable": {
                         "app": "mail"
                       },
-                      "width": 204,
-                      "height": 34,
-                      "gap": "$space-3.5",
+                      "width": 52,
+                      "height": 480,
                       "padding": [
                         0,
-                        "$space-2"
+                        0,
+                        "$space-2",
+                        0
                       ],
-                      "alignItems": "center",
                       "children": [
                         {
-                          "type": "icon",
-                          "id": "hPOMc",
-                          "name": "Agents",
-                          "width": 15,
-                          "height": 15,
-                          "icon": "send",
-                          "library": "lucide",
-                          "fill": "$faint-foreground"
-                        },
-                        {
                           "type": "frame",
-                          "id": "instX",
-                          "name": "Mail",
-                          "fill": "$accent-surface",
-                          "cornerRadius": "$radius-md",
-                          "gap": "$space-1.5",
-                          "padding": [
-                            5,
-                            "$space-2.5"
-                          ],
+                          "id": "y5Dqz",
+                          "name": "Modules",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-1",
                           "alignItems": "center",
                           "children": [
                             {
-                              "type": "icon",
-                              "id": "i7przq",
-                              "name": "Icon",
-                              "width": 14,
-                              "height": 14,
-                              "icon": "mail",
-                              "library": "lucide",
-                              "fill": "$foreground"
+                              "type": "frame",
+                              "id": "mkW40",
+                              "name": "mail",
+                              "width": 36,
+                              "height": 36,
+                              "fill": "$sidebar-row-selected",
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "HEk13",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "mail",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-foreground"
+                                }
+                              ]
                             },
                             {
-                              "type": "text",
-                              "id": "D1IXc",
-                              "name": "Label",
-                              "fill": "$foreground",
-                              "content": "Mail",
-                              "fontFamily": "$font-sans",
-                              "fontSize": "$text-body",
-                              "fontWeight": "500"
+                              "type": "frame",
+                              "id": "Ip5F9",
+                              "name": "calendar",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "nsW6n",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "calendar",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Xv3Zt",
+                              "name": "folder",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "J6nuUO",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "folder",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "ZUNE2",
+                              "name": "send",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "cmJZH",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "send",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "GkOm7",
+                              "name": "Spacer",
+                              "width": 1,
+                              "height": "fill_container"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "L8zma9",
+                              "name": "settings",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "aASi5",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "settings",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
                             }
                           ]
                         },
                         {
-                          "type": "icon",
-                          "id": "q8isg",
-                          "name": "Calendar",
-                          "width": 15,
-                          "height": 15,
-                          "icon": "calendar",
-                          "library": "lucide",
-                          "fill": "$faint-foreground"
-                        },
-                        {
-                          "type": "icon",
-                          "id": "B3gvyv",
-                          "name": "Drive",
-                          "width": 15,
-                          "height": 15,
-                          "icon": "folder",
-                          "library": "lucide",
-                          "fill": "$faint-foreground"
+                          "type": "frame",
+                          "id": "xj2gw",
+                          "name": "Line",
+                          "width": 1,
+                          "height": "fill_container",
+                          "fill": "$sidebar-line"
                         }
                       ]
                     },
                     {
                       "type": "frame",
-                      "id": "Ye3rP",
-                      "name": "SidebarPicker / calendar",
+                      "id": "PeXtF",
+                      "name": "SidebarRail / calendar",
                       "reusable": {
                         "app": "calendar"
                       },
-                      "width": 204,
-                      "height": 34,
-                      "gap": "$space-3.5",
+                      "width": 52,
+                      "height": 480,
                       "padding": [
                         0,
-                        "$space-2"
+                        0,
+                        "$space-2",
+                        0
                       ],
-                      "alignItems": "center",
                       "children": [
                         {
-                          "type": "icon",
-                          "id": "e3nIec",
-                          "name": "Agents",
-                          "width": 15,
-                          "height": 15,
-                          "icon": "send",
-                          "library": "lucide",
-                          "fill": "$faint-foreground"
-                        },
-                        {
                           "type": "frame",
-                          "id": "NBgfe",
-                          "name": "Mail",
-                          "width": 15,
-                          "height": 15,
-                          "layout": "none",
-                          "children": [
-                            {
-                              "type": "icon",
-                              "id": "xBakA",
-                              "x": 0,
-                              "y": 0,
-                              "name": "Icon",
-                              "width": 15,
-                              "height": 15,
-                              "icon": "mail",
-                              "library": "lucide",
-                              "fill": "$faint-foreground"
-                            },
-                            {
-                              "type": "ellipse",
-                              "id": "WSlrV",
-                              "x": 11,
-                              "y": -2,
-                              "name": "Unread dot",
-                              "fill": "$foreground",
-                              "width": 6,
-                              "height": 6
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
-                          "id": "gmcf6",
-                          "name": "Calendar",
-                          "fill": "$accent-surface",
-                          "cornerRadius": "$radius-md",
-                          "gap": "$space-1.5",
-                          "padding": [
-                            5,
-                            "$space-2.5"
-                          ],
+                          "id": "GOmxM",
+                          "name": "Modules",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-1",
                           "alignItems": "center",
                           "children": [
                             {
-                              "type": "icon",
-                              "id": "KT3Jb",
-                              "name": "Icon",
-                              "width": 14,
-                              "height": 14,
-                              "icon": "calendar",
-                              "library": "lucide",
-                              "fill": "$foreground"
+                              "type": "frame",
+                              "id": "sI6vL",
+                              "name": "mail",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "CXXz7",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "mail",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
                             },
                             {
-                              "type": "text",
-                              "id": "bmOJh",
-                              "name": "Label",
-                              "fill": "$foreground",
-                              "content": "Calendar",
-                              "fontFamily": "$font-sans",
-                              "fontSize": "$text-body",
-                              "fontWeight": "500"
+                              "type": "frame",
+                              "id": "gbPHu",
+                              "name": "calendar",
+                              "width": 36,
+                              "height": 36,
+                              "fill": "$sidebar-row-selected",
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "jqC5x",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "calendar",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-foreground"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "a1afp",
+                              "name": "folder",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "mpLMo",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "folder",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "wWQ6U",
+                              "name": "send",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "QF2fe",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "send",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "o5JMsM",
+                              "name": "Spacer",
+                              "width": 1,
+                              "height": "fill_container"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "pmFYL",
+                              "name": "settings",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "G2LSj",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "settings",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
                             }
                           ]
                         },
                         {
-                          "type": "icon",
-                          "id": "t632pe",
-                          "name": "Drive",
-                          "width": 15,
-                          "height": 15,
-                          "icon": "folder",
-                          "library": "lucide",
-                          "fill": "$faint-foreground"
+                          "type": "frame",
+                          "id": "PSch5",
+                          "name": "Line",
+                          "width": 1,
+                          "height": "fill_container",
+                          "fill": "$sidebar-line"
                         }
                       ]
                     },
                     {
                       "type": "frame",
-                      "id": "J0mvQ",
-                      "name": "SidebarPicker / agent",
+                      "id": "j8xFw",
+                      "name": "SidebarRail / agent",
                       "reusable": {
                         "app": "agent"
                       },
-                      "width": 204,
-                      "height": 34,
-                      "gap": "$space-3.5",
+                      "width": 52,
+                      "height": 480,
                       "padding": [
                         0,
-                        "$space-2"
+                        0,
+                        "$space-2",
+                        0
                       ],
-                      "alignItems": "center",
                       "children": [
                         {
                           "type": "frame",
-                          "id": "q0v6s0",
-                          "name": "Agents",
-                          "fill": "$accent-surface",
-                          "cornerRadius": "$radius-md",
-                          "gap": "$space-1.5",
-                          "padding": [
-                            5,
-                            10
-                          ],
+                          "id": "A0mPY",
+                          "name": "Modules",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-1",
                           "alignItems": "center",
                           "children": [
                             {
-                              "type": "icon",
-                              "id": "x4mXSX",
-                              "name": "Icon",
-                              "width": 14,
-                              "height": 14,
-                              "icon": "send",
-                              "library": "lucide",
-                              "fill": "$foreground"
+                              "type": "frame",
+                              "id": "AnLNh",
+                              "name": "mail",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "MEMqh",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "mail",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
                             },
                             {
-                              "type": "text",
-                              "id": "GE2oG",
-                              "name": "Label",
-                              "fill": "$foreground",
-                              "content": "Agent",
-                              "fontFamily": "$font-sans",
-                              "fontSize": "$text-body",
-                              "fontWeight": "500"
+                              "type": "frame",
+                              "id": "Mmbrn",
+                              "name": "calendar",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "LYgp6",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "calendar",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "hrf0v",
+                              "name": "folder",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "ywSek",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "folder",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "vh4HO",
+                              "name": "send",
+                              "width": 36,
+                              "height": 36,
+                              "fill": "$sidebar-row-selected",
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "BDpbR",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "send",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-foreground"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "qVBNc",
+                              "name": "Spacer",
+                              "width": 1,
+                              "height": "fill_container"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "LgVrm",
+                              "name": "settings",
+                              "width": 36,
+                              "height": 36,
+                              "cornerRadius": "$radius-xl",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "vOTK8",
+                                  "name": "Icon",
+                                  "width": 18,
+                                  "height": 18,
+                                  "icon": "settings",
+                                  "library": "lucide",
+                                  "fill": "$sidebar-muted-foreground"
+                                }
+                              ]
                             }
                           ]
                         },
                         {
                           "type": "frame",
-                          "id": "ThVVL",
-                          "name": "Mail",
-                          "width": 15,
-                          "height": 15,
-                          "layout": "none",
-                          "children": [
-                            {
-                              "type": "icon",
-                              "id": "nTZDx",
-                              "x": 0,
-                              "y": 0,
-                              "name": "Icon",
-                              "width": 15,
-                              "height": 15,
-                              "icon": "mail",
-                              "library": "lucide",
-                              "fill": "$faint-foreground"
-                            },
-                            {
-                              "type": "ellipse",
-                              "id": "chr5J",
-                              "x": 11,
-                              "y": -2,
-                              "name": "Unread dot",
-                              "fill": "$foreground",
-                              "width": 6,
-                              "height": 6
-                            }
-                          ]
-                        },
-                        {
-                          "type": "icon",
-                          "id": "mdHRY",
-                          "name": "Calendar",
-                          "width": 15,
-                          "height": 15,
-                          "icon": "calendar",
-                          "library": "lucide",
-                          "fill": "$faint-foreground"
-                        },
-                        {
-                          "type": "icon",
-                          "id": "k16hW",
-                          "name": "Drive",
-                          "width": 15,
-                          "height": 15,
-                          "icon": "folder",
-                          "library": "lucide",
-                          "fill": "$faint-foreground"
+                          "id": "qf9ZQ",
+                          "name": "Line",
+                          "width": 1,
+                          "height": "fill_container",
+                          "fill": "$sidebar-line"
                         }
                       ]
                     }
@@ -19539,6 +19666,16 @@
                       ],
                       "children": [
                         {
+                          "id": "Gw3T1",
+                          "type": "ref",
+                          "ref": "QNGI5",
+                          "variant": {
+                            "app": "mail"
+                          },
+                          "name": "Rail",
+                          "height": "fill_container"
+                        },
+                        {
                           "id": "BpaxH",
                           "type": "ref",
                           "ref": "BnNQN",
@@ -19806,6 +19943,16 @@
                       ],
                       "children": [
                         {
+                          "id": "js6Tz",
+                          "type": "ref",
+                          "ref": "QNGI5",
+                          "variant": {
+                            "app": "calendar"
+                          },
+                          "name": "Rail",
+                          "height": "fill_container"
+                        },
+                        {
                           "id": "uyJGg",
                           "type": "ref",
                           "ref": "IuQJy",
@@ -20019,6 +20166,16 @@
                         0
                       ],
                       "children": [
+                        {
+                          "id": "BvvoM",
+                          "type": "ref",
+                          "ref": "QNGI5",
+                          "variant": {
+                            "app": "agent"
+                          },
+                          "name": "Rail",
+                          "height": "fill_container"
+                        },
                         {
                           "id": "iGHO3",
                           "type": "ref",

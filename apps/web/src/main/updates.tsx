@@ -4,7 +4,7 @@ import { openLink } from "@otter/browser/ui/store";
 
 import {
   ArrowDownIcon,
-  ArrowUpIcon,
+  DownloadIcon,
   ArrowUpRightIcon,
   ExternalLinkIcon,
   RotateCwIcon,
@@ -61,7 +61,8 @@ export function UpdateNotifier() {
     } else if (state.status === "downloading" || state.status === "downloaded") {
       manualCheck.current = false;
       toast.info(`Otter ${state.availableVersion} is on its way`, {
-        description: "It's downloading; the sidebar offers a restart when it's ready.",
+        description:
+          "It's downloading; the button above Settings restarts into it when it's ready.",
       });
     }
   }, [state]);
@@ -155,7 +156,7 @@ export function UpdateButton() {
             note: "It will try again later. Click to try now.",
             act: () => void updates.download(),
           }
-        : { label: "Downloading", title: "Downloading update", act: null };
+        : { label: "Downloading", title: `Downloading update · ${percent}%`, act: null };
 
   return (
     <Popover
@@ -168,28 +169,17 @@ export function UpdateButton() {
         openOnHover
         delay={200}
         closeDelay={150}
-        aria-label={status === "error" && !manualUrl ? "Retry the update" : undefined}
+        aria-label={step.label}
         onClick={step.act ?? undefined}
-        className="relative ml-1 flex h-8 min-w-0 flex-1 cursor-pointer items-center rounded-pill bg-sidebar-control-surface in-data-window-glass:glass-platter pl-3 text-xs text-sidebar-foreground outline-none transition-[opacity,translate] duration-300 ease-out before:absolute before:inset-0 before:rounded-full hover:before:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-focus-ring starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
+        className="no-drag relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl text-sidebar-muted-foreground outline-none transition-[opacity,scale] duration-300 ease-out hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-focus-ring starting:scale-75 starting:opacity-0 motion-reduce:transition-none"
       >
-        <span
-          className={cn(
-            "relative min-w-0 flex-1 truncate text-left",
-            status === "error" && !manualUrl && "text-destructive",
-          )}
-        >
-          {step.label}
-          {status === "downloading" ? (
-            <span className="text-muted-foreground tabular-nums"> {percent}%</span>
-          ) : null}
-        </span>
-        <span className="relative grid size-8 shrink-0 place-items-center">
+        <span className="relative grid size-7 place-items-center">
           <UpdateGlyph status={manualUrl ? "manual" : status} percent={percent} />
         </span>
       </PopoverTrigger>
       <PopoverPopup
-        side="top"
-        align="start"
+        side="right"
+        align="end"
         sideOffset={8}
         collisionAvoidance={{ fallbackAxisSide: "none" }}
         width="md"
@@ -212,8 +202,8 @@ function UpdateGlyph({
 }) {
   if (status === "downloaded") {
     return (
-      <span className="grid size-5 place-items-center rounded-full bg-primary text-primary-foreground transition-[scale,opacity] duration-300 ease-out starting:scale-50 starting:opacity-0 motion-reduce:transition-none">
-        <ArrowUpIcon className="size-3" strokeWidth={2.75} />
+      <span className="grid size-7 place-items-center rounded-full bg-sidebar-foreground text-sidebar-surface transition-[scale,opacity] duration-300 ease-out starting:scale-50 starting:opacity-0 motion-reduce:transition-none">
+        <DownloadIcon className="size-4" strokeWidth={2.25} />
       </span>
     );
   }

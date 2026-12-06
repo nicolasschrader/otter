@@ -1,35 +1,11 @@
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
-import {
-  CalendarDaysIcon,
-  GlobeIcon,
-  ArchiveIcon,
-  ArchiveXIcon,
-  BookmarkIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  ClockIcon,
-  FileIcon,
-  InboxIcon,
-  MailIcon,
-  MailsIcon,
-  SendIcon,
-  Settings2Icon,
-  SquarePenIcon,
-  StarIcon,
-  FlagIcon,
-  TagIcon,
-  Trash2Icon,
-} from "lucide-react";
-import { AgentIcon } from "../agent/agent-icon";
+import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, GlobeIcon } from "lucide-react";
 import { useQueries } from "@tanstack/react-query";
 import { customFolderRules } from "@otter/client/mail/custom-mailboxes";
 import { mailApi } from "@otter/client/mail/api";
 import { queryKeys, useAllAccountLabels, useCombinedCounts } from "@otter/client/mail/hooks";
-import { allWorkspaces } from "../extensions/workspaces";
-import { useRecentlyViewed, type RecentIcon } from "../recently-viewed";
-import { OtterCalendarIcon } from "./app-icons";
 import type { MailAccount, MailLabel } from "@otter/client/mail/types";
 import { tabDetail, tabLook, tabName, type MailboxTab } from "../mailboxes";
 import type { KeybindingCommand } from "../keybindings/commands";
@@ -39,83 +15,6 @@ import { canStepHistory } from "../history-steps";
 import { IconButton } from "@otter/ui/components/button";
 import { HintTooltip } from "@otter/ui/components/tooltip";
 import { cn } from "@otter/ui/lib/utils";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@otter/ui/components/dropdown-menu";
-
-export function recentIcon(icon: RecentIcon): ComponentType<{ className?: string }> | undefined {
-  if (icon.startsWith("workspace:"))
-    return allWorkspaces().find((w) => `workspace:${w.id}` === icon)?.Icon;
-  return RECENT_ICONS[icon as Exclude<RecentIcon, `workspace:${string}`>];
-}
-
-const RECENT_ICONS: Record<
-  Exclude<RecentIcon, `workspace:${string}`>,
-  ComponentType<{ className?: string }>
-> = {
-  inbox: InboxIcon,
-  starred: StarIcon,
-  flagged: FlagIcon,
-  sent: SendIcon,
-  drafts: FileIcon,
-  important: BookmarkIcon,
-  allmail: MailsIcon,
-  archive: ArchiveIcon,
-  junk: ArchiveXIcon,
-  trash: Trash2Icon,
-  label: TagIcon,
-  conversation: MailIcon,
-  settings: Settings2Icon,
-  compose: SquarePenIcon,
-  chat: AgentIcon,
-  calendar: OtterCalendarIcon,
-};
-
-function RecentlyViewedMenu() {
-  const { navigate } = useRouter();
-  const places = useRecentlyViewed();
-  return (
-    <DropdownMenu>
-      <HintTooltip label="Recently viewed">
-        <DropdownMenuTrigger
-          render={<IconButton label="Recently viewed" className="no-drag pointer-events-auto" />}
-        >
-          <ClockIcon className="size-4" />
-        </DropdownMenuTrigger>
-      </HintTooltip>
-      <DropdownMenuContent align="start" className="w-[26rem]">
-        <DropdownMenuLabel>Recently viewed</DropdownMenuLabel>
-        {places.length === 0 ? (
-          <p className="px-2.5 pb-2 pt-1 text-sm text-muted-foreground">
-            Conversations and mailboxes you open show up here.
-          </p>
-        ) : (
-          places.map((place) => {
-            const Icon = recentIcon(place.icon) ?? MailIcon;
-            return (
-              <DropdownMenuItem
-                key={place.href}
-                onClick={() => void navigate({ href: place.href })}
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <span className="w-28 shrink-0 truncate text-muted-foreground">
-                    {place.context}
-                  </span>
-                  <Icon className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 truncate">{place.title}</span>
-                </span>
-              </DropdownMenuItem>
-            );
-          })
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
 
 export function HistoryControls() {
   const { history } = useRouter();
@@ -127,7 +26,6 @@ export function HistoryControls() {
   if (!features.historyButtons) return null;
   return (
     <div className="flex items-center gap-1">
-      <RecentlyViewedMenu />
       <HintTooltip label="Back">
         <IconButton
           label="Back"
@@ -216,7 +114,15 @@ export function SidebarControl({
           <PaneIcon side="left" open={sidebarOpen} className="size-4" />
         </IconButton>
       </HintTooltip>
-      <HistoryControls />
+      {/* At the open sidebar's right edge (ChatGPT's), else after the toggle. */}
+      <div
+        className={cn(
+          sidebarOpen &&
+            "fixed top-0 left-[calc(var(--workspace-rail-width)+var(--workspace-frame-inset)+var(--workspace-sidebar-width)-var(--workspace-history-controls-width)-0.5rem)] flex h-(--workspace-topbar-height) items-center",
+        )}
+      >
+        <HistoryControls />
+      </div>
     </div>
   );
 }
@@ -303,8 +209,8 @@ export function TitlebarInset() {
       className={cn(
         "shrink-0",
         features.historyButtons
-          ? "w-[max(0px,calc(var(--workspace-titlebar-content-left)+var(--workspace-history-controls-width)-1rem-var(--workspace-frame-inset)))]"
-          : "w-[max(0px,calc(var(--workspace-titlebar-content-left)-1rem-var(--workspace-frame-inset)))]",
+          ? "w-[max(0px,calc(var(--workspace-titlebar-content-left)+var(--workspace-history-controls-width)-1rem-var(--workspace-rail-width)-var(--workspace-frame-inset)))]"
+          : "w-[max(0px,calc(var(--workspace-titlebar-content-left)-1rem-var(--workspace-rail-width)-var(--workspace-frame-inset)))]",
       )}
     />
   );

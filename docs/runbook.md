@@ -61,7 +61,7 @@ the Google and GitHub settings that go with these URLs. D1 migrations run before
 3. Both build the Apple Silicon DMG + ZIP and Linux .debs (x64, arm64). Nightlies are GitHub
    prereleases; only stable changes GitHub's latest release and bumps package versions on main.
 4. Settings → General selects Stable or Nightly on this computer. Installed apps update
-   themselves ("Restart to update" in the sidebar), and their icon follows the installed build.
+   themselves ("Restart to update" at the foot of the left rail), and their icon follows the installed build.
 5. The same run deploys the web app: a nightly once its checks pass, beside the desktop builds
    (job "Deploy the web app (nightly)"), to the `otter-mail-site-nightly` Worker; stable after
    the GitHub Release (job "Deploy the web app") to `otter-mail-site` (otter.otterware.app). Both answer at otter.otterware.app, so they share the browser's cache
