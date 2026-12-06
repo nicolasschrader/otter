@@ -19,7 +19,7 @@
     "bench:desktop": "node scripts/bench-desktop.ts",
     "bench:mobile:mail": "node scripts/bench-mobile-mail.ts",
     "build:translator": "node scripts/build-translator.ts",
-    "build:notifier": "node scripts/build-notifier.ts",
+    "build:addons": "node scripts/build-addon.ts",
     "icons:export": "node scripts/export-brand-icons.ts",
     "dev:mobile:agents": "pnpm --filter @otter/agents-mobile ios",
     "dev:mobile:agents:fake": "EXPO_PUBLIC_OTTER_DATA=fake pnpm --filter @otter/agents-mobile ios",

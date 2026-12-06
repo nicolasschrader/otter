@@ -54,7 +54,6 @@ import { CiteSelectionButton, useCitations } from "./chat-cite";
 import { DomFind } from "./chat-find";
 import { ChatTitle } from "./chat-title";
 import { ChatView } from "./chat-view";
-import { DitherBackdrop } from "../mail/dither-backdrop";
 import { FilePreview } from "../mail/attachment-preview";
 import { MessageReader } from "../mail/message-reader";
 import { PanelTab } from "../mail/panel-tab";
@@ -316,13 +315,6 @@ export function ChatWorkspace({
   const pageTabs = allPages.filter((t) => t.chatId === chatId);
 
   const blank = !convo || isBlank(convo);
-  // Kept after the first send, so the backdrop can fade out under the chat.
-  const [backdropShown, setBackdropShown] = useState(blank);
-  const [backdropChat, setBackdropChat] = useState(chatId);
-  if (backdropChat !== chatId) {
-    setBackdropChat(chatId);
-    setBackdropShown(blank);
-  } else if (blank && !backdropShown) setBackdropShown(true);
   const openDetail = (tab: ChatTab) => {
     if (tab.ref.kind === "page" && !features.browser) {
       window.open(tab.ref.url, "_blank", "noopener");
@@ -368,25 +360,11 @@ export function ChatWorkspace({
           panelPresent
             ? cn("shrink", sliding, panelOpen ? "min-w-[300px] grow-0" : "min-w-0 grow")
             : "min-w-0 flex-1",
-          blank &&
-            "[--chat-composer-blur:var(--glass-blur)] [--chat-composer-surface:color-mix(in_srgb,var(--canvas)_62%,transparent)]",
         )}
       >
-        {backdropShown ? (
-          <DitherBackdrop
-            key={chatId}
-            className={cn(
-              "transition-opacity duration-700 ease-out",
-              blank ? "opacity-100" : "opacity-0",
-            )}
-            onTransitionEnd={() => {
-              if (!blank) setBackdropShown(false);
-            }}
-          />
-        ) : null}
         {chat}
         {/* data-toolbar: the window's own drag strip steps back, so it can't swallow the tabs' clicks.
-            A new chat has no title of its own: its bar floats over the backdrop. After the
+            A new chat has no title of its own: its bar floats over the empty chat. After the
             transcript in the page (first on screen): Electron's drag regions go in page order,
             and the transcript's, scrolled up under the bar, would otherwise cut it out. */}
         <div

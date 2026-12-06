@@ -153,7 +153,7 @@ export function EventPanel({
         visibility: place ? "visible" : "hidden",
       }}
       className={cn(
-        "absolute z-40 border border-border/70 [background:linear-gradient(var(--popover),var(--popover)),var(--canvas)] flex max-h-[calc(100%-16px)] flex-col overflow-y-auto rounded-xl text-foreground shadow-overlay animate-calendar-fade motion-reduce:animate-none margin:border-overlay-edge",
+        "dropdown-glass absolute z-40 flex max-h-[calc(100%-16px)] flex-col overflow-y-auto rounded-xl text-foreground shadow-overlay animate-calendar-fade motion-reduce:animate-none",
         placed && "transition-[left,top] duration-150 ease-out",
       )}
     >

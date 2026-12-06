@@ -1134,7 +1134,7 @@ function ImageAttachmentTile({
           type="button"
           onClick={save}
           aria-label={`Download ${attachment.filename}`}
-          className="absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-lg bg-black/60 text-white opacity-0 hover:bg-black/80 focus-visible:opacity-100 group-hover:opacity-100"
+          className="surface-glass absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-pill text-foreground opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
         >
           <DownloadIcon className="size-3.5" />
         </button>

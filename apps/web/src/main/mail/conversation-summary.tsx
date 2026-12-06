@@ -60,10 +60,7 @@ export function ConversationSummary({
 
   return (
     <div
-      className={cn(
-        "w-64 rounded-2xl border border-foreground/10 bg-popover text-foreground shadow-[0_16px_40px_-22px_rgb(0_0_0/45%)] margin:shadow-none margin:border-overlay-edge",
-        className,
-      )}
+      className={cn("dropdown-glass w-64 rounded-2xl text-foreground shadow-overlay", className)}
     >
       {/* Where it lives, and how long it's run. */}
       <div className="flex items-start gap-2 px-4 pb-3 pt-3.5">

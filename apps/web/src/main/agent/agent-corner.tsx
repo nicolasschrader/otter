@@ -79,7 +79,8 @@ function setClearance(svg: SVGSVGElement, height: number) {
 /**
  * A notch cut from the cards' bottom-right corner, round what sits there (`right-1 bottom-1`,
  * `width` by `height`): the agent's button, or its window in the button's place. Without a
- * size, `drawNotch` sizes it.
+ * size, `drawNotch` sizes it. Over the Mac's glass it isn't drawn, and only keeps the panes'
+ * clearance.
  */
 export function Notch({
   width,
@@ -111,7 +112,8 @@ export function Notch({
       aria-hidden
       width={shape?.w ?? 0}
       height={shape?.h ?? 0}
-      className="pointer-events-none absolute right-0 bottom-0 z-40 overflow-visible"
+      // Over the Mac's glass a cut in the card can't show the glass: what sits there floats.
+      className="pointer-events-none absolute right-0 bottom-0 z-40 overflow-visible in-data-window-glass:invisible"
     >
       <path d={shape?.fill} className="fill-sidebar-surface" />
       <path
@@ -158,7 +160,7 @@ export function AgentCorner({ onOpen }: { onOpen: () => void }) {
           data-tour="chats"
           onClick={onOpen}
           style={{ width: BUTTON, height: BUTTON }}
-          className="absolute right-1 bottom-1 z-40 flex cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="absolute right-1 bottom-1 z-40 flex cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus-ring in-data-window-glass:surface-glass in-data-window-glass:right-3 in-data-window-glass:bottom-3 in-data-window-glass:rounded-pill"
         >
           <AgentIcon className="size-4" />
           {thread ? (

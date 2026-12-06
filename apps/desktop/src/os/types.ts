@@ -27,7 +27,8 @@ export interface HostOS {
   modifierKey: "metaKey" | "ctrlKey";
 
   mainWindowOptions(): BrowserWindowConstructorOptions;
-  windowFollowsTheme(win: BrowserWindow): void;
+  /** What a window needs once made: its background following the theme, or the Mac's glass. */
+  prepareWindow(win: BrowserWindow): void;
   applicationMenu(items: AppMenuItems): MenuItemConstructorOptions[];
 
   /** Whether this launch was the login item's: the app then starts in the background. */

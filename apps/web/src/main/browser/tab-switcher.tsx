@@ -50,7 +50,7 @@ export function TabSwitcher({
       tabIndex={-1}
       className="fixed inset-0 z-50 flex items-center justify-center p-6 outline-none"
     >
-      <div className="flex max-h-full max-w-[min(100%,60rem)] flex-wrap justify-center gap-1 overflow-y-auto rounded-2xl border border-border bg-popover/95 p-2 shadow-xl backdrop-blur [scrollbar-width:none]">
+      <div className="dropdown-glass flex max-h-full max-w-[min(100%,60rem)] flex-wrap justify-center gap-1 overflow-y-auto rounded-2xl p-2 shadow-overlay [scrollbar-width:none]">
         {tabs.map((tab, i) => {
           const thumbnail =
             tab === HOME || tab.pageId === undefined ? null : thumbnails[tab.pageId];

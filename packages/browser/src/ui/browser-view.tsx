@@ -441,7 +441,7 @@ function AddressBar({
       {suggestions.length > 0 ? (
         <div
           role="listbox"
-          className="absolute top-full right-0 left-0 z-30 mt-1 flex flex-col rounded-xl border border-border bg-popover p-1 shadow-lg"
+          className="dropdown-glass absolute top-full right-0 left-0 z-30 mt-1 flex flex-col rounded-xl p-1 shadow-overlay"
         >
           {suggestions.map((s, i) => (
             <button

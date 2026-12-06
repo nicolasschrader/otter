@@ -282,7 +282,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "glass-opacity",
     title: "Glass opacity",
     pane: "appearance",
-    searchTerms: ["transparency blur translucent menus dialogs solid"],
+    searchTerms: ["transparency blur translucent menus dialogs solid window liquid glass vibrancy"],
   },
   {
     id: "font-size",

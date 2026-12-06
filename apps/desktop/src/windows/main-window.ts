@@ -118,7 +118,7 @@ function createAppWindow(
   windows.push(win);
   keys.set(win, key);
   trackFrame(frameKey(key), win);
-  hostOS.windowFollowsTheme(win);
+  hostOS.prepareWindow(win);
   openLinksExternally(win);
   addContextMenu(win);
   attachBrowser(win);
@@ -130,8 +130,8 @@ function createAppWindow(
   win.on("leave-full-screen", sendFullScreen);
   win.webContents.on("did-finish-load", sendFullScreen);
 
-  // Shown at once in the theme's background, not after the page's first paint: the window is
-  // there as the app launches, and the page draws into it.
+  // Shown at once, in the theme's background or the Mac's glass, not after the page's first
+  // paint: the window is there as the app launches, and the page draws into it.
   if (maximized && !hidden) win.maximize();
   else if (!hidden) win.show();
   // The last window hides instead of closing: its page follows the agents' chats,

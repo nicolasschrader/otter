@@ -67,12 +67,6 @@ https://github.com/mozilla/pdf.js, Apache-2.0, Copyright Mozilla and individual 
 `apps/web/src/main/mail/pdf-viewer.css` is the text layer of `pdfjs-dist/web/pdf_viewer.css`,
 modified.
 
-## A sea otter shows its grizzle
-
-https://www.usgs.gov/media/images/a-sea-otter-shows-its-grizzle, by Joseph Tomoleoni, Western
-Ecological Research Center, U.S. Geological Survey. Public domain. The picture behind a new chat
-(`apps/web/src/main/assets/agent-otter.jpg`, resized).
-
 ## Inter
 
 https://github.com/rsms/inter, SIL Open Font License 1.1, Copyright (c) 2016 The Inter Project

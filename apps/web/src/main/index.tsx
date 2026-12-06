@@ -23,6 +23,10 @@ if (!window.desktopBridge) {
 
 document.documentElement.dataset.windowControls =
   window.desktopBridge.features.windowControls ?? "none";
+document.documentElement.toggleAttribute(
+  "data-window-glass",
+  window.desktopBridge.features.windowGlass,
+);
 window.desktopBridge.on("window:fullScreen", (fullScreen: unknown) => {
   document.documentElement.toggleAttribute("data-full-screen", fullScreen === true);
 });

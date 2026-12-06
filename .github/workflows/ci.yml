@@ -91,7 +91,7 @@ jobs:
             );
             const hermesChanged = match(/^(extensions\/hermes\/gateway\/|\.github\/workflows\/ci\.yml$)/);
             const packageChanged = match(
-              /^(scripts\/(build-desktop-artifact|build-translator|build-notifier|notarize-mac|upload-sourcemaps)\.ts$|native\/|apps\/desktop\/(package\.json$|resources\/)|\.github\/actions\/(select-xcode|setup)\/|\.github\/workflows\/ci\.yml$)/,
+              /^(scripts\/(build-desktop-artifact|build-translator|build-addon|notarize-mac|upload-sourcemaps)\.ts$|native\/|apps\/desktop\/(package\.json$|resources\/)|\.github\/actions\/(select-xcode|setup)\/|\.github\/workflows\/ci\.yml$)/,
             );
             const iosRequested = isManual && process.env.MANUAL_IOS === 'true';
 

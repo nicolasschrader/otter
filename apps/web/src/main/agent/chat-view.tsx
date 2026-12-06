@@ -324,7 +324,7 @@ export function ChatView({
                     {...props}
                     type="button"
                     aria-label="Jump to latest"
-                    className="surface-glass absolute bottom-3 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-border/40 text-muted-foreground shadow-sm hover:text-foreground margin:shadow-none"
+                    className="surface-glass absolute bottom-3 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
                   >
                     <ArrowDownIcon className="size-3.5" />
                   </button>

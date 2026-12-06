@@ -15,7 +15,7 @@ import { Textarea } from "@otter/ui/components/textarea";
 import { cn } from "@otter/ui/lib/utils";
 
 export const COMPOSER_SURFACE =
-  "rounded-3xl border border-(--chat-composer-outline) bg-(--chat-composer-surface) backdrop-blur-(--chat-composer-blur) shadow-composer transition-colors focus-within:border-input/70 dark:border-transparent dark:shadow-none dark:inset-shadow-2xs dark:inset-shadow-(color:--chat-composer-highlight) dark:focus-within:border-transparent margin:inset-shadow-none margin:shadow-none";
+  "rounded-3xl border border-(--chat-composer-outline) bg-(--chat-composer-surface) shadow-composer transition-colors focus-within:border-input/70 dark:border-transparent dark:shadow-none dark:inset-shadow-2xs dark:inset-shadow-(color:--chat-composer-highlight) dark:focus-within:border-transparent margin:inset-shadow-none margin:shadow-none";
 
 export function ComposerCard({
   onSend,

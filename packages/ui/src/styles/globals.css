@@ -275,10 +275,44 @@
   }
 }
 
+/* Liquid Glass, after Apple's (macOS 26): a blur that keeps what's behind vivid, an edge that
+   catches the light (--glass-rim) and a lift. The rim goes in Tailwind's inset shadow and the
+   lift in its shadow, so a shadow utility on the same element adds to them instead of erasing
+   them. A floating control's: a toolbar of buttons, a round button over content. */
 @utility surface-glass {
-  background: color-mix(in srgb, var(--canvas) var(--glass-opacity), transparent);
+  background: color-mix(in srgb, var(--popover) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  --tw-inset-shadow: var(--glass-rim);
+  --tw-shadow: var(--glass-control-shadow);
+  box-shadow: var(--tw-inset-shadow), var(--tw-shadow);
+}
+/* A sidebar floating over the content (shown while it's hidden), as macOS 26 floats its own. */
+@utility sidebar-glass {
+  background: color-mix(in srgb, var(--sidebar-surface) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid var(--overlay-edge);
+  --tw-inset-shadow: var(--glass-rim);
+  --tw-shadow: var(--shadow-overlay);
+  box-shadow: var(--tw-inset-shadow), var(--tw-shadow);
+}
+/* A card or control set on the Mac's glass (a sidebar's): a clear platter with the glass's lit
+   edge, as a surface would show as a slab over it. Margin's stay its own solid ones. */
+@utility glass-platter {
+  background: color-mix(in srgb, var(--popover) 35%, transparent);
+  border-color: transparent;
+  --tw-inset-shadow: var(--glass-rim);
+  box-shadow: var(--tw-inset-shadow), var(--tw-shadow, 0 0 #0000);
+  :where([data-design="margin"]) & {
+    background: var(--card);
+    border-color: var(--border);
+  }
+}
+/* The window's frame (the sidebar's surface round the cards): solid, or over the Mac's Liquid
+   Glass (html[data-window-glass]) as see-through as Glass opacity. */
+@utility bg-frame {
+  background: color-mix(in srgb, var(--sidebar-surface) var(--frame-opacity), transparent);
 }
 @utility dropdown-glass {
   background: color-mix(
@@ -289,13 +323,17 @@
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   border: 1px solid var(--overlay-edge);
+  --tw-inset-shadow: var(--glass-rim);
+  box-shadow: var(--tw-inset-shadow), var(--tw-shadow, 0 0 #0000);
 }
 @utility dialog-glass {
   background: color-mix(in srgb, var(--canvas) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   border-color: var(--overlay-edge);
-  box-shadow: var(--shadow-dialog);
+  --tw-inset-shadow: var(--glass-rim);
+  --tw-shadow: var(--shadow-dialog);
+  box-shadow: var(--tw-inset-shadow), var(--tw-shadow);
 }
 /* What you read (subjects, titles, an agent's prose, drafts): the interface
    font, unless the theme's design sets a reading face. */
@@ -305,7 +343,8 @@
 }
 /* A menu's, popover's or panel's lift off the page. */
 @utility shadow-overlay {
-  box-shadow: var(--shadow-overlay);
+  --tw-shadow: var(--shadow-overlay);
+  box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-shadow);
 }
 @utility dialog-backdrop {
   background: color-mix(in srgb, var(--canvas) 60%, transparent);

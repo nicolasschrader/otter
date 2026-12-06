@@ -6,7 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { parseArgs } from "node:util";
 
-import { buildNotifier, notifierAddonPath } from "./build-notifier.ts";
+import { ADDONS, addonPath, buildAddon } from "./build-addon.ts";
 import { buildTranslator, findTranslatorBinary, repoRoot } from "./build-translator.ts";
 import { SENTRY_PROJECTS, uploadSourcemaps } from "./upload-sourcemaps.ts";
 import { isNightlyVersion } from "../packages/shared/src/release-channel.ts";
@@ -253,7 +253,7 @@ export function createBuildConfig(options: {
       executableName: MAC_BUNDLE_NAME,
       extraResources: [
         { from: "bin/translator", to: "bin/translator" },
-        { from: "bin/notifier.node", to: "bin/notifier.node" },
+        ...ADDONS.map((name) => ({ from: `bin/${name}.node`, to: `bin/${name}.node` })),
         { from: "resources/InfoPlist.strings", to: "en.lproj/InfoPlist.strings" },
       ],
       target: options.target === "dmg" ? ["dmg", "zip"] : ["zip"],
@@ -467,10 +467,12 @@ async function main(): Promise<void> {
     });
   }
   const translatorBinary = mac ? resolveTranslatorBinary(options) : null;
-  let notifierAddon = notifierAddonPath;
-  if (mac && (!options.skipBuild || !NodeFS.existsSync(notifierAddon))) {
-    log("Building native/notifier (arm64)...");
-    notifierAddon = buildNotifier();
+  if (mac) {
+    for (const name of ADDONS) {
+      if (options.skipBuild && NodeFS.existsSync(addonPath(name))) continue;
+      log(`Building native/${name} (arm64)...`);
+      buildAddon(name);
+    }
   }
   if (web) {
     await web;
@@ -510,7 +512,11 @@ async function main(): Promise<void> {
     NodeFS.copyFileSync(translatorBinary, NodePath.join(stageDir, "bin", "translator"));
     NodeFS.chmodSync(NodePath.join(stageDir, "bin", "translator"), 0o755);
   }
-  if (mac) NodeFS.copyFileSync(notifierAddon, NodePath.join(stageDir, "bin", "notifier.node"));
+  if (mac) {
+    for (const name of ADDONS) {
+      NodeFS.copyFileSync(addonPath(name), NodePath.join(stageDir, "bin", `${name}.node`));
+    }
+  }
 
   let entitlementsPath: string | undefined;
   let entitlementsInheritPath: string | undefined;

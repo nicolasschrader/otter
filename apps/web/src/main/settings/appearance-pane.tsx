@@ -1,7 +1,6 @@
 import { useLatest } from "@otter/client/use-latest";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { toast } from "@otter/ui/components/toast";
-import { openLink } from "@otter/browser/ui/store";
 import type { NativeThemeInfo } from "@otter/contracts";
 import {
   CopyIcon,
@@ -59,6 +58,7 @@ import {
 import { searchableSetting } from "./settings-search";
 import { MessageListSettings } from "./message-list-settings";
 import { CalendarLookSection } from "./calendar-pane";
+import { features } from "../features";
 import { cn } from "@otter/ui/lib/utils";
 import {
   DropdownMenu,
@@ -763,13 +763,17 @@ export function AppearancePane() {
           label="Contrast"
           description="Adjust the contrast of text and borders across the app."
         />
-        {/* Margin's overlays are always solid. */}
+        {/* Margin's overlays and frame are always solid. */}
         {design !== "margin" ? (
           <PercentSettingRow
             setting={GLASS_OPACITY}
             searchId="glass-opacity"
             label="Glass opacity"
-            description="Higher values make menus, popovers and dialogs more solid."
+            description={
+              features.windowGlass
+                ? "Higher values make menus, popovers, dialogs and the window's glass more solid."
+                : "Higher values make menus, popovers and dialogs more solid."
+            }
           />
         ) : null}
         <FontSizeRow id={searchableSetting("font-size").id} />
@@ -808,19 +812,6 @@ export function AppearancePane() {
 
       <MessageListSettings />
       <CalendarLookSection />
-      <p className="px-4 text-xs text-muted-foreground">
-        The sea otter behind a new chat is{" "}
-        <button
-          type="button"
-          className="cursor-pointer underline underline-offset-2 outline-none hover:text-foreground focus-visible:text-foreground"
-          onClick={() =>
-            openLink("https://www.usgs.gov/media/images/a-sea-otter-shows-its-grizzle")
-          }
-        >
-          A sea otter shows its grizzle
-        </button>{" "}
-        by Joseph Tomoleoni, U.S. Geological Survey. Public domain.
-      </p>
     </SettingsPageContainer>
   );
 }
