@@ -269,23 +269,19 @@ const SERVICE_ICONS: Record<ResourceKind, ComponentType<{ className?: string }>>
 
 const DriveIcon = (props: { className?: string }) => <WorkspaceIcon id="drive" {...props} />;
 
-/** A row's services as icons, dimmed while off. */
+/** The services a row's account is used for, as icons; those turned off aren't shown. */
 function ServiceIcons({
   services,
 }: {
   services: { label: string; Icon: ComponentType<{ className?: string }>; on: boolean }[];
 }) {
+  const on = services.filter((s) => s.on);
   return (
     <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
-      {services.map(({ label, Icon, on }) => (
-        <Icon key={label} aria-hidden className={cn("size-3.5", !on && "opacity-30")} />
+      {on.map(({ label, Icon }) => (
+        <Icon key={label} aria-hidden className="size-3.5" />
       ))}
-      <span className="sr-only">
-        {services
-          .filter((s) => s.on)
-          .map((s) => s.label)
-          .join(", ") || "Nothing turned on"}
-      </span>
+      <span className="sr-only">{on.map((s) => s.label).join(", ") || "Nothing turned on"}</span>
     </span>
   );
 }
@@ -543,7 +539,7 @@ function AccountRow({ account, onOpen }: { account: MailAccount; onOpen: () => v
             ) : null}
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-body leading-[18px] text-muted-foreground">
-            {grantsService(account, "mail") ? (
+            {isOn("mail") ? (
               <StatusText status={status} className="shrink-0" />
             ) : (
               <SignInState account={account} />
@@ -563,6 +559,7 @@ function AccountRow({ account, onOpen }: { account: MailAccount; onOpen: () => v
 }
 
 function AccountPage({ account }: { account: MailAccount }) {
+  const mailOn = useServices(account).isOn("mail");
   const removeAccount = useRemoveAccount();
   const navigate = useNavigate();
   const sync = useSyncStatusOnly(account.id);
@@ -600,13 +597,7 @@ function AccountPage({ account }: { account: MailAccount }) {
         <SettingsRow
           id={searchableSetting("mailbox-status").id}
           title="Status"
-          description={
-            grantsService(account, "mail") ? (
-              <StatusText status={status} />
-            ) : (
-              <SignInState account={account} />
-            )
-          }
+          description={mailOn ? <StatusText status={status} /> : <SignInState account={account} />}
           control={
             needsSignIn(account, sync.data) && signsInWithPassword(account) ? (
               <ImapPasswordForm account={account} />
@@ -618,7 +609,7 @@ function AccountPage({ account }: { account: MailAccount }) {
                 {sync.data?.error && !signsInWithPassword(account) ? (
                   <SignInAgainButton account={account} label="Sign in again" />
                 ) : null}
-                {grantsService(account, "mail") ? (
+                {mailOn ? (
                   <Button size="sm" disabled={syncing || sync.data?.syncing} onClick={syncNow}>
                     <RotateCwIcon
                       className={cn("size-3.5", (syncing || sync.data?.syncing) && "animate-spin")}
