@@ -3,73 +3,13 @@ import {
   ConfirmationDialog,
   Host,
   Menu,
-  Picker,
   RNHostView,
   Text as SwiftText,
 } from "@expo/ui/swift-ui";
-import {
-  accessibilityLabel as label,
-  disabled as disabledModifier,
-  font,
-  labelsHidden,
-  pickerStyle,
-  tag,
-  tint,
-} from "@expo/ui/swift-ui/modifiers";
-import type { PickerRowProps } from "@otter/mobile/extension-kit";
-import { Icon, type IconName } from "@otter/ui-native/components/icon";
-import { SettingsCell } from "@otter/ui-native/components/settings";
-import { Text } from "@otter/ui-native/components/text";
+import { accessibilityLabel as label, tint } from "@expo/ui/swift-ui/modifiers";
+import type { IconName } from "@otter/ui-native/components/icon";
 import { useTheme } from "@otter/ui-native/theme";
 import { useState, type ReactElement } from "react";
-import { View } from "react-native";
-
-/** A row choosing among a few, in the system's menu, as SettingsKit.swift's menu `Picker`s. */
-export function PickerRow({
-  title,
-  icon,
-  value,
-  options,
-  onChange,
-  disabled,
-}: PickerRowProps & { icon?: IconName }) {
-  const theme = useTheme();
-  return (
-    <View style={{ opacity: disabled ? 0.4 : 1 }}>
-      <SettingsCell>
-        {icon ? (
-          <View style={{ width: 24, alignItems: "center" }}>
-            <Icon name={icon} size={19} color="foreground" />
-          </View>
-        ) : null}
-        <Text size="base" numberOfLines={1} style={{ flexShrink: 0 }}>
-          {title}
-        </Text>
-        <View style={{ flex: 1 }} />
-        <Host matchContents colorScheme={theme.scheme}>
-          <Picker
-            label={title}
-            selection={value}
-            onSelectionChange={(next: string) => onChange(next)}
-            modifiers={[
-              pickerStyle("menu"),
-              labelsHidden(),
-              tint(theme.colors.mutedForeground),
-              font({ family: theme.fonts.sans, size: theme.text.base.fontSize }),
-              disabledModifier(Boolean(disabled)),
-            ]}
-          >
-            {options.map((o) => (
-              <SwiftText key={o.value} modifiers={[tag(o.value)]}>
-                {o.label}
-              </SwiftText>
-            ))}
-          </Picker>
-        </Host>
-      </SettingsCell>
-    </View>
-  );
-}
 
 export type MenuAction = {
   title: string;

@@ -48,7 +48,7 @@ export function LanguagesScreen() {
           />
         ))}
       </SettingsSection>
-      <SettingsSection title="Add" headline>
+      <SettingsSection title="Add">
         {Object.keys(languages)
           .filter((code) => !read.includes(code))
           .map((code) => (

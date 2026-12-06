@@ -4,22 +4,10 @@ import {
   setSyncedPreference,
   type SyncedKey,
 } from "@otter/client/preferences";
-import { setSchemePreference } from "@otter/ui-native/theme";
 import { useSyncExternalStore } from "react";
 
 export function usePreference(key: SyncedKey) {
   return useSyncExternalStore(onSyncedPreferenceChange, () => getSyncedPreference(key));
-}
-
-export function followColorScheme() {
-  const apply = () => {
-    const value = getSyncedPreference("otter:theme-source");
-    setSchemePreference(value === "light" || value === "dark" ? value : "system");
-  };
-  apply();
-  return onSyncedPreferenceChange((key) => {
-    if (key === "otter:theme-source") apply();
-  });
 }
 
 export type MailboxArrangement = { order: string[]; off: string[] };

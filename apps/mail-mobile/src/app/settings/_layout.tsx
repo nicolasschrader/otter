@@ -8,8 +8,10 @@ export default function SettingsLayout() {
   return (
     <Stack screenOptions={stackOptions}>
       <Stack.Screen name="index" options={{ title: "Settings" }} />
+      <Stack.Screen name="mail" options={{ title: "Mail" }} />
       <Stack.Screen name="mailboxes" options={{ title: "Mailboxes" }} />
-      <Stack.Screen name="mailbox" options={{ title: "Mailbox" }} />
+      <Stack.Screen name="mailbox" options={{ title: "Account" }} />
+      <Stack.Screen name="add-account" options={{ title: "Add account" }} />
       <Stack.Screen name="languages" options={{ title: "Languages I read" }} />
       <Stack.Screen name="licenses" options={{ title: "Open-source licenses" }} />
       <Stack.Screen name="account" options={{ title: "Otter account" }} />

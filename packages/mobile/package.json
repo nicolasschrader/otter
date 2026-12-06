@@ -2,10 +2,11 @@
   "name": "@otter/mobile",
   "version": "0.1.0",
   "private": true,
-  "description": "What both iPhone apps share to host core: its Platform on iOS, the bridge the screens call it through, @otter/client's host, and the native module (Swift) behind them.",
+  "description": "What both iPhone apps share: core hosted on iOS (its Platform, the bridge the screens call it through, @otter/client's host, the native module in Swift behind them), and the Settings pages both apps show.",
   "type": "module",
   "exports": {
-    "./*": "./src/*.ts"
+    "./*": "./src/*.ts",
+    "./settings/*": "./src/settings/*.tsx"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -16,6 +17,7 @@
     "@otter/contracts": "workspace:*",
     "@otter/core": "workspace:*",
     "@otter/shared": "workspace:*",
+    "@otter/ui-native": "workspace:*",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.8",
     "expo-file-system": "~58.0.14",
@@ -27,14 +29,20 @@
     "posthog-react-native": "4.87.0"
   },
   "devDependencies": {
+    "@shopify/flash-list": "2.3.2",
+    "@tanstack/react-query": "catalog:",
     "@types/react": "catalog:",
     "expo": "catalog:",
+    "expo-web-browser": "~58.1.0",
     "react": "catalog:",
     "react-native": "catalog:",
     "typescript": "catalog:"
   },
   "peerDependencies": {
+    "@shopify/flash-list": "*",
+    "@tanstack/react-query": "*",
     "expo": "*",
+    "expo-web-browser": "*",
     "react": "*",
     "react-native": "*"
   }

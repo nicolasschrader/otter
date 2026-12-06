@@ -1,6 +1,5 @@
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { memberName } from "@otter/client/mail/custom-mailboxes";
-import { demo } from "@otter/mobile/demo";
 import {
   SettingsPage,
   SettingsRow,
@@ -33,13 +32,6 @@ export function MailboxesScreen() {
             }
           />
         ))}
-        {demo ? null : (
-          <SettingsRow
-            icon="plus"
-            title="Manage connections"
-            onPress={() => router.push("/settings/account")}
-          />
-        )}
       </SettingsSection>
       {customs.length > 0 ? (
         <SettingsSection

@@ -27,7 +27,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { ActionSheetIOS, Pressable, View } from "react-native";
 
-import { PickerRow } from "../settings/menus.tsx";
+import { PickerRow } from "@otter/ui-native/components/picker-row";
 
 const BASE = "https://drive.otterware.app";
 const ROLE_LABEL: Record<ShareRole | "owner", string> = {

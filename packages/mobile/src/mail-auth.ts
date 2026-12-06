@@ -84,7 +84,8 @@ export function mailGoogleAuth(): GoogleAuth {
       }
       const account: MailAccount = { ...existing, id: email, email, name, picture };
       await accountStore.addAccount(account);
-      return account;
+      // MailAuth.swift asks Google only for mail, and fails a sign-in that didn't allow it.
+      return { ...account, granted: ["mail"] };
     },
   };
 }

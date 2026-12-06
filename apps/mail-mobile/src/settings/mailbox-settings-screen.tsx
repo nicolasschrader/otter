@@ -4,8 +4,14 @@ import {
   getAccountDisplayName,
 } from "@otter/client/mail/account-style";
 import { signatureFor, withAliasMailbox } from "@otter/client/mail/alias-mailboxes";
-import { mailServerName } from "@otter/client/mail/capabilities";
-import { useUpdateAccount } from "@otter/client/mail/hooks";
+import { mailServerName, signInAgain } from "@otter/client/mail/capabilities";
+import {
+  useAddAccount,
+  useRemoveAccount,
+  useSignInImap,
+  useUpdateAccount,
+} from "@otter/client/mail/hooks";
+import type { MailAccount } from "@otter/client/mail/types";
 import { Button } from "@otter/ui-native/components/button";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
 import { SettingsField } from "@otter/ui-native/components/settings-field";
@@ -20,7 +26,7 @@ import { Text } from "@otter/ui-native/components/text";
 import { typeStyle, useTheme } from "@otter/ui-native/theme";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Alert, Pressable, TextInput, View } from "react-native";
 
 import { htmlToPlain, plainToHtml } from "../mail/compose-text.ts";
 import { mailFailure } from "../mail/mail-actions.tsx";
@@ -39,7 +45,6 @@ export function MailboxSettingsScreen() {
 
 function MailboxSettings({ mailbox, mailboxes }: { mailbox: Mailbox; mailboxes: Mailbox[] }) {
   const { account, look, alias } = mailbox;
-  const router = useRouter();
   const theme = useTheme();
   const updates = useUpdateAccount();
   const arrangement = useMailboxArrangement();
@@ -97,31 +102,21 @@ function MailboxSettings({ mailbox, mailboxes }: { mailbox: Mailbox; mailboxes: 
           title={mailServerName(account)}
           value={look.email}
         />
-        {account.signedOut && (
-          <SettingsRow
-            icon="exclamationmark.triangle"
-            title="Reconnect mailbox"
-            onPress={() => router.push("/settings/account")}
-          />
-        )}
-        <SettingsSwitchRow
-          title="Show mailbox"
-          value={mailbox.enabled}
-          disabled={locked}
-          onValueChange={(show) =>
-            setMailboxArrangement({
-              ...arrangement,
-              off: show
-                ? arrangement.off.filter((id) => id !== look.id)
-                : [...arrangement.off, look.id],
-            })
-          }
-        />
-        {index > 0 && <SettingsButton title="Move up" onPress={() => move(-1)} />}
-        {index < ids.length - 1 && <SettingsButton title="Move down" onPress={() => move(1)} />}
+        {alias ? <ShowSwitch mailbox={mailbox} locked={locked} /> : null}
       </SettingsSection>
-      {!alias && <MailboxNotifications account={account} />}
-      <SettingsSection title="Appearance" headline>
+      {alias ? null : (
+        <>
+          <SignInSection account={account} />
+          <SettingsSection
+            title="Services"
+            footer="Turned off, its mail isn't synced or shown, here and on your other devices."
+          >
+            <ShowSwitch mailbox={mailbox} locked={locked} title="Mail" icon="envelope" />
+          </SettingsSection>
+          <MailboxNotifications account={account} />
+        </>
+      )}
+      <SettingsSection title="Mailbox">
         <SettingsField placeholder="Mailbox name" value={name} onChangeText={setName} />
         <View style={{ flexDirection: "row", flexWrap: "wrap", padding: 10, gap: 5 }}>
           {ACCOUNT_COLOR_PALETTE.map((swatch) => (
@@ -146,8 +141,10 @@ function MailboxSettings({ mailbox, mailboxes }: { mailbox: Mailbox; mailboxes: 
             </Pressable>
           ))}
         </View>
+        {index > 0 && <SettingsButton title="Move up" onPress={() => move(-1)} />}
+        {index < ids.length - 1 && <SettingsButton title="Move down" onPress={() => move(1)} />}
       </SettingsSection>
-      <SettingsSection title="Signature" headline>
+      <SettingsSection title="Signature">
         <TextInput
           accessibilityLabel="Signature"
           placeholder="Signature"
@@ -171,7 +168,126 @@ function MailboxSettings({ mailbox, mailboxes }: { mailbox: Mailbox; mailboxes: 
           Saved
         </Text>
       )}
+      {alias ? null : <RemoveSection account={account} />}
     </SettingsPage>
+  );
+}
+
+/** Whether the mailbox is shown: an account's is its Mail service, on every device. */
+function ShowSwitch({
+  mailbox,
+  locked,
+  title = "Show mailbox",
+  icon,
+}: {
+  mailbox: Mailbox;
+  locked: boolean;
+  title?: string;
+  icon?: "envelope";
+}) {
+  const arrangement = useMailboxArrangement();
+  const id = mailbox.look.id;
+  return (
+    <SettingsSwitchRow
+      title={title}
+      icon={icon}
+      value={mailbox.enabled}
+      disabled={locked}
+      onValueChange={(show) =>
+        setMailboxArrangement({
+          ...arrangement,
+          off: show ? arrangement.off.filter((off) => off !== id) : [...arrangement.off, id],
+        })
+      }
+    />
+  );
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Whether this iPhone is signed in to the account, and signing in again: OAuth, or its password. */
+function SignInSection({ account }: { account: MailAccount }) {
+  const gmail = useAddAccount();
+  const outlook = useAddAccount("outlook");
+  const imap = useSignInImap();
+  const [password, setPassword] = useState<string | null>(null);
+  const busy = gmail.isPending || outlook.isPending || imap.isPending;
+  const onError = (error: unknown) => Alert.alert("Couldn't sign in", errorText(error));
+
+  const signIn = () => {
+    if (account.provider === "imap") setPassword("");
+    else
+      (account.provider === "outlook" ? outlook : gmail).mutate(signInAgain(account), { onError });
+  };
+
+  return (
+    <SettingsSection title="Sign-in">
+      <SettingsRow
+        icon={account.signedOut ? "exclamationmark.triangle" : "checkmark.circle"}
+        title="Status"
+        value={account.signedOut ? "Signed out" : "Signed in"}
+        chevron={false}
+      />
+      {password === null ? (
+        <SettingsButton
+          title={busy ? "Signing in…" : account.signedOut ? "Sign in" : "Sign in again"}
+          disabled={busy}
+          onPress={signIn}
+        />
+      ) : (
+        <>
+          <SettingsField
+            placeholder="Password"
+            value={password}
+            onChangeText={setPassword}
+            secret
+          />
+          <SettingsButton
+            title={imap.isPending ? "Checking…" : "Sign in"}
+            disabled={!password || imap.isPending}
+            onPress={() =>
+              imap.mutate(
+                { accountId: account.id, password },
+                { onSuccess: () => setPassword(null), onError },
+              )
+            }
+          />
+          <SettingsButton
+            title="Cancel"
+            disabled={imap.isPending}
+            onPress={() => setPassword(null)}
+          />
+        </>
+      )}
+    </SettingsSection>
+  );
+}
+
+function RemoveSection({ account }: { account: MailAccount }) {
+  const router = useRouter();
+  const remove = useRemoveAccount();
+  return (
+    <SettingsSection footer="Removes the account and its mail from Otter, on all your devices. Its mail stays with your mail provider.">
+      <SettingsButton
+        title="Remove account"
+        destructive
+        disabled={remove.isPending}
+        onPress={() =>
+          Alert.alert("Remove account?", account.email, [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Remove",
+              style: "destructive",
+              onPress: () =>
+                remove.mutate(account.id, {
+                  onSuccess: () => router.back(),
+                  onError: (error) => Alert.alert("Couldn't remove the account", errorText(error)),
+                }),
+            },
+          ])
+        }
+      />
+    </SettingsSection>
   );
 }
 
