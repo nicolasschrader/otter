@@ -23,8 +23,6 @@
     "APP_ORIGIN": "https://mail.otterware.app",
     // Otter's relay host, beside relay.mail.otterware.app (the relay's RELAY_HOSTS).
     "MAIL_HOSTS": "{\"https://relay.otterware.app\":{\"app\":\"https://otter.otterware.app\"}}",
-    "CODE_ORIGIN": "https://code.otterware.app",
-    "CODE_RELAY_ORIGIN": "https://relay.code.otterware.app",
     "DRIVE_ORIGIN": "https://drive.otterware.app",
     "SITE_ORIGIN": "https://otterware.app",
     "COOKIE_DOMAIN": "mail.otterware.app",

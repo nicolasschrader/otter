@@ -15,9 +15,12 @@ export function grantedServices(scope: string | undefined): ResourceKind[] | und
   const granted: Record<ResourceKind, string[]> = {
     mail: ["https://mail.google.com/", "Mail.ReadWrite"],
     calendar: [
+      "https://www.googleapis.com/auth/calendar.events",
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+      "https://www.googleapis.com/auth/calendar.freebusy",
+      // Sign-ins from before Otter asked for exactly the three above.
       "https://www.googleapis.com/auth/calendar.readonly",
       "https://www.googleapis.com/auth/calendar.events.owned",
-      "https://www.googleapis.com/auth/calendar.events",
       "https://www.googleapis.com/auth/calendar",
       "Calendars.ReadWrite",
     ],

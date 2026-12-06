@@ -2236,7 +2236,7 @@ describe("web app", () => {
       redirect: "manual",
     });
     const scope = new URL(response.headers.get("location")!).searchParams.get("scope")!;
-    expect(scope).toContain("calendar.readonly");
+    expect(scope).toContain("calendar.calendarlist.readonly");
     expect(scope).not.toContain("mail.google.com");
     expect(scope).not.toContain("gmail.");
   });

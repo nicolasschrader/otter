@@ -21,15 +21,14 @@ export function gmailScopes(services: readonly ResourceKind[] = ACCOUNT_SERVICES
       : []),
     ...(services.includes("calendar")
       ? [
-          // Answering invitations in place: events on calendars the user owns (the
-          // invitation's copy on their primary calendar). Tokens granted the broader
-          // calendar.events before work the same; older tokens lack both: RSVP then
-          // falls back to an email reply; re-adding the account upgrades it.
-          "https://www.googleapis.com/auth/calendar.events.owned",
-          // The calendar's list and every calendar on it (shared, followed: birthdays,
-          // holidays), and teammates' availability. Older tokens see only the primary
-          // calendar, and no teammates, until the mailbox signs in again.
-          "https://www.googleapis.com/auth/calendar.readonly",
+          // Events on any calendar the user can edit, shared ones too: create, change,
+          // delete, answer invitations in place, and their changes (events.watch).
+          "https://www.googleapis.com/auth/calendar.events",
+          // Every calendar on the user's list (shared, followed: birthdays, holidays),
+          // with its color and default reminders.
+          "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+          // Teammates' busy times (⌘P, saved teams: freeBusy.query).
+          "https://www.googleapis.com/auth/calendar.freebusy",
         ]
       : []),
   ];

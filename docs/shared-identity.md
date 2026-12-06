@@ -82,7 +82,7 @@ removes the app link and identity. Retrying partial failures is idempotent.
 
 `apps/otter-accounts-server` owns its deployment config, identity schema and tests. `apps/otter-server` owns
 Mail's profile projection and lifecycle adapter. `apps/otter-drive-server` configures its issuer.
-All three deploy as separate Cloudflare Workers; Otter Code still uses Clerk.
+All three deploy as separate Cloudflare Workers.
 
 Pause relay account requests with `IDENTITY_MODE=paused` while copying the auth tables into
 Accounts. Preserve auth secrets before import. Keep Accounts in `MAINTENANCE=true` until

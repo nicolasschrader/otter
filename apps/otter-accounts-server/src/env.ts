@@ -17,8 +17,6 @@ export interface Env {
   MAIL_PRIMARY_URL?: string;
   APP_ORIGIN: string;
   DRIVE_ORIGIN: string;
-  CODE_ORIGIN?: string;
-  CODE_RELAY_ORIGIN?: string;
   /** otterware.app, the apps' site: its nav asks whether this browser is signed in. */
   SITE_ORIGIN: string;
   COOKIE_DOMAIN?: string;
