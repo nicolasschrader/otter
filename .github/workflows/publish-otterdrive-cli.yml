@@ -1,0 +1,102 @@
+name: Publish CLI to npm
+
+# Bump apps/cli/package.json and merge: a version not yet on npm is published.
+# Run it by hand (`gh workflow run publish-cli.yml`) to retry a failed publish.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/cli/package.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: publish-otterdrive-cli
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Use an npm CLI with trusted publishing support
+        run: npm install --global npm@latest
+
+      - name: Check whether this version needs publishing
+        id: version
+        shell: bash
+        run: |
+          version="$(node -p "require('./apps/cli/package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if npm view "otterdrive@$version" version >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "otterdrive@$version is already published."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "otterdrive@$version will be published."
+          fi
+
+      - uses: pnpm/action-setup@v6.0.9
+        if: steps.version.outputs.publish == 'true'
+
+      - name: Install dependencies
+        if: steps.version.outputs.publish == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify CLI
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          pnpm --dir apps/cli typecheck
+          pnpm --dir apps/cli test
+          pnpm --dir apps/cli build
+
+      - name: Publish CLI
+        if: steps.version.outputs.publish == 'true'
+        working-directory: apps/cli
+        run: npm publish --access public
+
+      - name: Verify registry release
+        if: steps.version.outputs.publish == 'true'
+        shell: bash
+        run: |
+          expected="${{ steps.version.outputs.version }}"
+          # npm scans uploads before they become installable, which can take minutes.
+          for attempt in {1..90}; do
+            published="$(npm view "otterdrive@$expected" version --prefer-online 2>/dev/null || true)"
+            if [ "$published" = "$expected" ]; then
+              echo "Verified otterdrive@$expected on npm."
+              exit 0
+            fi
+            echo "Waiting for npm to make otterdrive@$expected available (attempt $attempt/90)."
+            sleep 10
+          done
+          echo "otterdrive@$expected was not visible on npm after 15 minutes." >&2
+          exit 1
+
+      - name: Ensure GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          tag="otterdrive-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "GitHub release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" \
+            --target "$GITHUB_SHA" \
+            --title "Otter Drive CLI v$version" \
+            --generate-notes \
+            --latest

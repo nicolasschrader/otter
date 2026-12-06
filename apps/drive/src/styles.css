@@ -1,0 +1,457 @@
+@import 'tailwindcss';
+/* Inter is only a fallback: macOS resolves -apple-system (SF) first. */
+@import '@fontsource-variable/inter';
+
+/* `dark:` follows the `dark` class on <html> (next-themes sets it before
+   first paint). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------------------
+ * Otter Mail's design system (itself Otter Code's, from T3 Code), in the
+ * palette Otter Mail starts everyone on: "Codex", the ChatGPT desktop app's
+ * neutral greys with no tint, the window chrome a step above the content,
+ * one monochrome action color (near-black in the light, white in the dark)
+ * and blue only for focus and links.
+ *
+ * Raw roles live on :root / .dark; the @theme inline block below exposes them
+ * as Tailwind utilities (bg-card, text-muted-foreground, border-input, …).
+ * Short names that read ambiguously (--background, --sidebar, --accent) are
+ * spelled out: canvas, sidebar-surface, accent-surface.
+ * ------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  /* Otter Mail's interface size: every rem in the app follows it. */
+  font-size: 14px;
+  --radius: 0.5rem;
+  --sidebar-content-inset: 0.5rem;
+  --sidebar-row-content-inset: 0.625rem;
+  /* Thin chrome, like Linear's. */
+  --workspace-topbar-height: 42px;
+  --workspace-titlebar-control-size: 1.75rem;
+  /* The rail of drives down the window's left edge (folder-rail.tsx), under
+     the title band; the panes start after it. */
+  --workspace-rail-width: 52px;
+  /* A browser tab has no traffic lights to clear: the sidebar toggle sits
+     over the rail. */
+  --workspace-controls-left: calc(
+    (var(--workspace-rail-width) - var(--workspace-titlebar-control-size)) / 2
+  );
+  --app-scrollbar-width: 6px;
+  --app-scrollbar-thumb: #d9d9d9;
+  --app-scrollbar-thumb-hover: #bdbdbd;
+  --glass-blur: 12px;
+  --glass-opacity: 80%;
+  --glass-saturation: 1.14;
+
+  --canvas: #ffffff;
+  --foreground: #0d0d0d;
+  --card: #ffffff;
+  --card-foreground: #0d0d0d;
+  --popover: #ffffff;
+  --popover-foreground: #0d0d0d;
+  --surface-raised: #f4f4f4;
+  --primary: #0d0d0d;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f4;
+  --secondary-foreground: #0d0d0d;
+  --muted: #f7f7f7;
+  --muted-foreground: #5d5d5d;
+  --placeholder: #8f8f8f;
+  --icon-muted: #7a7a7a;
+  --accent-surface: #f0f0f0;
+  --accent-surface-foreground: #0d0d0d;
+  --link: #0285ff;
+  --error: #e02e2a;
+  --error-foreground: #c4201c;
+  --error-surface: #fdecec;
+  --destructive: var(--error);
+  --destructive-foreground: var(--error-foreground);
+  --border: #e8e8e8;
+  --input: #d9d9d9;
+  --ring: #0285ff;
+  --info: #3b82f6;
+  --info-foreground: #1d4ed8;
+  --success: #10b981;
+  --success-foreground: #047857;
+  --warning: #e38c00;
+  --warning-foreground: #b35c00;
+  --warning-surface: #fdf4e6;
+  --sidebar-surface: #f9f9f9;
+  --sidebar-foreground: #0d0d0d;
+  --sidebar-muted-foreground: #6f6f6f;
+  --sidebar-control-surface: #ececec;
+  --sidebar-row-hover: #efefef;
+  --sidebar-row-active: #e8e8e8;
+  --sidebar-row-selected: #ececec;
+  --sidebar-line: #e8e8e8;
+  /* The sidebar's body in the panel: halfway from the frame's surface to
+     the canvas (ChatGPT's), so the rail stands apart. */
+  --sidebar-panel-surface: color-mix(
+    in srgb,
+    var(--sidebar-surface) 50%,
+    var(--canvas)
+  );
+  /* The panel's edge against the frame: the frame's surface a little of the
+     way to the text, so it shows in every theme. */
+  --panel-edge: color-mix(
+    in srgb,
+    var(--foreground) 5%,
+    var(--sidebar-surface)
+  );
+}
+
+.dark {
+  color-scheme: dark;
+  --app-scrollbar-thumb: #2f2f2f;
+  --app-scrollbar-thumb-hover: #3d3d3d;
+  --glass-blur: 16px;
+  --glass-saturation: 1.08;
+
+  --canvas: #181818;
+  --foreground: #ececec;
+  --card: #1c1c1c;
+  --card-foreground: #ececec;
+  --popover: #2d2d2d;
+  --popover-foreground: #ececec;
+  --surface-raised: #303030;
+  --primary: #ffffff;
+  --primary-foreground: #0d0d0d;
+  --secondary: #232323;
+  --secondary-foreground: #ececec;
+  --muted: #1f1f1f;
+  --muted-foreground: #a3a3a3;
+  --placeholder: #8a8a8a;
+  --icon-muted: #9a9a9a;
+  --accent-surface: #262626;
+  --accent-surface-foreground: #ececec;
+  --link: #339cff;
+  --error: #ff6b6b;
+  --error-foreground: #ff8a8a;
+  --error-surface: #3a1f1f;
+  --border: #2c2c2c;
+  --input: #3a3a3a;
+  --ring: #339cff;
+  --info-foreground: #60a5fa;
+  --success-foreground: #34d399;
+  --warning: #f5a524;
+  --warning-foreground: #ffc266;
+  --warning-surface: #35291a;
+  --sidebar-surface: #202020;
+  --sidebar-foreground: #ececec;
+  --sidebar-muted-foreground: #9a9a9a;
+  --sidebar-control-surface: #2e2e2e;
+  --sidebar-row-hover: #292929;
+  --sidebar-row-active: #333333;
+  --sidebar-row-selected: #2e2e2e;
+  --sidebar-line: #2a2a2a;
+}
+
+@theme {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable',
+    'Segoe UI', system-ui, sans-serif;
+  --font-mono:
+    ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Consolas,
+    'Liberation Mono', monospace;
+}
+
+@theme inline {
+  /* Two steps below text-xs for dense UI: metadata rows, badges, counters,
+     keyboard hints. 2xs is 11px, 3xs is 10px and the floor of the scale. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: calc(1 / 0.6875);
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: calc(0.875 / 0.625);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-skeleton: skeleton 2.4s infinite;
+  --animate-status-pulse: status-pulse 2s infinite;
+
+  --color-canvas: var(--canvas);
+  --color-background: var(--canvas);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-surface-raised: var(--surface-raised);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-placeholder: var(--placeholder);
+  --color-icon-muted: var(--icon-muted);
+  --color-accent-surface: var(--accent-surface);
+  --color-accent-surface-foreground: var(--accent-surface-foreground);
+  --color-link: var(--link);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-error: var(--error);
+  --color-error-foreground: var(--error-foreground);
+  --color-error-surface: var(--error-surface);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-surface: var(--warning-surface);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-focus-ring: var(--ring);
+  --color-sidebar-surface: var(--sidebar-surface);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted-foreground: var(--sidebar-muted-foreground);
+  --color-sidebar-control-surface: var(--sidebar-control-surface);
+  --color-sidebar-row-hover: var(--sidebar-row-hover);
+  --color-sidebar-row-active: var(--sidebar-row-active);
+  --color-sidebar-row-selected: var(--sidebar-row-selected);
+  --color-sidebar-line: var(--sidebar-line);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+
+  @keyframes skeleton {
+    0%,
+    42% {
+      opacity: 1;
+      animation-timing-function: steps(4);
+    }
+    50%,
+    92% {
+      opacity: 0.55;
+      animation-timing-function: steps(4);
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes status-pulse {
+    0%,
+    40% {
+      opacity: 1;
+      animation-timing-function: steps(6);
+    }
+    50%,
+    90% {
+      opacity: 0.5;
+      animation-timing-function: steps(6);
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+}
+
+/* Frosted surfaces (popovers, menus, floating bars, dialogs). */
+@utility surface-glass {
+  background: color-mix(
+    in srgb,
+    var(--canvas) var(--glass-opacity),
+    transparent
+  );
+  -webkit-backdrop-filter: blur(var(--glass-blur))
+    saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+@utility dropdown-glass {
+  background: color-mix(
+    in srgb,
+    var(--popover) 18%,
+    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
+  );
+  -webkit-backdrop-filter: blur(var(--glass-blur))
+    saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+@utility dialog-glass {
+  background: color-mix(
+    in srgb,
+    var(--canvas) var(--glass-opacity),
+    transparent
+  );
+  -webkit-backdrop-filter: blur(var(--glass-blur))
+    saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border-color: color-mix(in srgb, var(--foreground) 10%, transparent);
+  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
+}
+/* Dimmed, lightly blurred window behind a modal dialog. */
+@utility dialog-backdrop {
+  background: color-mix(in srgb, var(--canvas) 60%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+/* Fine paper grain over the window frame. */
+@utility surface-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 256px 256px;
+}
+/* A scroller whose rows fade out at both ends instead of being cut off by
+   what sits above and below it; its pt-3/pb-8 let the end rows scroll clear. */
+@utility scroll-fade-y {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 0.75rem,
+    black calc(100% - 2rem),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 0.75rem,
+    black calc(100% - 2rem),
+    transparent
+  );
+}
+
+@keyframes dialog-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dialog-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes dialog-pop-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+@keyframes dialog-pop-out {
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+/* Sign-in: the form settling in. */
+@keyframes onboarding-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+/* The sign-in page's field of documents, drifting. */
+@keyframes doc-field-slide {
+  to {
+    transform: translateX(-50%);
+  }
+}
+/* In-page tooltip entrance (see HintTooltip). */
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+.tooltip-in {
+  animation: tooltip-in 120ms ease-out;
+}
+
+/* Timestamps and counters keep tabular digits. */
+.te-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Slim scrollbars everywhere (6px thumb, no track). */
+::-webkit-scrollbar {
+  width: var(--app-scrollbar-width);
+  height: var(--app-scrollbar-width);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+/* Overlay-style, like Codex: the thumb shows while its scroller is hovered. */
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 3px;
+}
+:hover::-webkit-scrollbar-thumb {
+  background: var(--app-scrollbar-thumb);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--app-scrollbar-thumb-hover);
+}
+
+@layer base {
+  /* An app window: 13px system text, no page scroll, and no stray text
+     selection in the chrome (fields, secrets and documents opt back in). */
+  html,
+  body {
+    width: 100%;
+    height: 100%;
+    background: var(--sidebar-surface);
+    overscroll-behavior: none;
+  }
+  body {
+    min-width: 320px;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    color: var(--foreground);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    font-synthesis: none;
+  }
+
+  /* Borders default to the hairline role, as in Otter Code (Tailwind v4
+     would otherwise paint a bare `border` in the text color). */
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+
+  input,
+  textarea,
+  code,
+  [data-selectable] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /* Tailwind v4 resets buttons to the default cursor; every clickable
+     control in the app shows the pointer, like Otter Mail. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  a[href],
+  summary,
+  select,
+  label[for] {
+    cursor: pointer;
+  }
+}
+
+/* While a drag resizes a pane, the whole window keeps the resize cursor and
+   iframes stop swallowing the pointer. */
+body[data-resizing] {
+  cursor: col-resize;
+}
+body[data-resizing] iframe,
+body[data-resizing] [data-univer-host] {
+  pointer-events: none;
+}
