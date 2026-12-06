@@ -24,7 +24,7 @@
   --workspace-card-top: var(--workspace-topbar-height);
   --workspace-frame-inset: 0.25rem;
   /* The modules' rail, left of the frame. */
-  --workspace-rail-width: 3.25rem;
+  --workspace-rail-width: 52px;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
   --reading-width: none;
 }
@@ -42,13 +42,6 @@ html[data-window-controls="left"][data-full-screen] {
 html[data-window-controls="none"] {
   --workspace-topbar-height: 52px;
   --workspace-controls-left: calc(var(--workspace-frame-inset) + 0.75rem);
-  --sidebar-heading-inset: max(
-    var(--sidebar-row-content-inset),
-    calc(
-      var(--workspace-titlebar-content-left) - var(--workspace-rail-width) -
-        var(--workspace-frame-inset) - var(--sidebar-content-inset)
-    )
-  );
 }
 
 .message-list-group {

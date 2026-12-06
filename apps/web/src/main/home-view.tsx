@@ -1837,14 +1837,27 @@ function MailHome() {
         <div className="flex min-h-0 flex-1">
           <div
             data-app-sidebar=""
-            className="drag-region flex w-(--workspace-rail-width) shrink-0 flex-col text-sidebar-foreground"
+            className="drag-region relative flex w-(--workspace-rail-width) shrink-0 flex-col text-sidebar-foreground"
           >
+            {/* Hidden, the sidebar peeks from the window's left edge. */}
+            {sidebarOpen || settingsRoute ? null : (
+              <div
+                aria-hidden
+                onMouseEnter={() => sidebarPeek.hover(true)}
+                onMouseLeave={() => sidebarPeek.hover(false)}
+                onDragEnter={() => sidebarPeek.hover(true)}
+                className="absolute inset-y-0 left-0 z-30 w-1"
+              />
+            )}
             <div className="h-(--workspace-topbar-height) shrink-0" />
             <ModuleRail
               mode={composeOpen ? "mail" : mode}
               accounts={accounts}
               settingsOpen={settingsRoute !== null}
-              onMode={h.switchMode}
+              onMode={(next) => {
+                if (fullView) setHomeAt(revealed);
+                h.switchMode(next);
+              }}
               onOpenSettings={() => h.openSettings({ pane: lastPaneRef.current })}
             />
           </div>
@@ -2191,6 +2204,7 @@ function MailHome() {
       {/* Pinned titlebar toggles (T3 Code): same window spot whatever the panes do. */}
       <SidebarControl
         sidebarOpen={sidebarOpen}
+        historyAtSidebarEdge={sidebarOpen && !fullView}
         onToggleSidebar={toggleSidebar}
         onHover={sidebarOpen || settingsRoute ? undefined : sidebarPeek.hover}
       />

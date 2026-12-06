@@ -91,10 +91,13 @@ export function PaneIcon({
 
 export function SidebarControl({
   sidebarOpen,
+  historyAtSidebarEdge,
   onToggleSidebar,
   onHover,
 }: {
   sidebarOpen: boolean;
+  /** Not in full view, whose tabs fill the title bar. */
+  historyAtSidebarEdge: boolean;
   onToggleSidebar: () => void;
   onHover?: (inside: boolean) => void;
 }) {
@@ -117,7 +120,7 @@ export function SidebarControl({
       {/* At the open sidebar's right edge (ChatGPT's), else after the toggle. */}
       <div
         className={cn(
-          sidebarOpen &&
+          historyAtSidebarEdge &&
             "fixed top-0 left-[calc(var(--workspace-rail-width)+var(--workspace-frame-inset)+var(--workspace-sidebar-width)-var(--workspace-history-controls-width)-0.5rem)] flex h-(--workspace-topbar-height) items-center",
         )}
       >

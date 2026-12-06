@@ -169,7 +169,7 @@ export function UpdateButton() {
         openOnHover
         delay={200}
         closeDelay={150}
-        aria-label={step.label}
+        aria-label={status === "error" && !manualUrl ? "Retry the update" : step.label}
         onClick={step.act ?? undefined}
         className="no-drag relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl text-sidebar-muted-foreground outline-none transition-[opacity,scale] duration-300 ease-out hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-focus-ring starting:scale-75 starting:opacity-0 motion-reduce:transition-none"
       >
