@@ -19,6 +19,8 @@ module.exports = (config) => {
       ...new Set([...(ios.entitlements?.["com.apple.security.application-groups"] ?? []), group]),
     ],
     "keychain-access-groups": ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"],
+    // Apple granted the default mail app capability to the App Store app's ID only.
+    ...(environment === "production" && { "com.apple.developer.mail-client": true }),
   };
   ios.infoPlist = {
     ...ios.infoPlist,
