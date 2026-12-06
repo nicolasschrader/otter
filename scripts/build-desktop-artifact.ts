@@ -19,8 +19,8 @@ const LINUX_NAME = "otter-mail";
 const MAINTAINER = "Christophe Kafrouni <chris.kafrouni@gmail.com>";
 const DEFAULT_UPDATE_REPOSITORY = "otterware-app/otter";
 
-const desktopDir = NodePath.join(repoRoot, "apps", "desktop");
-const webDir = NodePath.join(repoRoot, "apps", "web");
+const desktopDir = NodePath.join(repoRoot, "apps", "otter-desktop");
+const webDir = NodePath.join(repoRoot, "apps", "otter-web");
 const vpBin = NodePath.join(repoRoot, "node_modules", ".bin", "vp");
 const electronBuilderBin = NodePath.join(desktopDir, "node_modules", ".bin", "electron-builder");
 const NOTICES = ["LICENSE", "THIRD_PARTY_NOTICES.md"];
