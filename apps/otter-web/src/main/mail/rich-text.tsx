@@ -147,7 +147,6 @@ export const RichTextArea = forwardRef<
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [styleMenu, setStyleMenu] = useState<"size" | "color" | null>(null);
-  const editorDomRef = useRef<HTMLElement | null>(null);
   const onTextChangeRef = useLatest(onTextChange);
   const onBlurRef = useLatest(onBlur);
 
@@ -194,14 +193,15 @@ export const RichTextArea = forwardRef<
     focus: () => editor.commands.focus(),
   }));
 
-  useEffect(() => {
-    editorDomRef.current = editor.view.dom;
-  }, [editor]);
+  const editorDom = () => (editor.isDestroyed ? null : editor.view.dom);
 
   const seededRef = useRef(false);
   const signatureRef = useRef<string | undefined>(undefined);
   const emitChangeForEffect = useLatest(emitChange);
   useEffect(() => {
+    // useEditor destroys an editor made in a render that took over a tick to commit, and
+    // hands over a new one on the next render; leave seeding to that one.
+    if (editor.isDestroyed) return;
     const signatureChanged = signatureHTML !== signatureRef.current;
     signatureRef.current = signatureHTML;
     const block = findSignature(editor);
@@ -380,7 +380,7 @@ export const RichTextArea = forwardRef<
               </ToolBtn>
             }
           />
-          <PopoverPopup align="start" padding="compact" finalFocus={editorDomRef}>
+          <PopoverPopup align="start" padding="compact" finalFocus={editorDom}>
             <div className="flex w-32 flex-col">
               {TEXT_SIZES.map(({ label, size, preview }) => (
                 <button
@@ -426,7 +426,7 @@ export const RichTextArea = forwardRef<
               </ToolBtn>
             }
           />
-          <PopoverPopup align="start" padding="compact" finalFocus={editorDomRef}>
+          <PopoverPopup align="start" padding="compact" finalFocus={editorDom}>
             <div className="flex w-36 flex-col text-sm">
               <button type="button" className={menuItem} onClick={() => applyColor(null)}>
                 <span className="size-3.5 rounded-full border border-border bg-foreground" />
