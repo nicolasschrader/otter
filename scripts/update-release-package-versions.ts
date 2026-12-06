@@ -6,7 +6,10 @@ import * as NodeURL from "node:url";
 import { parseArgs } from "node:util";
 
 const repoRoot = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
-export const RELEASE_PACKAGE_FILES = ["apps/desktop/package.json", "apps/web/package.json"];
+export const RELEASE_PACKAGE_FILES = [
+  "apps/otter-desktop/package.json",
+  "apps/otter-web/package.json",
+];
 
 export function updateReleasePackageVersions(version: string, root = repoRoot): string[] {
   const changed: string[] = [];

@@ -24,7 +24,7 @@ const { values } = parseArgs({
   },
 });
 
-const project = NodePath.resolve(import.meta.dirname, "../apps/mail-mobile");
+const project = NodePath.resolve(import.meta.dirname, "../apps/otter-mail-mobile");
 const ios = NodePath.join(project, "ios");
 const app = NodePath.join(ios, "build/Build/Products/Release-iphonesimulator/OtterMail.app");
 const RESULT = "Documents/fake-mail-benchmark/benchmark-result.json";

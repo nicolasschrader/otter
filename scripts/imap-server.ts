@@ -5,7 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 
-import { otterHome } from "../apps/desktop/scripts/dev-home.mjs";
+import { otterHome } from "../apps/otter-desktop/scripts/dev-home.mjs";
 import type { DemoImapMailbox } from "../packages/contracts/src/demo.ts";
 
 const repoRoot = NodePath.resolve(import.meta.dirname, "..");

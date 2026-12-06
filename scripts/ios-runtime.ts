@@ -12,10 +12,10 @@ import { parseArgs } from "node:util";
 const repoRoot = NodePath.resolve(import.meta.dirname, "..");
 
 export const APPS = {
-  mail: { name: "Otter Mail", dir: "apps/mail-mobile", tags: "ios-v*", env: "OTTER_MAIL" },
+  mail: { name: "Otter Mail", dir: "apps/otter-mail-mobile", tags: "ios-v*", env: "OTTER_MAIL" },
   agents: {
     name: "Otter Agents",
-    dir: "apps/agents-mobile",
+    dir: "apps/otter-agents-mobile",
     tags: "ios-agents-v*",
     env: "OTTER_AGENTS",
   },

@@ -7,7 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { parseEnv } from "node:util";
 
-import { otterHome, resolveDevHome } from "../apps/desktop/scripts/dev-home.mjs";
+import { otterHome, resolveDevHome } from "../apps/otter-desktop/scripts/dev-home.mjs";
 import {
   DEMO_AGENTS_ENV,
   DEMO_MAILBOXES_ENV,
@@ -42,7 +42,7 @@ const SIGN_IN_RELAY = "http://localhost:8787";
 /**
  * Where the desktop app keeps `data`: a home of its own for each kind, so they never mix. The
  * empty one is the checkout's: `<worktree>/.otter`, or none in the main checkout, where the app
- * picks `~/.otter/dev` itself (apps/desktop/src/paths.ts). Never the installed app's.
+ * picks `~/.otter/dev` itself (apps/otter-desktop/src/paths.ts). Never the installed app's.
  */
 export function desktopDataHome(data: DevData, home: string | undefined): string | undefined {
   const devHome = resolveDevHome({ cwd: repoRoot, explicitHome: home });
@@ -133,7 +133,7 @@ function googleClient(app: DevApp, env: Record<string, string | undefined>) {
     if (!id || !secret) throw new Error(".env.local needs OTTER_GOOGLE_CLIENT_ID and _SECRET.");
     return { id, secret };
   }
-  const relayDir = NodePath.join(repoRoot, "infra/relay");
+  const relayDir = NodePath.join(repoRoot, "apps/otter-server");
   const id = /"GOOGLE_GMAIL_CLIENT_ID":\s*"([^"]+)"/.exec(
     NodeFS.readFileSync(NodePath.join(relayDir, "wrangler.jsonc"), "utf8"),
   )?.[1];
@@ -141,7 +141,8 @@ function googleClient(app: DevApp, env: Record<string, string | undefined>) {
   const secret = NodeFS.existsSync(vars)
     ? parseEnv(NodeFS.readFileSync(vars, "utf8")).GOOGLE_GMAIL_CLIENT_SECRET
     : undefined;
-  if (!id || !secret) throw new Error("infra/relay/.dev.vars needs GOOGLE_GMAIL_CLIENT_SECRET.");
+  if (!id || !secret)
+    throw new Error("apps/otter-server/.dev.vars needs GOOGLE_GMAIL_CLIENT_SECRET.");
   return { id, secret, redirectUri: `${SIGN_IN_RELAY}/v1/gmail/callback` };
 }
 
@@ -151,7 +152,7 @@ function microsoftClient(app: DevApp, env: Record<string, string | undefined>) {
     if (!id) throw new Error(".env.local needs OTTER_MICROSOFT_CLIENT_ID.");
     return { id };
   }
-  const relayDir = NodePath.join(repoRoot, "infra/relay");
+  const relayDir = NodePath.join(repoRoot, "apps/otter-server");
   const vars = NodePath.join(relayDir, ".dev.vars");
   const devVars = NodeFS.existsSync(vars) ? parseEnv(NodeFS.readFileSync(vars, "utf8")) : {};
   const id =
@@ -161,7 +162,9 @@ function microsoftClient(app: DevApp, env: Record<string, string | undefined>) {
     )?.[1];
   const secret = devVars.MICROSOFT_CLIENT_SECRET;
   if (!id || !secret) {
-    throw new Error("infra/relay/.dev.vars needs MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET.");
+    throw new Error(
+      "apps/otter-server/.dev.vars needs MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET.",
+    );
   }
   return { id, secret, redirectUri: `${SIGN_IN_RELAY}/v1/outlook/callback` };
 }
