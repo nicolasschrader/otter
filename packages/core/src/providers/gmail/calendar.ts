@@ -1,10 +1,10 @@
 /**
- * Google Calendar, the account's primary calendar: invitations (your answer,
- * and RSVP in place: your calendar updates and the organizer is notified,
- * sendUpdates=all), and its events for the agents' tools. The sign-in asks for
- * calendar.events.owned: events on calendars the user owns. Accounts connected
- * before the app asked for calendar access get NoCalendarAccess, and
- * services/calendar-invites.ts replies by email instead.
+ * Google Calendar: the calendars on the user's list and their events (invitations,
+ * RSVP in place with sendUpdates=all, creating and editing on any calendar the user
+ * can edit), and teammates' busy times. The sign-in asks for calendar.events,
+ * calendar.calendarlist.readonly and calendar.freebusy (contracts' google.ts).
+ * Sign-ins without them get NoCalendarAccess: the list falls back to the primary
+ * calendar and invitations are answered by email.
  */
 
 import { findMeetingLink } from "@otter/contracts";

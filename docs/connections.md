@@ -37,8 +37,8 @@ Microsoft, an IMAP server) and the mailbox it gives. Everything else hangs off t
   Google and on IMAP at once stays unsupported. Namespaced ids (`todoist:<user id>`) are for
   extension connections, later.
 - **Permission state is per operation, and honest about what's unknown.** Calendar "list every
-  calendar" (`calendar.readonly`) and "answer invitations" (`calendar.events.owned` or the older
-  `calendar.events`) are separate. Without recorded grants, a need is inferred from the provider
+  calendar" (`calendar.calendarlist.readonly`, or the older `calendar.readonly`) and "answer
+  invitations" (`calendar.events`, or the older `calendar.events.owned`) are separate. Without recorded grants, a need is inferred from the provider
   refusing that operation, held in memory, and cleared when the connection signs in again.
   `NoCalendarAccess` also covers disabled APIs, so the copy says what's missing ("Only your main
   calendar is showing"), not why.
@@ -53,7 +53,7 @@ Microsoft, an IMAP server) and the mailbox it gives. Everything else hangs off t
   refreshes ask for the scopes the sign-in was granted (kept with the desktop's tokens and in
   the relay's sealed token), never more.
 - **Copy names the consequence, not the scope**: "Only your main calendar is showing · Allow
-  calendar access", never `calendar.readonly`.
+  calendar access", never `calendar.calendarlist.readonly`.
 - **No manifest `contributes.connections`**: extensions activate eagerly; Settings asks core.
 - **Todoist stays device-local** until connections have ownership (which Otter account), "remove
   here" vs "remove everywhere", and per-key merging in preferences (sections are written whole;

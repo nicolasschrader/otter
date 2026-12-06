@@ -64,7 +64,7 @@ afterEach(async () => {
 });
 
 it("refuses a grant where Gmail access was unticked", async () => {
-  grantedScope = "openid email profile https://www.googleapis.com/auth/calendar.readonly";
+  grantedScope = "openid email profile https://www.googleapis.com/auth/calendar.events";
   await expect(googleAuth.addAccount("me@example.com")).rejects.toThrow(
     GMAIL_ACCESS_MISSING_MESSAGE,
   );
@@ -89,12 +89,12 @@ it("asks Google only for the services chosen, and adds a calendar-only account",
       await realFetch(`${consent.get("redirect_uri")}?state=${consent.get("state")}&code=code`);
     }
   });
-  grantedScope = "openid email profile https://www.googleapis.com/auth/calendar.readonly";
+  grantedScope = "openid email profile https://www.googleapis.com/auth/calendar.events";
   await expect(googleAuth.addAccount("me@example.com", ["calendar"])).resolves.toMatchObject({
     id: "me@example.com",
     granted: ["calendar"],
   });
-  expect(asked).toContain("https://www.googleapis.com/auth/calendar.readonly");
+  expect(asked).toContain("https://www.googleapis.com/auth/calendar.events");
   expect(asked).not.toContain("https://mail.google.com/");
   expect(asked).not.toContain("contacts");
 });

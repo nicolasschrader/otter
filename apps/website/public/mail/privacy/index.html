@@ -21,7 +21,7 @@
         <article class="doc">
           <header>
             <h1>Privacy Policy</h1>
-            <p>Last updated: December 3, 2026</p>
+            <p>Last updated: December 6, 2026</p>
           </header>
 
           <p>
@@ -55,11 +55,22 @@
               correspond with, and to suggest recipients as you type.
             </li>
             <li>
-              <strong>Calendar events</strong> (<code>calendar.events.owned</code>): to show
-              calendar invitations you receive by email and to record your reply on your own primary
-              calendar when you accept or decline. If you use an agent, its calendar tools can also
-              list, read, create, edit and delete events on that primary calendar when you ask.
+              <strong>Calendar events</strong> (<code>calendar.events</code>): to show the events on
+              your calendars, to create, edit and delete events on calendars you can edit (including
+              calendars shared with you), and to record your answer when you accept or decline an
+              invitation. If you use an agent, its calendar tools can do the same when you ask.
               Write tools request approval in the default supervised mode.
+            </li>
+            <li>
+              <strong>Calendar list</strong> (<code>calendar.calendarlist.readonly</code>): to show
+              every calendar on your Google Calendar list (your own, shared and followed ones such
+              as birthdays and holidays) with its name, color and default reminders. Otter doesn't
+              change your calendar list.
+            </li>
+            <li>
+              <strong>Free/busy</strong> (<code>calendar.freebusy</code>): when you look up
+              teammates to find a time to meet, to show when they are busy, as Google Calendar
+              shares it with you. Otter sees only busy times, not their events.
             </li>
             <li>
               <strong>Basic profile</strong> (<code>openid</code>, <code>email</code>,
@@ -71,7 +82,8 @@
             Otter Mail for iPhone asks only for Gmail, Gmail settings and your basic profile: it has
             no calendar or contacts features. If you turn on background notifications for a Gmail
             mailbox on iPhone, you give our server a separate, narrower grant
-            (<code>gmail.metadata</code>); see "Background notifications on iPhone" below.
+            (<code>gmail.metadata</code>), used only to tell that new mail arrived; see "Background
+            notifications on iPhone" below.
           </p>
 
           <h2>Data Otter accesses from your Microsoft account</h2>
