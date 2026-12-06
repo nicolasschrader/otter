@@ -14,7 +14,7 @@ import { errorReportOptions, reportLog, SENTRY_DSN } from "@otter/shared/error-r
 import { appInfo, type ToBackend } from "./backend-protocol.ts";
 import { desktopExtensions } from "./extensions.ts";
 import { registerBackendHandlers } from "./handlers/backend.ts";
-import { logger, reportLogsTo, sendLogsTo } from "./logger.ts";
+import { ignoreClosedStdio, logger, reportLogsTo, sendLogsTo } from "./logger.ts";
 import { postToMain, settleRequest, tellMain } from "./main-link.ts";
 import {
   closeDesktopDatabase,
@@ -24,6 +24,7 @@ import {
 } from "./platform.ts";
 import { closeMcpServer, serverUrl } from "./services/agent/mcp-server.ts";
 
+ignoreClosedStdio();
 sendLogsTo((level, scope, message, data) => tellMain({ kind: "log", level, scope, message, data }));
 
 let sentryReady: Promise<typeof import("@sentry/electron/utility") | null> = Promise.resolve(null);

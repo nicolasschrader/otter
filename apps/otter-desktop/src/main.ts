@@ -9,7 +9,7 @@ import { invokeBackend, setDockBadgeEnabled, startBackend, stopBackend } from ".
 import { registerHandlers } from "./handlers/index.ts";
 import { requestSupportReport } from "./handlers/support.ts";
 import { followErrorReportsConfig, startErrorReports } from "./error-reports.ts";
-import { logger, logToFile } from "./logger.ts";
+import { ignoreClosedStdio, logger, logToFile } from "./logger.ts";
 import { setMenuBarEnabled, setMenuBarHours } from "./menu-bar.ts";
 import { hostOS } from "./os/index.ts";
 import type { AppMenuItems } from "./os/types.ts";
@@ -33,11 +33,7 @@ configureAppPaths();
 startErrorReports();
 logToFile(app.getPath("logs"), !app.isPackaged);
 
-// Logging to a terminal that has gone away (a stopped `pnpm dev`) must not
-// crash the app with EPIPE.
-for (const stream of [process.stdout, process.stderr]) {
-  stream.on("error", () => {});
-}
+ignoreClosedStdio();
 
 if (process.env.VITE_DEV_SERVER_URL) {
   const parentPid = process.ppid;

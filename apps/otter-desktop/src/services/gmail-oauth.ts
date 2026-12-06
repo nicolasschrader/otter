@@ -251,7 +251,8 @@ async function authorizeInBrowser(opts: {
         reject(new Error("Google sign-in returned an unexpected state."));
       } else if (error) {
         finish(400, "Sign-in cancelled", "You can close this tab.");
-        reject(new Error(`Google sign-in failed: ${error}`));
+        if (error === "access_denied") reject(new SignInCancelledError());
+        else reject(new Error(`Google sign-in failed: ${error}`));
       } else {
         finish(200, "Signed in", "You can close this tab and return to Otter.");
         resolve(receivedCode!);

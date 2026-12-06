@@ -45,6 +45,35 @@ const event = {
 };
 
 describe("Google Calendar events", () => {
+  it("refreshes an expired token once and retries", async () => {
+    const tokens: { forceRefresh?: boolean }[] = [];
+    setPlatform({
+      google: {
+        getAccessToken: async (_: string, opts: { forceRefresh?: boolean } = {}) => {
+          tokens.push(opts);
+          return "token";
+        },
+      },
+    } as unknown as Platform);
+    replies.push({ status: 401, body: {} }, { body: { items: [event] } });
+    const read = await listEvents(ME, {
+      from: "2026-10-01T00:00:00Z",
+      to: "2026-10-08T00:00:00Z",
+      limit: 50,
+    });
+    expect(calls).toHaveLength(2);
+    expect(tokens).toContainEqual({ forceRefresh: true });
+    expect(read).toHaveLength(1);
+  });
+
+  it("gives up when the refreshed token is refused too", async () => {
+    replies.push({ status: 401, body: {} }, { status: 401, body: {} });
+    await expect(
+      listEvents(ME, { from: "2026-10-01T00:00:00Z", to: "2026-10-08T00:00:00Z", limit: 50 }),
+    ).rejects.toThrow("Calendar API error: 401");
+    expect(calls).toHaveLength(2);
+  });
+
   it("reads events as the tools show them", async () => {
     replies.push({ body: { items: [event] } });
     const [read] = await listEvents(ME, {
