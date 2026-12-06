@@ -8,25 +8,34 @@ user IDs; each application owns its data and permissions.
 
 ## Development and deployment
 
-`pnpm install`, then `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm fmt:check`,
-and `pnpm build`. Tests run the real Worker and D1 with fake Google and Microsoft signers
-and token endpoints, a fake Resend, a fake Mail lifecycle service, and real OIDC
-code/PKCE exchanges. No production data is used.
+It lives in the monorepo as `@otter/accounts`, sharing Google ID token checks
+(`@otter/shared/google-jwt`), Microsoft's personal tenant and the private RPC between it and
+the Mail relay (`@otter/contracts/identity`: `MailIdentity`, `IdentityLifecycle`) with
+`infra/relay`. From the repository root, `pnpm install`, then
+`vp run --filter @otter/accounts test` (also `typecheck` and `build`), and the repo's
+`pnpm lint` and `pnpm fmt`. Tests run the real Worker and D1 with fake Google and Microsoft
+signers and token endpoints, a fake Resend, a fake Mail lifecycle service, and real OIDC
+code/PKCE exchanges. Test authentication in the local Worker runtime with fake identities,
+never real user accounts; no production data is used.
 
 To see the pages locally, put `BETTER_AUTH_URL=http://localhost:8787` and any
-`BETTER_AUTH_SECRET` in an ignored `.dev.vars`, run
-`wrangler d1 migrations apply otter-accounts --local`, then `pnpm dev`. Add
+`BETTER_AUTH_SECRET` in an ignored `infra/accounts/.dev.vars`, then in `infra/accounts` run
+`pnpm exec wrangler d1 migrations apply otter-accounts --local` and `pnpm dev`. Add
 `MICROSOFT_CLIENT_SECRET` and `RESEND_API_KEY` there to show Microsoft and email sign-in.
 
 `wrangler.jsonc` owns the Worker, custom domain, D1 binding and private Mail service
-binding. SQL migrations live in `migrations/`. `pnpm run deploy` applies them and deploys. Pushes to `main` run typechecking and the
-integration tests in Cloudflare Workers Builds, then apply migrations and deploy.
+binding. SQL migrations live in `migrations/`; apply them before deploying.
+`pnpm run deploy` (in `infra/accounts`) applies them and deploys. Pushes to `main` that touch
+`infra/accounts/` run typechecking and the integration tests in Cloudflare Workers Builds,
+then apply migrations and deploy.
 Production requires `BETTER_AUTH_SECRET`, `GOOGLE_AUTH_CLIENT_SECRET` (the current
 Otterware Web client), and the original `GOOGLE_WEB_CLIENT_SECRET` for compatibility.
 `MICROSOFT_CLIENT_SECRET` and `RESEND_API_KEY` turn on Microsoft and email sign-in
 (see below).
 Retain the original Mail auth secret: existing session signatures and encrypted signing
-keys depend on it. Never store secrets or database exports in Git.
+keys depend on it. Preserve canonical user IDs, existing session tokens, signing keys and
+secrets. Never commit secrets, credentials or database exports. Application data and
+permissions belong in the applications, not here.
 
 ## Applications and compatibility
 
@@ -39,10 +48,12 @@ keys depend on it. Never store secrets or database exports in Git.
 - Code clients use OAuth PKCE and canonical Otter IDs. Dynamic registration is disabled.
 
 Accounts cookies use the `__Host-otter-accounts` prefix. Never broaden their domain to
-`.otterware.app`, which includes uploaded content. Mail retains its old cookie names/domain
-through the private `MailIdentity` Worker entrypoint. Native Mail ID-token sign-in and bearer
-sessions continue to work. Mail's browser callback exchanges a code, verifies issuer, audience,
-nonce and session, then sets the original Mail cookie for that Accounts session.
+`.otterware.app`: Drive serves executable uploaded content on a sibling origin. Keep Mail's
+installed clients working through its private service-binding adapter: Mail retains its old
+cookie names/domain through the private `MailIdentity` Worker entrypoint. Native Mail ID-token
+sign-in and bearer sessions continue to work. Mail's browser callback exchanges a code,
+verifies issuer, audience, nonce and session, then sets the original Mail cookie for that
+Accounts session.
 
 Google's existing registered callback stays on the Mail relay. New OAuth flows carry a stored
 marker so the callback redirects to Accounts, where the original state cookie is verified.
@@ -56,12 +67,13 @@ including independent sessions preserved during migration. Other browsers, nativ
 CLI sessions and API keys stay signed in. A failed hop stops the flow; it must not silently
 claim success. The flow does not rely on best-effort back-channel notification delivery.
 
-The pinned OAuth provider has a small pnpm patch: back-channel requests use `redirect:
-"manual"` because Workers rejects `"error"`. Its existing status check rejects redirects;
-logout tokens are never forwarded to a redirected URL. A Worker integration assertion
-verifies the signed notification actually reaches Drive. Remove the patch when upstream
-supports Workers. Browser form pages use `strict-origin` to retain the Origin CSRF check,
-and CSP permits only the next service and the fixed final application destination.
+The pinned OAuth provider has a small pnpm patch
+(`patches/@better-auth__oauth-provider@1.7.6.patch` at the repository root): back-channel
+requests use `redirect: "manual"` because Workers rejects `"error"`. Its existing status check
+rejects redirects; logout tokens are never forwarded to a redirected URL. A Worker integration
+assertion verifies the signed notification actually reaches Drive. Remove the patch when
+upstream supports Workers. Browser form pages use `strict-origin` to retain the Origin CSRF
+check, and CSP permits only the next service and the fixed final application destination.
 
 Mail's private `IdentityLifecycle` entrypoint disconnects revoked sessions and removes Mail
 application data on account deletion. Drive receives signed logout/deletion events. Deletion

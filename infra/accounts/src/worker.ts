@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import type { IdentitySession, MailIdentity as MailIdentityRpc } from "@otter/contracts/identity";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -166,8 +167,8 @@ async function sessionAuth(env: Env) {
 }
 
 /** Only Mail's private service binding reaches legacy hosts and session RPC. */
-export class MailIdentity extends WorkerEntrypoint<Env> {
-  override fetch(request: Request) {
+export class MailIdentity extends WorkerEntrypoint<Env> implements MailIdentityRpc {
+  override async fetch(request: Request) {
     const incoming = new URL(request.url);
     const env = forMailHost(this.env, incoming.origin);
     if (env === this.env) {
@@ -178,7 +179,7 @@ export class MailIdentity extends WorkerEntrypoint<Env> {
     return app.fetch(new Request(incoming, request), env, this.ctx);
   }
   /** The session, with how its user can sign in: `user.signInMethods`. */
-  async getSession(headers: Record<string, string>) {
+  async getSession(headers: Record<string, string>): Promise<IdentitySession | null> {
     if (this.env.MAINTENANCE === "true") throw new Error("Accounts maintenance in progress.");
     const found = await (
       await sessionAuth(this.env)

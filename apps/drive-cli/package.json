@@ -2,22 +2,15 @@
   "name": "otterdrive",
   "version": "0.2.1",
   "description": "The CLI for Otter Drive",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/otterware-app/otter-drive.git",
-    "directory": "apps/cli"
-  },
   "homepage": "https://drive.otterware.app",
   "bugs": {
-    "url": "https://github.com/otterware-app/otter-drive/issues"
+    "url": "https://github.com/otterware-app/otter/issues"
   },
-  "engines": {
-    "node": "24.x"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/otterware-app/otter.git",
+    "directory": "apps/drive-cli"
   },
-  "publishConfig": {
-    "access": "public"
-  },
-  "type": "module",
   "bin": {
     "otterdrive": "dist/index.mjs"
   },
@@ -25,11 +18,14 @@
     "dist",
     "README.md"
   ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "rolldown -c && chmod +x dist/index.mjs",
-    "check": "tsc --noEmit",
     "dev": "tsx src/index.ts",
-    "test": "vitest run",
+    "test": "vp test run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -39,12 +35,15 @@
     "picocolors": "1.1.1"
   },
   "devDependencies": {
-    "@otterware/contracts": "workspace:*",
+    "@otter/contracts": "workspace:*",
     "@types/mime-types": "3.0.1",
-    "@types/node": "24.13.3",
+    "@types/node": "catalog:",
     "rolldown": "1.1.5",
     "tsx": "4.23.0",
-    "typescript": "7.0.2",
-    "vitest": "4.1.10"
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

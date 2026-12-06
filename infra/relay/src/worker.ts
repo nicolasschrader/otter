@@ -21,11 +21,14 @@ import {
   type PreferencesResponse,
   type RelayEvent,
   type RelayUser,
-  type SignInMethod,
   TUNNEL_CLOSE,
 } from "@otter/contracts/relay";
 import type { MailProviderKind } from "@otter/contracts/mail";
 import { parseServices } from "@otter/contracts";
+import type {
+  IdentityLifecycle as IdentityLifecycleRpc,
+  MailIdentity,
+} from "@otter/contracts/identity";
 import {
   AGENT_SYNC_BATCH,
   type AgentMutation,
@@ -36,7 +39,7 @@ import { createAuth, googleClientIds, googleKeys, type Auth } from "./auth.ts";
 import * as agentChannels from "./agent-channels.ts";
 import { retryingReset } from "./durable-objects.ts";
 import * as gmail from "./gmail.ts";
-import { InvalidTokenError, remoteKeys, verifyGoogleJwt } from "./google-jwt.ts";
+import { InvalidTokenError, remoteKeys, verifyGoogleJwt } from "@otter/shared/google-jwt";
 import { errors, jwtVerify, type JWTPayload } from "jose";
 import identity from "./identity.ts";
 import { MICROSOFT_JWKS_URL, provesMailbox, verifyMicrosoftJwt } from "./microsoft-jwt.ts";
@@ -73,10 +76,7 @@ export interface Env {
   DB: D1Database;
   CF_VERSION_METADATA?: WorkerVersionMetadata;
   /** Private compatibility adapter to the independent Otter Accounts service. */
-  ACCOUNTS?: {
-    fetch(request: Request): Promise<Response>;
-    getSession(headers: Record<string, string>): ReturnType<Auth["api"]["getSession"]>;
-  };
+  ACCOUNTS?: MailIdentity;
   IDENTITY_MODE?: "legacy" | "paused" | "accounts";
   ACCOUNTS_ORIGIN?: string;
   USER_HUB: DurableObjectNamespace<UserHubObject>;
@@ -329,9 +329,7 @@ authed.use(async (c, next) => {
       email: user.email,
       name: user.name || null,
       picture: user.image ?? null,
-      ...("signInMethods" in user && Array.isArray(user.signInMethods)
-        ? { signInMethods: user.signInMethods as SignInMethod[] }
-        : {}),
+      ...("signInMethods" in user ? { signInMethods: user.signInMethods } : {}),
     },
   });
   await next();
@@ -1087,7 +1085,7 @@ app.post(
 );
 
 /** Account lifecycle calls are private Worker RPC, never public HTTP routes. */
-export class IdentityLifecycle extends WorkerEntrypoint<Env> {
+export class IdentityLifecycle extends WorkerEntrypoint<Env> implements IdentityLifecycleRpc {
   async disconnect(userId: string, sessionId?: string): Promise<void> {
     await push.remove(this.env, userId, sessionId, true);
     await hub(this.env, userId).disconnect(sessionId);

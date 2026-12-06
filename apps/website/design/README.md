@@ -24,17 +24,12 @@ width and height to the file's real size.
 
 ## Screens (`images/ui/`)
 
-Otter's current screens, exported in light mode from the otter repository's `design/otter.pen`
+Otter's current screens, exported in light mode from [`design/otter.pen`](../../../design/otter.pen)
 with their text rewritten for the site (Robin at Northwind, the agent Scout). To refresh one:
 copy the screen in `otter.pen` into a scratch frame with `theme: {mode: "light"}`, change its
 text there, export it at 2x and delete the copy, so `otter.pen` is unchanged. Save it under a
 new file name: Pen keeps an image it has loaded until the name changes. Leave out sample data
 that reads as a demo (failed runs, model names, odd counts).
 
-Check that anything a screen or a caption shows still ships (`docs/features.md` in the otter
-repository) before exporting it.
-
-## Git LFS
-
-`design/`'s images and `marketing.pen` are in Git LFS (`.gitattributes`); run `git lfs install`
-once before cloning. `public/` stays in plain git, so the deploy needs no LFS.
+Check that anything a screen or a caption shows still ships ([`docs/features.md`](../../../docs/features.md))
+before exporting it.

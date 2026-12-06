@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react'
-import { IconButton } from '@/components/ui/button'
-import { HintTooltip } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
-import { shortcutLabel } from './keybindings/commands'
+import type { ReactNode } from "react";
+import { IconButton } from "@/ui/button";
+import { HintTooltip } from "@/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { shortcutLabel } from "./keybindings/commands";
 
 /**
  * Every column owns the slice of the title band above it, so the pane
@@ -19,11 +19,11 @@ export function PaneIcon({
   open,
   className,
 }: {
-  side: 'left' | 'right'
-  open: boolean
-  className?: string
+  side: "left" | "right";
+  open: boolean;
+  className?: string;
 }) {
-  const x = side === 'left' ? 8 : 16
+  const x = side === "left" ? 8 : 16;
   return (
     <svg
       viewBox="0 0 24 24"
@@ -50,7 +50,7 @@ export function PaneIcon({
         <path d={`M${x} 8v8`} strokeWidth="1.5" />
       )}
     </svg>
-  )
+  );
 }
 
 /**
@@ -61,14 +61,14 @@ export function SidebarControl({
   sidebarOpen,
   onToggleSidebar,
 }: {
-  sidebarOpen: boolean
-  onToggleSidebar: () => void
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
 }) {
   return (
     <div className="pointer-events-none fixed top-0 left-(--workspace-controls-left) z-40 flex h-(--workspace-topbar-height) items-center">
       <HintTooltip
-        label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-        hint={shortcutLabel('sidebar.toggle')}
+        label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+        hint={shortcutLabel("sidebar.toggle")}
         side="bottom"
       >
         <IconButton
@@ -81,28 +81,22 @@ export function SidebarControl({
         </IconButton>
       </HintTooltip>
     </div>
-  )
+  );
 }
 
 /** A pane's slice of the title band: its heading and controls. */
-export function TitleBand({
-  className,
-  children,
-}: {
-  className?: string
-  children?: ReactNode
-}) {
+export function TitleBand({ className, children }: { className?: string; children?: ReactNode }) {
   return (
     <div
       data-toolbar=""
       className={cn(
-        'flex h-(--workspace-topbar-height) shrink-0 items-center gap-1 px-4',
+        "flex h-(--workspace-topbar-height) shrink-0 items-center gap-1 px-4",
         className,
       )}
     >
       {children}
     </div>
-  )
+  );
 }
 
 /** The wordmark in Otter Code's style: brand word, then the product muted. */
@@ -110,12 +104,12 @@ export function Wordmark({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        'inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight whitespace-nowrap select-none',
+        "inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight whitespace-nowrap select-none",
         className,
       )}
     >
       <span className="text-foreground">Otter</span>
       <span className="truncate text-muted-foreground">Drive</span>
     </span>
-  )
+  );
 }

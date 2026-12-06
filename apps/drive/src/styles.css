@@ -1,6 +1,6 @@
-@import 'tailwindcss';
+@import "tailwindcss";
 /* Inter is only a fallback: macOS resolves -apple-system (SF) first. */
-@import '@fontsource-variable/inter';
+@import "@fontsource-variable/inter";
 
 /* `dark:` follows the `dark` class on <html> (next-themes sets it before
    first paint). */
@@ -86,18 +86,10 @@
   --sidebar-line: #e8e8e8;
   /* The sidebar's body in the panel: halfway from the frame's surface to
      the canvas (ChatGPT's), so the rail stands apart. */
-  --sidebar-panel-surface: color-mix(
-    in srgb,
-    var(--sidebar-surface) 50%,
-    var(--canvas)
-  );
+  --sidebar-panel-surface: color-mix(in srgb, var(--sidebar-surface) 50%, var(--canvas));
   /* The panel's edge against the frame: the frame's surface a little of the
      way to the text, so it shows in every theme. */
-  --panel-edge: color-mix(
-    in srgb,
-    var(--foreground) 5%,
-    var(--sidebar-surface)
-  );
+  --panel-edge: color-mix(in srgb, var(--foreground) 5%, var(--sidebar-surface));
 }
 
 .dark {
@@ -148,11 +140,10 @@
 
 @theme {
   --font-sans:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable',
-    'Segoe UI', system-ui, sans-serif;
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Segoe UI", system-ui,
+    sans-serif;
   --font-mono:
-    ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Consolas,
-    'Liberation Mono', monospace;
+    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 @theme inline {
@@ -250,13 +241,8 @@
 
 /* Frosted surfaces (popovers, menus, floating bars, dialogs). */
 @utility surface-glass {
-  background: color-mix(
-    in srgb,
-    var(--canvas) var(--glass-opacity),
-    transparent
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur))
-    saturate(var(--glass-saturation));
+  background: color-mix(in srgb, var(--canvas) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
 }
 @utility dropdown-glass {
@@ -265,19 +251,13 @@
     var(--popover) 18%,
     color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
   );
-  -webkit-backdrop-filter: blur(var(--glass-blur))
-    saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 @utility dialog-glass {
-  background: color-mix(
-    in srgb,
-    var(--canvas) var(--glass-opacity),
-    transparent
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur))
-    saturate(var(--glass-saturation));
+  background: color-mix(in srgb, var(--canvas) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   border-color: color-mix(in srgb, var(--foreground) 10%, transparent);
   box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
@@ -437,7 +417,7 @@
   /* Tailwind v4 resets buttons to the default cursor; every clickable
      control in the app shows the pointer, like Otter Mail. */
   button:not(:disabled),
-  [role='button']:not([aria-disabled='true']),
+  [role="button"]:not([aria-disabled="true"]),
   a[href],
   summary,
   select,

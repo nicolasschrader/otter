@@ -1,44 +1,92 @@
 # Otter Drive
 
-Otter Drive is a personal and shared drive for documents for people and agents. It provides a TanStack Start web app, immutable artifact versioning on Cloudflare, and the `otterdrive` CLI.
+Otter Drive is a personal and shared drive for documents, for people and agents: a TanStack Start
+web app and versioned REST API on Cloudflare Workers at https://drive.otterware.app, immutable
+artifact versioning, and the `otterdrive` CLI.
 
-## What is included
+## Where code lives
 
-- `apps/web` — TanStack Start application and versioned REST API on Cloudflare Workers.
-- `apps/cli` — installable Node.js CLI with browser/device login and JSON output.
-- `packages/contracts` — Zod request and response contracts shared by both clients.
-- Cloudflare D1 — users, sessions, recursive folders, shared drive invitations, API keys, artifact metadata, versions, uploads, and audit events.
-- Private Cloudflare R2 — immutable artifact file bodies.
-- Better Auth — Google sign-in through the shared Otter identity, device authorization, and hashed personal API keys.
+- `apps/drive` (`@otter/drive`): the web app and API, a Cloudflare Worker (this README).
+- `apps/drive-cli` (`otterdrive`): the installable Node.js CLI, with browser/device login and JSON output.
+- `packages/contracts/src/drive.ts` (`@otter/contracts/drive`): the Zod request and response
+  schemas both clients share. Every public API schema lives there.
+- `skills/otterdrive`: the agent skill for the CLI.
+- Cloudflare D1: users, sessions, recursive folders, shared drive invitations, API keys, artifact
+  metadata, versions, uploads and audit events. Private Cloudflare R2 (or a drive owner's own
+  bucket): immutable artifact file bodies.
+- Better Auth: sign-in through the shared Otter identity (Otter Accounts), device authorization,
+  and hashed personal API keys.
 
-Uploaded HTML is served from `usercontent.otterware.app`, not the authenticated application origin. Short-lived, version-scoped grants protect the private R2 objects and keep executable content away from application cookies.
+Uploaded HTML is served from `usercontent.otterware.app`, not the authenticated application
+origin. Short-lived, version-scoped grants protect the private objects and keep executable content
+away from application cookies.
 
-## Requirements
+### The web app (`src/`)
 
-- Node.js 24 Active LTS
-- pnpm 11.9 or newer
-- A Cloudflare account with Workers, D1, and R2 enabled
-- Optional Google OAuth credentials for invited collaborators
+Laid out like Otter in a browser tab (the content panel fills the page beside the rail, rounded
+only against it), with no hover or state transitions: everything changes instantly. Styled like
+Otter (its design tokens, in `styles.css`):
+
+- `ui/`: primitives in Otter's style (button, menu, dialog, select, input, field, tooltip, toast,
+  empty state), on Base UI.
+- `main/`: the app. `home-view.tsx` is the window (drive rail, list, main pane; a sidebar only for
+  Settings). Folders are navigated in the list itself: breadcrumbs with the open folder's menu, Up
+  (⌥↑), folder rows, and filter chips (`drive/list-filters.tsx`). `drive/` holds documents (list,
+  viewer, editor, palette, dialogs); `settings/` the Settings panes: Account (yours), then each of
+  your drives with its own pages (General, Members, Storage; picking one opens that drive);
+  `keybindings/` the shortcuts; `auth/` the sign-in pages' shell; `folders.ts` the drives,
+  recursive folders, the open folder and Shared with me. `drive/share-dialog.tsx` is the Share
+  dialog for folders, documents and shared drive members.
+- `routes/`: thin TanStack Router files. Signed-in pages are children of the pathless `_app`
+  layout, which keeps the window mounted and holds the list's URL state (view, kind, search,
+  sort).
+- `server/`: the Worker's API, auth and content serving.
+  - Access (`server/folders.ts` `folderAccess`, `server/access.ts`): a folder's role comes from
+    owning or belonging to its drive, or from sharing on it or a folder above it; a document adds
+    its own sharing. Documents shared on their own are addressed by id (no folder header). Write
+    checks use the document's role (`onDocument` in `server/artifacts.ts`), never the role on the
+    folder a request names. `server/sharing.ts` holds the sharing API.
+  - Storage (`server/storage/`): never touch `env.ARTIFACTS` directly. Read and write bytes
+    through `storageFor(env, row.storage_backend_id)` (or `storageResolver` across many files);
+    new uploads go to `uploadStorageId(env, folderId)`. Each file row keeps the storage it was
+    written to; `server/storage-backends.ts` is the drive owner's API.
+
+### Rules
+
+- Artifact files and published versions are immutable. Updates always create a version.
+- Raw uploaded content must be served from a cookie-isolated origin.
+- Never expose Cloudflare, D1, R2, OAuth or Better Auth secrets to the CLI.
+- Merging to `main` applies D1 migrations, then deploys. Write each migration to work with the
+  Worker that's live (expand now, contract in a later release).
 
 ## Local development
 
+From the repository root:
+
 ```bash
-git clone https://github.com/otterware-app/otter-drive.git
-cd otter-drive
 pnpm install
-cp apps/web/.dev.vars.example apps/web/.dev.vars
-pnpm db:migrate:local
-pnpm dev
+cp apps/drive/.dev.vars.example apps/drive/.dev.vars
+pnpm --filter @otter/drive db:migrate:local
+pnpm --filter @otter/drive dev
 ```
 
-The development server runs at `http://localhost:3000`. There is no public administrator bootstrap: the deployment operator seeds the initial account directly into D1. Every verified Otter identity can create a personal drive. Shared drives grant access only to their invited members. Sign-in uses the shared Google-backed Otter identity hosted by Mail; Drive does not accept passwords.
+The development server runs at `http://localhost:3000`. There is no public administrator
+bootstrap: the deployment operator seeds the initial account directly into D1. Every verified
+Otter identity can create a personal drive. Shared drives grant access only to their invited
+members. Sign-in uses the shared Otter identity; Drive does not accept passwords.
 
-Run all verification:
+Verify:
 
 ```bash
-pnpm typecheck
-pnpm test
-pnpm build
+vp run --filter @otter/drive typecheck
+vp run --filter @otter/drive test
+vp run --filter @otter/drive build
+vp run --filter otterdrive typecheck
+vp run --filter otterdrive test
+vp run --filter otterdrive build
+vp run --filter @otter/contracts test
+pnpm lint
+pnpm fmt
 ```
 
 ## Install the CLI
@@ -50,37 +98,29 @@ npm install --global otterdrive
 otterdrive --version
 ```
 
-To build and install from a source checkout instead:
+To build and install from a checkout instead:
 
 ```bash
-git clone https://github.com/otterware-app/otter-drive.git
-cd otter-drive
 pnpm install --frozen-lockfile
-pnpm --dir apps/cli build
-npm install --global ./apps/cli
-otterdrive --version
+vp run --filter otterdrive build
+npm install --global ./apps/drive-cli
 otterdrive --help
 ```
 
 ## Install the agent skill
 
-The repository includes the `otterdrive` skill for Codex, Claude Code, OpenClaw, Hermes, and other agents supported by skills.sh. Install it with:
+The repository includes the `otterdrive` skill (`skills/otterdrive`) for Codex, Claude Code,
+OpenClaw, Hermes and other agents supported by skills.sh:
 
 ```bash
-npx skills@latest add otterware-app/otter-drive \
-  --skill otterdrive
+npx skills@latest add otterware-app/otter --skill otterdrive
 ```
 
-The installer detects available agents and lets you select the targets. To install directly for Codex without prompts:
-
-```bash
-npx skills@latest add otterware-app/otter-drive \
-  --skill otterdrive \
-  --agent codex \
-  --yes
-```
-
-From a local clone, use `npx skills@latest add . --skill otterdrive`. The skill teaches agents to inspect before mutating, publish curated output directories, protect credentials, and push immutable versions with concurrency checks.
+The installer detects available agents and lets you select the targets; add `--agent codex --yes`
+to install for Codex without prompts. From a local clone, use
+`npx skills@latest add . --skill otterdrive`. The skill teaches agents to inspect before mutating,
+publish curated output directories, protect credentials, and push immutable versions with
+concurrency checks.
 
 Authenticate a human-controlled machine with the browser device flow:
 
@@ -91,44 +131,43 @@ otterdrive folders list
 otterdrive folders use <folder-id>
 ```
 
-For an unattended agent, create a personal key in the web settings and provide it through the environment rather than placing it in a prompt:
+For an unattended agent, create a personal key in the web settings and provide it through the
+environment rather than placing it in a prompt:
 
 ```bash
 export OTTERDRIVE_TOKEN='otw_...'
 otterdrive artifacts list
 ```
 
-Device login and personal API keys follow the user’s current drive access. Keys migrated from organizations retain a scope restricting them to that drive and its descendants.
+Device login and personal API keys follow the user’s current drive access. Keys migrated from
+organizations retain a scope restricting them to that drive and its descendants.
 
 ## Publish the CLI
 
-Releases are manual. Nothing publishes on merge. The CLI is published through
-npm trusted publishing; the repository does not store an npm token.
+The CLI is published through npm trusted publishing; the repository stores no npm token.
 
-1. Bump the CLI version and lockfile in a pull request and merge it:
-
-   ```bash
-   pnpm --dir apps/cli version patch --no-git-tag-version
-   pnpm install --lockfile-only
-   ```
-
-2. Run the `Publish CLI to npm` workflow from the Actions tab, or:
+1. Bump the CLI's version in a pull request and merge it:
 
    ```bash
-   gh workflow run publish-cli.yml --ref main
+   pnpm --dir apps/drive-cli version patch --no-git-tag-version
    ```
 
-   The workflow verifies, builds, publishes with provenance, and creates the
-   `otterdrive-v<version>` GitHub release. If the version already exists on npm it
-   exits without publishing.
+2. On `main`, the `Publish CLI to npm` workflow (`.github/workflows/publish-otterdrive-cli.yml`)
+   publishes a version not yet on npm, with provenance, and creates the `otterdrive-v<version>`
+   GitHub release. Run it by hand to retry a failed publish:
+
+   ```bash
+   gh workflow run publish-otterdrive-cli.yml --ref main
+   ```
 
 3. Verify the registry version:
 
    ```bash
    npm view otterdrive version
-   npm install --global otterdrive@latest
-   otterdrive --version
    ```
+
+The npm trusted publisher for `otterdrive` must name organization `otterware-app`, repository
+`otter` and workflow `publish-otterdrive-cli.yml`.
 
 ## Artifact commands
 
@@ -157,19 +196,21 @@ otterdrive artifacts archive product-demo
 otterdrive artifacts restore product-demo
 ```
 
-Every command supports `--json` at the root for automation. Configuration is stored with mode `0600` under `${XDG_CONFIG_HOME:-~/.config}/otterdrive/config.json`. `OTTERDRIVE_TOKEN`, `OTTERDRIVE_URL`, `OTTERDRIVE_PROFILE`, and `OTTERDRIVE_ORGANIZATION` override stored values.
+Every command supports `--json` at the root for automation. Configuration is stored with mode
+`0600` under `${XDG_CONFIG_HOME:-~/.config}/otterdrive/config.json`. `OTTERDRIVE_TOKEN`,
+`OTTERDRIVE_URL`, `OTTERDRIVE_PROFILE` and `OTTERDRIVE_ORGANIZATION` override stored values.
 
 ## Cloudflare setup
 
 R2 must first be enabled in the Cloudflare dashboard. Then create the resources:
 
 ```bash
-cd apps/web
+cd apps/drive
 pnpm exec wrangler d1 create otterware
 pnpm exec wrangler r2 bucket create otterware-artifacts
 ```
 
-Replace the placeholder `database_id` in `apps/web/wrangler.jsonc` with the D1 ID printed by Wrangler.
+Replace the placeholder `database_id` in `apps/drive/wrangler.jsonc` with the D1 ID printed by Wrangler.
 
 Configure production secrets:
 
@@ -183,11 +224,11 @@ Drive uses the existing Otter identity provider. `OTTER_AUTH_URL` in `wrangler.j
 callback `https://drive.otterware.app/api/auth/callback/otter`, S256 PKCE, and no client secret.
 No Google credentials or email delivery service are needed in Drive.
 
-Set `ADMIN_EMAIL`, apply migrations, and verify the administrator's existing Otter subject
+Set `ADMIN_EMAIL` in `wrangler.jsonc` (the deployment's administrator; `admin:seed` reads it there), apply migrations, and verify the administrator's existing Otter subject
 through the identity service before seeding. The subject is an immutable user ID, not an email:
 
 ```bash
-pnpm admin:seed -- --remote --otter-subject VERIFIED_OTTER_USER_ID --name "Administrator"
+pnpm --filter @otter/drive admin:seed -- --remote --otter-subject VERIFIED_OTTER_USER_ID --name "Administrator"
 ```
 
 For an existing administrator, add `--link-existing` after verifying ownership of both accounts.
@@ -211,23 +252,17 @@ Register the local callback in its local OAuth client. Do not add localhost or w
 to the production client. `src/server/identity.test.ts` tests the real auth library and migrations
 against SQLite and a local mock OIDC issuer, including device login and API keys.
 
-For this migration, back up D1 and prepare the tested Worker build first. The organization-to-folder schema change must be deployed together with the new Worker during a short maintenance window; an old Worker cannot run against the new schema. Apply migrations, re-key the verified administrator, and deploy immediately:
-
-```bash
-pnpm db:migrate:remote
-```
-
-Merging to `main` releases the web app. Cloudflare Workers Builds is connected to
-this repository: for every push to `main` it builds, applies pending D1 migrations,
+Merging to `main` releases Drive. Cloudflare Workers Builds is connected to
+this repository (`otterware-app/otter`): for every push to `main` it builds, applies pending D1 migrations,
 then deploys the Worker (it reports as the `Workers Builds: otterware` check on each
 commit). If a migration fails, nothing is deployed and the live Worker keeps serving.
 Pull request builds only upload preview versions; they never migrate.
 
 Its settings live in the Cloudflare dashboard under Workers → otterware → Settings → Build:
 
-- Build command: `pnpm --filter @otterware/web build`
-- Deploy command (`main`): `pnpm db:migrate:remote && pnpm --dir apps/web exec wrangler deploy`
-- Version command (other branches): `pnpm --dir apps/web exec wrangler versions upload`
+- Build command: `pnpm --filter @otter/drive build`
+- Deploy command (`main`): `pnpm --filter @otter/drive db:migrate:remote && pnpm --dir apps/drive exec wrangler deploy`
+- Version command (other branches): `pnpm --dir apps/drive exec wrangler versions upload`
 - Root directory: `/`
 - API token: `collab build token`, which includes **Account → D1 → Edit** for migrations.
 
@@ -235,9 +270,11 @@ Migrations run just before the new Worker goes live, so each one must work with 
 Worker already running: add tables, indexes and nullable columns freely; drop or rename
 only in a later release, once no deployed code reads them.
 
-`pnpm run deploy` builds and releases the same way from an authenticated checkout.
+`pnpm --filter @otter/drive run deploy` builds and releases the same way from an authenticated checkout.
 
 Attach `drive.otterware.app` and `usercontent.otterware.app` as Worker custom domains. The raw-content handlers reject production requests that do not arrive on the configured content hostname.
+
+## Drives and sharing
 
 Drives and sharing work like Google Drive:
 
@@ -284,33 +321,24 @@ Artifact agents receive only Otter Drive device tokens or scoped API keys. They 
 
 Production deployment runs from Cloudflare Workers Builds on the protected `main` branch.
 
-## Otter Drive migration
+## Production trust boundary
 
-The repository is `otterware-app/otter-drive`. The app is hosted at
-`https://drive.otterware.app`, and raw artifact files are served from the separate
-`https://usercontent.otterware.app` origin. The CLI package and executable remain
-`otterdrive`, and the agent skill remains `/otterdrive` (`$otterdrive` in Codex).
+Artifact agents receive only Otter Drive device tokens or scoped API keys. They must not have Cloudflare API tokens, R2 credentials, production deployment credentials, or unreviewed access to the protected deployment branch.
 
-Browser links on `app.otterware.dev`, `drive.otterware.dev` and
-`usercontent.otterware.dev` redirect to their corresponding new host while
-preserving the path and query. Legacy app API requests are served by the same
-Worker without a cross-origin redirect, so existing CLI bearer tokens and API
-keys keep working. Browser users sign in again on the new domain.
+Production deployment runs from Cloudflare Workers Builds on the protected `main` branch.
 
-CLI version 0.1.5 and newer recognizes saved production URLs on both old app
-hosts. Custom server URLs, credentials and selected folders are preserved.
-Profiles in `~/.config/otterware/config.json` are still copied to the `otterdrive`
-config directory on first use, respecting `XDG_CONFIG_HOME`. `OTTERDRIVE_*`
-variables take precedence over the supported legacy `OTTERWARE_*` variables.
-Existing `otw_` API keys remain valid, and uploads exclude both `.otterdrive.json`
-and `.otterware.json` metadata files.
+## Legacy hosts and clients
 
-Cloudflare Workers Builds must connect to `otterware-app/otter-drive`. The npm
-trusted publisher for `otterdrive` must use organization `otterware-app`,
-repository `otter-drive` and workflow `publish-cli.yml`. Shared Otter sign-in registers
-`https://drive.otterware.app/api/auth/callback/otter` with the identity service.
+Browser links on `app.otterware.dev`, `drive.otterware.dev` and `usercontent.otterware.dev`
+redirect to their corresponding new host, keeping the path and query. Legacy app API requests are
+served by the same Worker without a cross-origin redirect, so existing CLI bearer tokens and API
+keys keep working.
 
-The existing Worker name `otterware`, D1 database `otterware`, R2 bucket
-`otterware-artifacts` and private `@otterware` workspace packages preserve the
-deployment identity and stored data. They do not need to be recreated for the
-repository or public-domain migration.
+CLI 0.1.5 and newer recognizes saved production URLs on both old app hosts. Profiles in
+`~/.config/otterware/config.json` are copied to the `otterdrive` config directory on first use,
+respecting `XDG_CONFIG_HOME`. `OTTERDRIVE_*` variables take precedence over the legacy
+`OTTERWARE_*` ones. `otw_` API keys stay valid, and uploads exclude both `.otterdrive.json` and
+`.otterware.json` metadata files.
+
+The Worker name `otterware`, D1 database `otterware` and R2 bucket `otterware-artifacts` keep the
+deployment identity and stored data.

@@ -1,13 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
-import {
-  artifactPreviewResponseSchema,
-  linkPreviewResponseSchema,
-} from '@otterware/contracts'
-import { api } from '#/lib/api'
+import { useQuery } from "@tanstack/react-query";
+import { artifactPreviewResponseSchema, linkPreviewResponseSchema } from "@otter/contracts/drive";
+import { api } from "#/lib/api";
 
 // Content cookies last four hours. Refresh before that, and on returning to a
 // stale reader, so late images and links use the session rather than URL grants.
-const REFRESH_MS = 3 * 60 * 60 * 1_000
+const REFRESH_MS = 3 * 60 * 60 * 1_000;
 
 export function useContentSession({
   folderId,
@@ -17,18 +14,18 @@ export function useContentSession({
   linkToken,
 }: {
   /** The folder you reach the document through; undefined when by id. */
-  folderId: string | undefined
+  folderId: string | undefined;
   /** Its slug in that folder, or its id. */
-  reference: string
-  version: number
-  enabled: boolean
+  reference: string;
+  version: number;
+  enabled: boolean;
   /** Opened by a link, without signing in: the grant comes from the link. */
-  linkToken?: string | undefined
+  linkToken?: string | undefined;
 }) {
   return useQuery({
     queryKey: [
-      'content-session',
-      linkToken ? `link:${linkToken}` : (folderId ?? 'shared'),
+      "content-session",
+      linkToken ? `link:${linkToken}` : (folderId ?? "shared"),
       reference,
       version,
     ],
@@ -45,15 +42,15 @@ export function useContentSession({
               `/api/v1/artifacts/${encodeURIComponent(reference)}/preview?version=${version}`,
               { folderId, signal },
             ),
-          ).data
+          ).data;
       // Fetching follows the redirect and establishes the isolated origin's
       // HttpOnly cookie. Uploaded content is never executed in the app.
       await fetch(preview.url, {
-        mode: 'no-cors',
-        credentials: 'include',
+        mode: "no-cors",
+        credentials: "include",
         signal,
-      })
-      return preview.resourceBaseUrl
+      });
+      return preview.resourceBaseUrl;
     },
     enabled: enabled && !import.meta.env.SSR,
     staleTime: REFRESH_MS,
@@ -61,5 +58,5 @@ export function useContentSession({
     refetchInterval: REFRESH_MS,
     refetchOnWindowFocus: true,
     retry: false,
-  })
+  });
 }

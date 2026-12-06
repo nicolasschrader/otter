@@ -1,4 +1,4 @@
-import { DocumentListSkeleton } from './drive/document-list'
+import { DocumentListSkeleton } from "./drive/document-list";
 
 /**
  * The window before the session is known (and what the server renders): the
@@ -25,5 +25,5 @@ export function ShellSkeleton() {
         </div>
       </div>
     </div>
-  )
+  );
 }

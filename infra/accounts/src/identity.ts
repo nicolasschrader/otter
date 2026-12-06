@@ -4,7 +4,8 @@ import { Hono, type Context } from "hono";
 import { html } from "hono/html";
 import { HTTPException } from "hono/http-exception";
 
-import { signInMethods, signInOptions, type SignInMethod } from "./auth.ts";
+import type { SignInMethod } from "@otter/contracts/relay";
+import { signInMethods, signInOptions } from "./auth.ts";
 import { identityApps } from "./schema.ts";
 import { appIcon, icon, page } from "./page.ts";
 import type { App } from "./env.ts";

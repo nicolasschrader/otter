@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from "react";
 import {
   ArchiveIcon,
   ChevronDownIcon,
@@ -7,33 +7,27 @@ import {
   PlusIcon,
   UploadIcon,
   XIcon,
-} from 'lucide-react'
-import type { Artifact } from '@otterware/contracts'
-import { IconButton } from '@/components/ui/button'
+} from "lucide-react";
+import type { Artifact } from "@otter/contracts/drive";
+import { IconButton } from "@/ui/button";
 import {
   DropdownMenu,
   DropdownMenuCheckItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/components/ui/menu'
-import { HintTooltip } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
-import { shortcutLabel } from '../keybindings/commands'
-import {
-  DOCUMENT_KINDS,
-  KIND_META,
-  documentKind,
-  inView,
-  type DriveSearch,
-} from './documents'
+} from "@/ui/menu";
+import { HintTooltip } from "@/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { shortcutLabel } from "../keybindings/commands";
+import { DOCUMENT_KINDS, KIND_META, documentKind, inView, type DriveSearch } from "./documents";
 
 /** A filter chip (Google Drive's Type, Modified…): lit while it applies. */
 const CHIP =
-  'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border text-[13px] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [&_svg]:size-3.5 [&_svg]:shrink-0'
+  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border text-[13px] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [&_svg]:size-3.5 [&_svg]:shrink-0";
 const CHIP_IDLE =
-  'border-border px-2.5 text-muted-foreground hover:bg-accent-surface hover:text-foreground data-popup-open:bg-accent-surface data-popup-open:text-foreground'
-const CHIP_ON = 'border-transparent bg-foreground/[0.09] ps-2.5 text-foreground'
+  "border-border px-2.5 text-muted-foreground hover:bg-accent-surface hover:text-foreground data-popup-open:bg-accent-surface data-popup-open:text-foreground";
+const CHIP_ON = "border-transparent bg-foreground/[0.09] ps-2.5 text-foreground";
 
 /**
  * The filters under the list's title band, Google Drive's chips: the kinds
@@ -47,29 +41,28 @@ export function ListFilters({
   onChange,
 }: {
   /** The documents the chips count: the folder's, or what's shared. */
-  documents: Artifact[]
-  search: DriveSearch
-  sharedView: boolean
+  documents: Artifact[];
+  search: DriveSearch;
+  sharedView: boolean;
   /** Changes the view or kind (and closes an open document). */
-  onChange: (update: Pick<DriveSearch, 'view' | 'kind'>) => void
+  onChange: (update: Pick<DriveSearch, "view" | "kind">) => void;
 }) {
   const counts = useMemo(() => {
-    const now = Date.now()
-    const byKind = new Map<string, number>()
-    let recent = 0
+    // oxlint-disable-next-line react/purity -- A snapshot of what's recent as of the list's last change is enough.
+    const now = Date.now();
+    const byKind = new Map<string, number>();
+    let recent = 0;
     for (const artifact of documents) {
-      if (artifact.archivedAt) continue
-      const kind = documentKind(artifact)
-      byKind.set(kind, (byKind.get(kind) ?? 0) + 1)
-      if (inView(artifact, 'recent', now)) recent += 1
+      if (artifact.archivedAt) continue;
+      const kind = documentKind(artifact);
+      byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
+      if (inView(artifact, "recent", now)) recent += 1;
     }
-    return { byKind, recent }
-  }, [documents])
-  const kinds = DOCUMENT_KINDS.filter(
-    (kind) => counts.byKind.get(kind) || kind === search.kind,
-  )
-  const view = sharedView ? 'shared' : search.view
-  const KindIcon = search.kind ? KIND_META[search.kind].icon : null
+    return { byKind, recent };
+  }, [documents]);
+  const kinds = DOCUMENT_KINDS.filter((kind) => counts.byKind.get(kind) || kind === search.kind);
+  const view = sharedView ? "shared" : search.view;
+  const KindIcon = search.kind ? KIND_META[search.kind].icon : null;
 
   return (
     <div
@@ -88,16 +81,14 @@ export function ListFilters({
               onClear={() => onChange({ view, kind: undefined })}
             />
           ) : (
-            <DropdownMenuTrigger
-              render={<button type="button" className={cn(CHIP, CHIP_IDLE)} />}
-            >
+            <DropdownMenuTrigger render={<button type="button" className={cn(CHIP, CHIP_IDLE)} />}>
               Type
               <ChevronDownIcon />
             </DropdownMenuTrigger>
           )}
           <DropdownMenuContent align="start" className="min-w-48">
             {kinds.map((kind) => {
-              const Icon = KIND_META[kind].icon
+              const Icon = KIND_META[kind].icon;
               return (
                 <DropdownMenuCheckItem
                   key={kind}
@@ -117,7 +108,7 @@ export function ListFilters({
                     </span>
                   </span>
                 </DropdownMenuCheckItem>
-              )
+              );
             })}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -125,24 +116,24 @@ export function ListFilters({
       {sharedView ? null : (
         <>
           <Chip
-            on={search.view === 'recent'}
+            on={search.view === "recent"}
             label="Updated this week"
             icon={<ClockIcon />}
             count={counts.recent}
             onToggle={() =>
               onChange({
-                view: search.view === 'recent' ? undefined : 'recent',
+                view: search.view === "recent" ? undefined : "recent",
                 kind: search.kind,
               })
             }
           />
           <Chip
-            on={search.view === 'archived'}
+            on={search.view === "archived"}
             label="Archived"
             icon={<ArchiveIcon />}
             onToggle={() =>
               onChange({
-                view: search.view === 'archived' ? undefined : 'archived',
+                view: search.view === "archived" ? undefined : "archived",
                 kind: search.kind,
               })
             }
@@ -150,7 +141,7 @@ export function ListFilters({
         </>
       )}
     </div>
-  )
+  );
 }
 
 /**
@@ -166,46 +157,36 @@ function Chip({
   onToggle,
   onClear,
 }: {
-  on: boolean
-  label: string
-  icon: ReactNode
-  count?: number
-  trigger?: boolean
-  onToggle?: () => void
-  onClear?: () => void
+  on: boolean;
+  label: string;
+  icon: ReactNode;
+  count?: number;
+  trigger?: boolean;
+  onToggle?: () => void;
+  onClear?: () => void;
 }) {
-  const clear = onClear ?? onToggle
+  const clear = onClear ?? onToggle;
   const body = (
     <>
       {icon}
       {label}
       {!on && count ? (
-        <span className="text-xs text-muted-foreground/80 tabular-nums">
-          {count}
-        </span>
+        <span className="text-xs text-muted-foreground/80 tabular-nums">{count}</span>
       ) : null}
     </>
-  )
+  );
   if (!on)
     return (
-      <button
-        type="button"
-        aria-pressed={false}
-        onClick={onToggle}
-        className={cn(CHIP, CHIP_IDLE)}
-      >
+      <button type="button" aria-pressed={false} onClick={onToggle} className={cn(CHIP, CHIP_IDLE)}>
         {body}
       </button>
-    )
+    );
   return (
-    <span className={cn(CHIP, CHIP_ON, 'gap-0 pe-0.5')}>
+    <span className={cn(CHIP, CHIP_ON, "gap-0 pe-0.5")}>
       {trigger ? (
         <DropdownMenuTrigger
           render={
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 outline-none"
-            />
+            <button type="button" className="inline-flex items-center gap-1.5 outline-none" />
           }
         >
           {body}
@@ -229,7 +210,7 @@ function Chip({
         <XIcon className="size-3!" />
       </button>
     </span>
-  )
+  );
 }
 
 /** The list's New: a folder here, or an upload (what the sidebar's New was). */
@@ -238,9 +219,9 @@ export function NewMenu({
   onNewFolder,
   onUpload,
 }: {
-  disabled: boolean
-  onNewFolder: () => void
-  onUpload: () => void
+  disabled: boolean;
+  onNewFolder: () => void;
+  onUpload: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -258,12 +239,12 @@ export function NewMenu({
         </DropdownMenuItem>
         <DropdownMenuItem
           icon={<UploadIcon />}
-          accelerator={shortcutLabel('document.upload')}
+          accelerator={shortcutLabel("document.upload")}
           onClick={onUpload}
         >
           Upload files or a folder
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }

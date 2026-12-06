@@ -2,7 +2,7 @@ import { MICROSOFT_CONSUMER_TENANT } from "@otter/contracts";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { InvalidTokenError } from "./google-jwt.ts";
+import { InvalidTokenError } from "@otter/shared/google-jwt";
 import { provesMailbox, verifyMicrosoftJwt } from "./microsoft-jwt.ts";
 
 const AUDIENCE = "11111111-2222-3333-4444-555555555555";

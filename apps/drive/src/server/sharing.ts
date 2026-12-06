@@ -11,10 +11,10 @@ import {
   type SharedItem,
   type ShareRole,
   type Sharing,
-} from '@otterware/contracts'
-import { waitUntil } from 'cloudflare:workers'
-import { artifactAccess, roleRank, strongerRole } from './access'
-import { canReadWithKey } from './actor'
+} from "@otter/contracts/drive";
+import { waitUntil } from "cloudflare:workers";
+import { artifactAccess, roleRank, strongerRole } from "./access";
+import { canReadWithKey } from "./actor";
 import {
   CURRENT_VERSION_COLUMNS,
   artifactRow,
@@ -24,17 +24,17 @@ import {
   thumbnailUrl,
   type ArtifactListRow,
   type ArtifactRow,
-} from './artifacts'
-import { sendShareEmail } from './email'
+} from "./artifacts";
+import { sendShareEmail } from "./email";
 import {
   folderAccess,
   folderAccessOrNull,
   mapFolder,
   type AccessRole,
   type FolderRow,
-} from './folders'
-import { HttpError, json, parseJson } from './http'
-import type { AuthenticatedActor, Env } from './types'
+} from "./folders";
+import { HttpError, json, parseJson } from "./http";
+import type { AuthenticatedActor, Env } from "./types";
 
 /**
  * Sharing, as in Google Drive. A folder (with everything inside it) or a
@@ -46,28 +46,28 @@ import type { AuthenticatedActor, Env } from './types'
  */
 
 type Target =
-  | { type: 'folder'; folder: FolderRow; role: AccessRole }
-  | { type: 'artifact'; artifact: ArtifactRow; role: AccessRole }
+  | { type: "folder"; folder: FolderRow; role: AccessRole }
+  | { type: "artifact"; artifact: ArtifactRow; role: AccessRole };
 
 interface UserRow {
-  id: string
-  email: string
-  name: string | null
-  image: string | null
+  id: string;
+  email: string;
+  name: string | null;
+  image: string | null;
 }
 
 interface PersonRow {
-  user_id: string | null
-  email: string
-  name: string | null
-  image: string | null
+  user_id: string | null;
+  email: string;
+  name: string | null;
+  image: string | null;
 }
 
 interface ShareRow extends PersonRow {
-  id: string
-  role: ShareRole
-  link_id: string | null
-  folder_id: string | null
+  id: string;
+  role: ShareRole;
+  link_id: string | null;
+  folder_id: string | null;
 }
 
 function person(row: PersonRow): Person {
@@ -76,7 +76,7 @@ function person(row: PersonRow): Person {
     email: row.email,
     name: row.name,
     image: row.image,
-  }
+  };
 }
 
 function userPerson(row: UserRow): Person {
@@ -85,36 +85,32 @@ function userPerson(row: UserRow): Person {
     email: row.email,
     name: row.name,
     image: row.image,
-  }
+  };
 }
 
 function folderName(folder: FolderRow): string {
-  return folder.kind === 'personal' ? 'My Drive' : folder.name
+  return folder.kind === "personal" ? "My Drive" : folder.name;
 }
 
-function resourceColumn(target: Target): 'folder_id' | 'artifact_id' {
-  return target.type === 'folder' ? 'folder_id' : 'artifact_id'
+function resourceColumn(target: Target): "folder_id" | "artifact_id" {
+  return target.type === "folder" ? "folder_id" : "artifact_id";
 }
 
 function resourceId(target: Target): string {
-  return target.type === 'folder' ? target.folder.id : target.artifact.id
+  return target.type === "folder" ? target.folder.id : target.artifact.id;
 }
 
 function isDrive(target: Target): boolean {
-  return target.type === 'folder' && target.folder.parent_id === null
+  return target.type === "folder" && target.folder.parent_id === null;
 }
 
-async function loadFolderTarget(
-  env: Env,
-  actor: AuthenticatedActor,
-  id: string,
-): Promise<Target> {
-  const access = await folderAccess(env, actor.userId!, id, actor.keyScopeId)
-  const folder = await env.DB.prepare('SELECT * FROM folder WHERE id = ?')
+async function loadFolderTarget(env: Env, actor: AuthenticatedActor, id: string): Promise<Target> {
+  const access = await folderAccess(env, actor.userId!, id, actor.keyScopeId);
+  const folder = await env.DB.prepare("SELECT * FROM folder WHERE id = ?")
     .bind(id)
-    .first<FolderRow>()
-  if (!folder) throw new HttpError(404, 'folder_not_found', 'Folder not found.')
-  return { type: 'folder', folder, role: access.role }
+    .first<FolderRow>();
+  if (!folder) throw new HttpError(404, "folder_not_found", "Folder not found.");
+  return { type: "folder", folder, role: access.role };
 }
 
 async function loadArtifactTarget(
@@ -122,15 +118,12 @@ async function loadArtifactTarget(
   actor: AuthenticatedActor,
   reference: string,
 ): Promise<Target> {
-  const artifact = await artifactRow(env, actor, reference)
-  return { type: 'artifact', artifact, role: artifact.role }
+  const artifact = await artifactRow(env, actor, reference);
+  return { type: "artifact", artifact, role: artifact.role };
 }
 
 /** A folder and the folders above it, nearest first; the drive is last. */
-export async function folderChain(
-  env: Env,
-  folderId: string,
-): Promise<FolderRow[]> {
+export async function folderChain(env: Env, folderId: string): Promise<FolderRow[]> {
   const result = await env.DB.prepare(
     `WITH RECURSIVE chain(depth, id) AS (
        SELECT 0, ?
@@ -140,38 +133,33 @@ export async function folderChain(
      ) SELECT f.* FROM chain c JOIN folder f ON f.id = c.id ORDER BY c.depth`,
   )
     .bind(folderId)
-    .all<FolderRow>()
-  if (!result.results.length)
-    throw new HttpError(404, 'folder_not_found', 'Folder not found.')
-  return result.results
+    .all<FolderRow>();
+  if (!result.results.length) throw new HttpError(404, "folder_not_found", "Folder not found.");
+  return result.results;
 }
 
 function placeholders(values: unknown[]): string {
-  return values.map(() => '?').join(', ')
+  return values.map(() => "?").join(", ");
 }
 
-async function describe(
-  env: Env,
-  actor: AuthenticatedActor,
-  target: Target,
-): Promise<Sharing> {
+async function describe(env: Env, actor: AuthenticatedActor, target: Target): Promise<Sharing> {
   const chain = await folderChain(
     env,
-    target.type === 'folder' ? target.folder.id : target.artifact.folder_id,
-  )
-  const drive = chain.at(-1)!
+    target.type === "folder" ? target.folder.id : target.artifact.folder_id,
+  );
+  const drive = chain.at(-1)!;
   // A folder inherits sharing from the folders above it; a document from
   // its folder and every one above that. A folder-scoped API key sees
   // nothing above its folder.
   const scope = actor.keyScopeId
     ? chain.findIndex((folder) => folder.id === actor.keyScopeId)
-    : chain.length - 1
-  const above = (target.type === 'folder' ? chain.slice(1) : chain).slice(
+    : chain.length - 1;
+  const above = (target.type === "folder" ? chain.slice(1) : chain).slice(
     0,
-    Math.max(scope + (target.type === 'folder' ? 0 : 1), 0),
-  )
+    Math.max(scope + (target.type === "folder" ? 0 : 1), 0),
+  );
   const [owner, members, ownShares] = await Promise.all([
-    env.DB.prepare('SELECT id, email, name, image FROM user WHERE id = ?')
+    env.DB.prepare("SELECT id, email, name, image FROM user WHERE id = ?")
       .bind(drive.owner_user_id)
       .first<UserRow>(),
     env.DB.prepare(
@@ -189,24 +177,22 @@ async function describe(
     )
       .bind(actor.userId, ...chain.map((folder) => folder.id))
       .all<{ folder_id: string }>(),
-  ])
-  if (!owner) throw new HttpError(404, 'folder_not_found', 'Folder not found.')
+  ]);
+  if (!owner) throw new HttpError(404, "folder_not_found", "Folder not found.");
   // Names of folders and drives you can't open stay hidden: you see a
   // folder if you own or belong to its drive, or it (or one above it) was
   // shared with you.
   const member =
     drive.owner_user_id === actor.userId ||
-    members.results.some((row) => row.user_id === actor.userId)
+    members.results.some((row) => row.user_id === actor.userId);
   const sharedFrom = Math.max(
     -1,
-    ...ownShares.results.map((row) =>
-      chain.findIndex((folder) => folder.id === row.folder_id),
-    ),
-  )
+    ...ownShares.results.map((row) => chain.findIndex((folder) => folder.id === row.folder_id)),
+  );
   const visibleName = (folder: FolderRow) =>
-    member || chain.indexOf(folder) <= sharedFrom ? folderName(folder) : null
+    member || chain.indexOf(folder) <= sharedFrom ? folderName(folder) : null;
 
-  let people: AccessEntry[]
+  let people: AccessEntry[];
   if (isDrive(target)) {
     people = members.results.map((row) => ({
       ...person(row),
@@ -214,7 +200,7 @@ async function describe(
       role: row.role,
       inheritedFrom: null,
       viaLink: false,
-    }))
+    }));
   } else {
     const [direct, inherited] = await Promise.all([
       env.DB.prepare(
@@ -237,10 +223,10 @@ async function describe(
             .bind(...above.map((folder) => folder.id))
             .all<ShareRow>()
         : Promise.resolve({ results: [] as ShareRow[] }),
-    ])
-    const listed = new Set(direct.results.map((row) => row.email))
+    ]);
+    const listed = new Set(direct.results.map((row) => row.email));
     const nearest = (folderId: string | null) =>
-      above.findIndex((folder) => folder.id === folderId)
+      above.findIndex((folder) => folder.id === folderId);
     people = [
       ...direct.results.map((row) => ({
         ...person(row),
@@ -252,73 +238,66 @@ async function describe(
       // One row per person: the folder nearest to it that shares with them.
       ...inherited.results
         .filter((row) => !listed.has(row.email))
-        .sort(
-          (left, right) => nearest(left.folder_id) - nearest(right.folder_id),
-        )
+        .sort((left, right) => nearest(left.folder_id) - nearest(right.folder_id))
         .filter((row, index, rows) => {
-          return rows.findIndex((other) => other.email === row.email) === index
+          return rows.findIndex((other) => other.email === row.email) === index;
         })
         .map((row) => {
-          const from = above[nearest(row.folder_id)]!
+          const from = above[nearest(row.folder_id)]!;
           return {
             ...person(row),
             id: row.id,
             role: row.role,
             inheritedFrom: {
               id: from.id,
-              name: visibleName(from) ?? 'a folder above',
+              name: visibleName(from) ?? "a folder above",
             },
             viaLink: row.link_id !== null,
-          }
+          };
         }),
-    ]
+    ];
   }
 
   const links = await env.DB.prepare(
     `SELECT folder_id, artifact_id, token, role FROM share_link
       WHERE ${resourceColumn(target)} = ?${
-        above.length ? ` OR folder_id IN (${placeholders(above)})` : ''
+        above.length ? ` OR folder_id IN (${placeholders(above)})` : ""
       }`,
   )
     .bind(resourceId(target), ...above.map((folder) => folder.id))
     .all<{
-      folder_id: string | null
-      artifact_id: string | null
-      token: string
-      role: ShareRole
-    }>()
+      folder_id: string | null;
+      artifact_id: string | null;
+      token: string;
+      role: ShareRole;
+    }>();
   const own = links.results.find((link) =>
-    target.type === 'folder'
+    target.type === "folder"
       ? link.folder_id === target.folder.id
       : link.artifact_id === target.artifact.id,
-  )
+  );
   const inheritedLink = above
     .map((folder) => ({
       folder,
       link: links.results.find((link) => link.folder_id === folder.id),
     }))
-    .find((entry) => entry.link)
+    .find((entry) => entry.link);
 
-  const sharer = canShare(actor, target, drive)
+  const sharer = canShare(actor, target, drive);
   return {
     resource: {
       type: target.type,
       id: resourceId(target),
-      name:
-        target.type === 'folder'
-          ? folderName(target.folder)
-          : target.artifact.title,
-      folderKind: target.type === 'folder' ? target.folder.kind : null,
+      name: target.type === "folder" ? folderName(target.folder) : target.artifact.title,
+      folderKind: target.type === "folder" ? target.folder.kind : null,
     },
     drive: {
       id: drive.id,
       name:
         visibleName(drive) ??
-        (drive.kind === 'shared'
-          ? 'its shared drive'
-          : `${owner.name || owner.email}’s drive`),
-      kind: drive.kind === 'shared' ? 'shared' : 'personal',
-      memberCount: drive.kind === 'shared' ? members.results.length + 1 : 1,
+        (drive.kind === "shared" ? "its shared drive" : `${owner.name || owner.email}’s drive`),
+      kind: drive.kind === "shared" ? "shared" : "personal",
+      memberCount: drive.kind === "shared" ? members.results.length + 1 : 1,
     },
     owner: userPerson(owner),
     role: target.role,
@@ -327,9 +306,7 @@ async function describe(
     // another.
     people: sharer
       ? people
-      : people.filter(
-          (entry) => !entry.viaLink || entry.userId === actor.userId,
-        ),
+      : people.filter((entry) => !entry.viaLink || entry.userId === actor.userId),
     link:
       own && !isDrive(target)
         ? {
@@ -340,42 +317,34 @@ async function describe(
     inheritedLink: inheritedLink?.link
       ? {
           folderId: inheritedLink.folder.id,
-          folderName: visibleName(inheritedLink.folder) ?? 'a folder above',
+          folderName: visibleName(inheritedLink.folder) ?? "a folder above",
           role: inheritedLink.link.role,
         }
       : null,
-  }
+  };
 }
 
-function canShare(
-  actor: AuthenticatedActor,
-  target: Target,
-  drive: FolderRow,
-): boolean {
-  if (actor.type !== 'user') return false
-  if (isDrive(target)) return drive.kind === 'shared' && target.role === 'owner'
-  return roleRank(target.role) >= roleRank('editor')
+function canShare(actor: AuthenticatedActor, target: Target, drive: FolderRow): boolean {
+  if (actor.type !== "user") return false;
+  if (isDrive(target)) return drive.kind === "shared" && target.role === "owner";
+  return roleRank(target.role) >= roleRank("editor");
 }
 
-function assertCanShare(
-  actor: AuthenticatedActor,
-  target: Target,
-  drive: FolderRow,
-) {
-  if (canShare(actor, target, drive)) return
-  if (isDrive(target) && drive.kind === 'personal')
+function assertCanShare(actor: AuthenticatedActor, target: Target, drive: FolderRow) {
+  if (canShare(actor, target, drive)) return;
+  if (isDrive(target) && drive.kind === "personal")
     throw new HttpError(
       400,
-      'personal_drive',
-      'Your personal drive is private. Share its folders and documents instead.',
-    )
+      "personal_drive",
+      "Your personal drive is private. Share its folders and documents instead.",
+    );
   throw new HttpError(
     403,
-    'forbidden',
+    "forbidden",
     isDrive(target)
-      ? 'Only the shared drive owner can manage its members.'
-      : 'You need edit access to share this.',
-  )
+      ? "Only the shared drive owner can manage its members."
+      : "You need edit access to share this.",
+  );
 }
 
 async function audit(
@@ -393,7 +362,7 @@ async function audit(
   )
     .bind(
       crypto.randomUUID(),
-      target.type === 'folder' ? target.folder.id : target.artifact.folder_id,
+      target.type === "folder" ? target.folder.id : target.artifact.folder_id,
       actor.type,
       actor.id,
       actor.name,
@@ -403,31 +372,28 @@ async function audit(
       JSON.stringify({ driveId, ...(metadata as object) }),
       new Date().toISOString(),
     )
-    .run()
+    .run();
 }
 
 /** Where the resource opens in Drive. */
 async function resourceUrl(env: Env, target: Target): Promise<string> {
-  if (target.type === 'folder')
-    return new URL(
-      `/home?folder=${encodeURIComponent(target.folder.id)}`,
-      env.APP_URL,
-    ).toString()
+  if (target.type === "folder")
+    return new URL(`/home?folder=${encodeURIComponent(target.folder.id)}`, env.APP_URL).toString();
   return new URL(
     `/${await folderSlug(env, target.artifact.folder_id)}/a/${target.artifact.slug}`,
     env.APP_URL,
-  ).toString()
+  ).toString();
 }
 
 /** Share emails one person may send in a day. */
-const DAILY_SHARE_EMAILS = 50
+const DAILY_SHARE_EMAILS = 50;
 
 function newToken(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(18))
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
   return btoa(String.fromCharCode(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '')
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
 }
 
 async function respond(
@@ -441,7 +407,7 @@ async function respond(
       data: await describe(env, actor, target),
       ...extra,
     }),
-  )
+  );
 }
 
 async function addPeople(
@@ -451,44 +417,37 @@ async function addPeople(
   target: Target,
   drive: FolderRow,
 ) {
-  assertCanShare(actor, target, drive)
-  const input = createSharesInputSchema.parse(await parseJson(request))
-  const emails = [...new Set(input.emails.map((email) => email.toLowerCase()))]
-  const owner = await env.DB.prepare('SELECT email FROM user WHERE id = ?')
+  assertCanShare(actor, target, drive);
+  const input = createSharesInputSchema.parse(await parseJson(request));
+  const emails = [...new Set(input.emails.map((email) => email.toLowerCase()))];
+  const owner = await env.DB.prepare("SELECT email FROM user WHERE id = ?")
     .bind(drive.owner_user_id)
-    .first<{ email: string }>()
-  const ownerEmail = owner?.email.toLowerCase()
+    .first<{ email: string }>();
+  const ownerEmail = owner?.email.toLowerCase();
   if (ownerEmail && emails.includes(ownerEmail))
-    throw new HttpError(400, 'owner', `${ownerEmail} owns this already.`)
-  const self = await env.DB.prepare('SELECT email FROM user WHERE id = ?')
+    throw new HttpError(400, "owner", `${ownerEmail} owns this already.`);
+  const self = await env.DB.prepare("SELECT email FROM user WHERE id = ?")
     .bind(actor.userId)
-    .first<{ email: string }>()
+    .first<{ email: string }>();
   // Access through a link stays tied to the link: you can't make it yours.
   if (self && emails.includes(self.email.toLowerCase()))
-    throw new HttpError(400, 'self', 'You can’t add yourself.')
+    throw new HttpError(400, "self", "You can’t add yourself.");
   const users = await env.DB.prepare(
     `SELECT id, lower(email) AS email FROM user
       WHERE lower(email) IN (${placeholders(emails)}) AND emailVerified = 1`,
   )
     .bind(...emails)
-    .all<{ id: string; email: string }>()
-  const userIds = new Map(users.results.map((user) => [user.email, user.id]))
-  const now = new Date().toISOString()
+    .all<{ id: string; email: string }>();
+  const userIds = new Map(users.results.map((user) => [user.email, user.id]));
+  const now = new Date().toISOString();
   const statements = emails.map((email) => {
     if (isDrive(target))
       return env.DB.prepare(
         `INSERT INTO drive_member(id,drive_id,email,user_id,role,created_at)
          VALUES(?,?,?,?,?,?)
          ON CONFLICT(drive_id,email) DO UPDATE SET role=excluded.role`,
-      ).bind(
-        crypto.randomUUID(),
-        drive.id,
-        email,
-        userIds.get(email) ?? null,
-        input.role,
-        now,
-      )
-    const column = resourceColumn(target)
+      ).bind(crypto.randomUUID(), drive.id, email, userIds.get(email) ?? null, input.role, now);
+    const column = resourceColumn(target);
     // Adding someone by name makes their access explicit, even if they had
     // opened the link before.
     return env.DB.prepare(
@@ -502,17 +461,17 @@ async function addPeople(
          updated_at = excluded.updated_at`,
     ).bind(
       crypto.randomUUID(),
-      target.type === 'folder' ? target.folder.id : null,
-      target.type === 'artifact' ? target.artifact.id : null,
+      target.type === "folder" ? target.folder.id : null,
+      target.type === "artifact" ? target.artifact.id : null,
       email,
       userIds.get(email) ?? null,
       input.role,
       actor.userId,
       now,
       now,
-    )
-  })
-  await env.DB.batch(statements)
+    );
+  });
+  await env.DB.batch(statements);
   // Emails go out under our sender, so each person may send a limited number
   // a day; past it, sharing still works and the dialog offers the link.
   const sent = await env.DB.prepare(
@@ -521,28 +480,22 @@ async function addPeople(
       WHERE actor_id = ? AND action = 'share.added' AND created_at > ?`,
   )
     .bind(actor.id, new Date(Date.now() - 24 * 60 * 60 * 1_000).toISOString())
-    .first<{ count: number }>()
+    .first<{ count: number }>();
   const notified = Boolean(
     input.notify &&
     env.RESEND_API_KEY &&
     env.EMAIL_FROM &&
     (sent?.count ?? 0) + emails.length <= DAILY_SHARE_EMAILS,
-  )
-  await audit(env, actor, target, drive.id, 'share.added', {
+  );
+  await audit(env, actor, target, drive.id, "share.added", {
     emails,
     role: input.role,
     notified: notified ? emails.length : 0,
-  })
+  });
 
   if (notified) {
-    const [sharer, url] = await Promise.all([
-      Promise.resolve(self),
-      resourceUrl(env, target),
-    ])
-    const name =
-      target.type === 'folder'
-        ? folderName(target.folder)
-        : target.artifact.title
+    const [sharer, url] = await Promise.all([Promise.resolve(self), resourceUrl(env, target)]);
+    const name = target.type === "folder" ? folderName(target.folder) : target.artifact.title;
     for (const email of emails)
       waitUntil(
         sendShareEmail(env, {
@@ -550,20 +503,16 @@ async function addPeople(
           sharerName: actor.name,
           sharerEmail: sharer?.email ?? null,
           title: name,
-          kind: isDrive(target)
-            ? 'shared drive'
-            : target.type === 'folder'
-              ? 'folder'
-              : 'document',
+          kind: isDrive(target) ? "shared drive" : target.type === "folder" ? "folder" : "document",
           role: input.role,
           url,
           message: input.message ?? null,
         }).catch((error: unknown) => {
-          console.error('Could not send a sharing email.', error)
+          console.error("Could not send a sharing email.", error);
         }),
-      )
+      );
   }
-  return respond(env, actor, target, { notified })
+  return respond(env, actor, target, { notified });
 }
 
 async function changePerson(
@@ -574,7 +523,7 @@ async function changePerson(
   drive: FolderRow,
   entryId: string,
 ) {
-  if (request.method === 'DELETE') {
+  if (request.method === "DELETE") {
     // Anyone can remove themselves from something shared with them.
     const self = isDrive(target)
       ? null
@@ -583,35 +532,25 @@ async function changePerson(
              AND user_id = ?`,
         )
           .bind(entryId, resourceId(target), actor.userId)
-          .first()
-    if (!self || actor.type !== 'user') assertCanShare(actor, target, drive)
+          .first();
+    if (!self || actor.type !== "user") assertCanShare(actor, target, drive);
     const removed = isDrive(target)
-      ? await env.DB.prepare(
-          'DELETE FROM drive_member WHERE id = ? AND drive_id = ?',
-        )
+      ? await env.DB.prepare("DELETE FROM drive_member WHERE id = ? AND drive_id = ?")
           .bind(entryId, drive.id)
           .run()
-      : await env.DB.prepare(
-          `DELETE FROM share WHERE id = ? AND ${resourceColumn(target)} = ?`,
-        )
+      : await env.DB.prepare(`DELETE FROM share WHERE id = ? AND ${resourceColumn(target)} = ?`)
           .bind(entryId, resourceId(target))
-          .run()
+          .run();
     if (!removed.meta.changes)
-      throw new HttpError(
-        404,
-        'share_not_found',
-        'That person has no access here.',
-      )
-    await audit(env, actor, target, drive.id, 'share.removed', { entryId })
-    if (self) return new Response(null, { status: 204 })
-    return respond(env, actor, target)
+      throw new HttpError(404, "share_not_found", "That person has no access here.");
+    await audit(env, actor, target, drive.id, "share.removed", { entryId });
+    if (self) return new Response(null, { status: 204 });
+    return respond(env, actor, target);
   }
-  assertCanShare(actor, target, drive)
-  const { role } = updateShareInputSchema.parse(await parseJson(request))
+  assertCanShare(actor, target, drive);
+  const { role } = updateShareInputSchema.parse(await parseJson(request));
   const updated = isDrive(target)
-    ? await env.DB.prepare(
-        'UPDATE drive_member SET role = ? WHERE id = ? AND drive_id = ?',
-      )
+    ? await env.DB.prepare("UPDATE drive_member SET role = ? WHERE id = ? AND drive_id = ?")
         .bind(role, entryId, drive.id)
         .run()
     : await env.DB.prepare(
@@ -619,15 +558,11 @@ async function changePerson(
           WHERE id = ? AND ${resourceColumn(target)} = ?`,
       )
         .bind(role, new Date().toISOString(), entryId, resourceId(target))
-        .run()
+        .run();
   if (!updated.meta.changes)
-    throw new HttpError(
-      404,
-      'share_not_found',
-      'That person has no access here.',
-    )
-  await audit(env, actor, target, drive.id, 'share.updated', { entryId, role })
-  return respond(env, actor, target)
+    throw new HttpError(404, "share_not_found", "That person has no access here.");
+  await audit(env, actor, target, drive.id, "share.updated", { entryId, role });
+  return respond(env, actor, target);
 }
 
 async function changeLink(
@@ -637,23 +572,23 @@ async function changeLink(
   target: Target,
   drive: FolderRow,
 ) {
-  assertCanShare(actor, target, drive)
+  assertCanShare(actor, target, drive);
   if (isDrive(target))
     throw new HttpError(
       400,
-      'drive_link',
-      'Share a drive by adding members. Links share its folders and documents.',
-    )
-  const column = resourceColumn(target)
-  if (request.method === 'DELETE') {
+      "drive_link",
+      "Share a drive by adding members. Links share its folders and documents.",
+    );
+  const column = resourceColumn(target);
+  if (request.method === "DELETE") {
     // Everyone who joined through the link loses access with it.
     await env.DB.prepare(`DELETE FROM share_link WHERE ${column} = ?`)
       .bind(resourceId(target))
-      .run()
-    await audit(env, actor, target, drive.id, 'link.disabled', {})
-    return respond(env, actor, target)
+      .run();
+    await audit(env, actor, target, drive.id, "link.disabled", {});
+    return respond(env, actor, target);
   }
-  const { role } = shareLinkInputSchema.parse(await parseJson(request))
+  const { role } = shareLinkInputSchema.parse(await parseJson(request));
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO share_link
@@ -663,8 +598,8 @@ async function changeLink(
        DO UPDATE SET role = excluded.role`,
     ).bind(
       crypto.randomUUID(),
-      target.type === 'folder' ? target.folder.id : null,
-      target.type === 'artifact' ? target.artifact.id : null,
+      target.type === "folder" ? target.folder.id : null,
+      target.type === "artifact" ? target.artifact.id : null,
       newToken(),
       role,
       actor.userId,
@@ -674,9 +609,9 @@ async function changeLink(
       `UPDATE share SET role = ?
         WHERE link_id = (SELECT id FROM share_link WHERE ${column} = ?)`,
     ).bind(role, resourceId(target)),
-  ])
-  await audit(env, actor, target, drive.id, 'link.enabled', { role })
-  return respond(env, actor, target)
+  ]);
+  await audit(env, actor, target, drive.id, "link.enabled", { role });
+  return respond(env, actor, target);
 }
 
 async function handle(
@@ -686,37 +621,29 @@ async function handle(
   target: Target,
   rest: string[],
 ): Promise<Response> {
-  const [section, entryId] = rest
-  if (!section && request.method === 'GET') {
+  const [section, entryId] = rest;
+  if (!section && request.method === "GET") {
     if (!canReadWithKey(actor))
-      throw new HttpError(
-        403,
-        'forbidden',
-        'This API key does not have artifact:read permission.',
-      )
-    return respond(env, actor, target)
+      throw new HttpError(403, "forbidden", "This API key does not have artifact:read permission.");
+    return respond(env, actor, target);
   }
-  if (actor.type !== 'user')
-    throw new HttpError(403, 'forbidden', 'Sign in to share documents.')
+  if (actor.type !== "user") throw new HttpError(403, "forbidden", "Sign in to share documents.");
   const chain = await folderChain(
     env,
-    target.type === 'folder' ? target.folder.id : target.artifact.folder_id,
-  )
-  const drive = chain.at(-1)!
-  if (section === 'people' && !entryId && request.method === 'POST')
-    return addPeople(request, env, actor, target, drive)
+    target.type === "folder" ? target.folder.id : target.artifact.folder_id,
+  );
+  const drive = chain.at(-1)!;
+  if (section === "people" && !entryId && request.method === "POST")
+    return addPeople(request, env, actor, target, drive);
   if (
-    section === 'people' &&
+    section === "people" &&
     entryId &&
-    (request.method === 'PATCH' || request.method === 'DELETE')
+    (request.method === "PATCH" || request.method === "DELETE")
   )
-    return changePerson(request, env, actor, target, drive, entryId)
-  if (
-    section === 'link' &&
-    (request.method === 'PUT' || request.method === 'DELETE')
-  )
-    return changeLink(request, env, actor, target, drive)
-  throw new HttpError(404, 'not_found', 'API endpoint not found.')
+    return changePerson(request, env, actor, target, drive, entryId);
+  if (section === "link" && (request.method === "PUT" || request.method === "DELETE"))
+    return changeLink(request, env, actor, target, drive);
+  throw new HttpError(404, "not_found", "API endpoint not found.");
 }
 
 /** `/folders/:id/sharing[/people[/:id]|/link]` */
@@ -727,13 +654,7 @@ export async function folderSharing(
   folderId: string,
   rest: string[],
 ) {
-  return handle(
-    request,
-    env,
-    actor,
-    await loadFolderTarget(env, actor, folderId),
-    rest,
-  )
+  return handle(request, env, actor, await loadFolderTarget(env, actor, folderId), rest);
 }
 
 /** `/artifacts/:ref/sharing[/people[/:id]|/link]` */
@@ -744,66 +665,50 @@ export async function artifactSharing(
   reference: string,
   rest: string[],
 ) {
-  return handle(
-    request,
-    env,
-    actor,
-    await loadArtifactTarget(env, actor, reference),
-    rest,
-  )
+  return handle(request, env, actor, await loadArtifactTarget(env, actor, reference), rest);
 }
 
 /**
  * Opening a link (`/s/:token`) adds you to what it shares, unless you can
  * already open it with at least the link's role.
  */
-export async function acceptLink(
-  env: Env,
-  actor: AuthenticatedActor,
-  token: string,
-) {
-  if (actor.type !== 'user')
-    throw new HttpError(403, 'forbidden', 'Sign in to open shared links.')
-  const link = await env.DB.prepare('SELECT * FROM share_link WHERE token = ?')
-    .bind(token)
-    .first<{
-      id: string
-      folder_id: string | null
-      artifact_id: string | null
-      role: ShareRole
-      created_by_user_id: string | null
-    }>()
+export async function acceptLink(env: Env, actor: AuthenticatedActor, token: string) {
+  if (actor.type !== "user") throw new HttpError(403, "forbidden", "Sign in to open shared links.");
+  const link = await env.DB.prepare("SELECT * FROM share_link WHERE token = ?").bind(token).first<{
+    id: string;
+    folder_id: string | null;
+    artifact_id: string | null;
+    role: ShareRole;
+    created_by_user_id: string | null;
+  }>();
   if (!link)
     throw new HttpError(
       404,
-      'link_not_found',
-      'This link no longer works. Ask the owner for access.',
-    )
-  const user = await env.DB.prepare('SELECT email FROM user WHERE id = ?')
+      "link_not_found",
+      "This link no longer works. Ask the owner for access.",
+    );
+  const user = await env.DB.prepare("SELECT email FROM user WHERE id = ?")
     .bind(actor.userId)
-    .first<{ email: string }>()
-  if (!user) throw new HttpError(401, 'unauthenticated', 'Please log in.')
-  let target: { folderId: string; slug: string | null }
-  let current: AccessRole | null
+    .first<{ email: string }>();
+  if (!user) throw new HttpError(401, "unauthenticated", "Please log in.");
+  let target: { folderId: string; slug: string | null };
+  let current: AccessRole | null;
   if (link.folder_id) {
-    target = { folderId: link.folder_id, slug: null }
-    current =
-      (await folderAccessOrNull(env, actor.userId!, link.folder_id))?.role ??
-      null
+    target = { folderId: link.folder_id, slug: null };
+    current = (await folderAccessOrNull(env, actor.userId!, link.folder_id))?.role ?? null;
   } else {
     const artifact = await env.DB.prepare(
       "SELECT * FROM artifact WHERE id = ? AND state = 'published'",
     )
       .bind(link.artifact_id)
-      .first<ArtifactRow>()
-    if (!artifact)
-      throw new HttpError(404, 'link_not_found', 'This document was deleted.')
-    target = { folderId: artifact.folder_id, slug: artifact.slug }
-    current = await artifactAccess(env, { userId: actor.userId! }, artifact)
+      .first<ArtifactRow>();
+    if (!artifact) throw new HttpError(404, "link_not_found", "This document was deleted.");
+    target = { folderId: artifact.folder_id, slug: artifact.slug };
+    current = await artifactAccess(env, { userId: actor.userId! }, artifact);
   }
   if (roleRank(current) < roleRank(link.role)) {
-    const column = link.folder_id ? 'folder_id' : 'artifact_id'
-    const now = new Date().toISOString()
+    const column = link.folder_id ? "folder_id" : "artifact_id";
+    const now = new Date().toISOString();
     await env.DB.prepare(
       `INSERT INTO share
          (id, folder_id, artifact_id, email, user_id, role, link_id,
@@ -828,18 +733,18 @@ export async function acceptLink(
         now,
         now,
       )
-      .run()
+      .run();
   }
   return json(
     acceptLinkResponseSchema.parse({
       data: {
-        type: link.folder_id ? 'folder' : 'artifact',
+        type: link.folder_id ? "folder" : "artifact",
         folderId: target.folderId,
         folderSlug: await folderSlug(env, target.folderId),
         slug: target.slug,
       },
     }),
-  )
+  );
 }
 
 /**
@@ -847,8 +752,8 @@ export async function acceptLink(
  * the drives you own or belong to, newest first.
  */
 export async function sharedWithMe(env: Env, actor: AuthenticatedActor) {
-  if (actor.keyScopeId) return json({ data: [] })
-  const userId = actor.userId!
+  if (actor.keyScopeId) return json({ data: [] });
+  const userId = actor.userId!;
   const [memberDrives, folderShares, artifactShares] = await Promise.all([
     env.DB.prepare(
       `SELECT id FROM folder WHERE parent_id IS NULL AND owner_user_id = ?
@@ -869,15 +774,15 @@ export async function sharedWithMe(env: Env, actor: AuthenticatedActor) {
       .bind(userId)
       .all<
         FolderRow & {
-          shared_at: string
-          folder_slug: string
-          sb_id: string | null
-          sb_email: string | null
-          sb_name: string | null
-          sb_image: string | null
-          ow_email: string
-          ow_name: string | null
-          ow_image: string | null
+          shared_at: string;
+          folder_slug: string;
+          sb_id: string | null;
+          sb_email: string | null;
+          sb_name: string | null;
+          sb_image: string | null;
+          ow_email: string;
+          ow_name: string | null;
+          ow_image: string | null;
         }
       >(),
     env.DB.prepare(
@@ -897,25 +802,25 @@ export async function sharedWithMe(env: Env, actor: AuthenticatedActor) {
       .bind(userId)
       .all<
         ArtifactListRow & {
-          shared_at: string
-          folder_slug: string
-          sb_id: string | null
-          sb_email: string | null
-          sb_name: string | null
-          sb_image: string | null
-          ow_id: string
-          ow_email: string
-          ow_name: string | null
-          ow_image: string | null
+          shared_at: string;
+          folder_slug: string;
+          sb_id: string | null;
+          sb_email: string | null;
+          sb_name: string | null;
+          sb_image: string | null;
+          ow_id: string;
+          ow_email: string;
+          ow_name: string | null;
+          ow_image: string | null;
         }
       >(),
-  ])
-  const mine = new Set(memberDrives.results.map((row) => row.id))
+  ]);
+  const mine = new Set(memberDrives.results.map((row) => row.id));
   const sharer = (row: {
-    sb_id: string | null
-    sb_email: string | null
-    sb_name: string | null
-    sb_image: string | null
+    sb_id: string | null;
+    sb_email: string | null;
+    sb_name: string | null;
+    sb_image: string | null;
   }): Person | null =>
     row.sb_id && row.sb_email
       ? {
@@ -924,20 +829,20 @@ export async function sharedWithMe(env: Env, actor: AuthenticatedActor) {
           name: row.sb_name,
           image: row.sb_image,
         }
-      : null
+      : null;
 
-  const items: SharedItem[] = []
+  const items: SharedItem[] = [];
   for (const row of folderShares.results) {
-    const access = await folderAccessOrNull(env, userId, row.id)
-    if (!access || mine.has(access.driveId)) continue
+    const access = await folderAccessOrNull(env, userId, row.id);
+    if (!access || mine.has(access.driveId)) continue;
     const shared = await env.DB.prepare(
       `SELECT EXISTS(SELECT 1 FROM share WHERE folder_id = ?)
            OR EXISTS(SELECT 1 FROM share_link WHERE folder_id = ?) AS shared`,
     )
       .bind(row.id, row.id)
-      .first<{ shared: number }>()
+      .first<{ shared: number }>();
     items.push({
-      type: 'folder',
+      type: "folder",
       role: access.role,
       sharedAt: row.shared_at,
       sharedBy: sharer(row),
@@ -949,23 +854,21 @@ export async function sharedWithMe(env: Env, actor: AuthenticatedActor) {
       },
       folderSlug: row.folder_slug,
       folder: mapFolder(row, access.role, Boolean(shared?.shared)),
-    })
+    });
   }
   for (const row of artifactShares.results) {
-    const viaFolder = await folderAccessOrNull(env, userId, row.folder_id)
-    if (viaFolder && mine.has(viaFolder.driveId)) continue
+    const viaFolder = await folderAccessOrNull(env, userId, row.folder_id);
+    if (viaFolder && mine.has(viaFolder.driveId)) continue;
     if (!viaFolder) {
       // Outside every folder you can open: check which drive it lives in.
-      const drive = await folderChain(env, row.folder_id)
-      if (mine.has(drive.at(-1)!.id)) continue
+      const drive = await folderChain(env, row.folder_id);
+      if (mine.has(drive.at(-1)!.id)) continue;
     }
     const role =
-      strongerRole(
-        viaFolder?.role ?? null,
-        await artifactAccess(env, { userId }, row, null),
-      ) ?? 'viewer'
+      strongerRole(viaFolder?.role ?? null, await artifactAccess(env, { userId }, row, null)) ??
+      "viewer";
     items.push({
-      type: 'artifact',
+      type: "artifact",
       role,
       sharedAt: row.shared_at,
       sharedBy: sharer(row),
@@ -976,38 +879,26 @@ export async function sharedWithMe(env: Env, actor: AuthenticatedActor) {
         image: row.ow_image,
       },
       folderSlug: row.folder_slug,
-      artifact: mapArtifactRecord(
-        env,
-        row,
-        joinedCurrentVersion(row),
-        row.folder_slug,
-        {
-          thumbnailUrl: await thumbnailUrl(env, row),
-          role,
-          shared: true,
-        },
-      ),
-    })
+      artifact: mapArtifactRecord(env, row, joinedCurrentVersion(row), row.folder_slug, {
+        thumbnailUrl: await thumbnailUrl(env, row),
+        role,
+        shared: true,
+      }),
+    });
   }
-  items.sort((left, right) => right.sharedAt.localeCompare(left.sharedAt))
-  return json(sharedWithMeResponseSchema.parse({ data: items }))
+  items.sort((left, right) => right.sharedAt.localeCompare(left.sharedAt));
+  return json(sharedWithMeResponseSchema.parse({ data: items }));
 }
 
 /**
  * People to suggest in the share dialog: members of drives you share, the
  * people you have shared with, and the people who shared with you.
  */
-export async function suggestPeople(
-  request: Request,
-  env: Env,
-  actor: AuthenticatedActor,
-) {
-  if (actor.keyScopeId) return json({ data: [] })
-  const query = (new URL(request.url).searchParams.get('q') ?? '')
-    .trim()
-    .toLowerCase()
-  const pattern = `%${query.replaceAll(/[%_\\]/g, (match) => `\\${match}`)}%`
-  const userId = actor.userId!
+export async function suggestPeople(request: Request, env: Env, actor: AuthenticatedActor) {
+  if (actor.keyScopeId) return json({ data: [] });
+  const query = (new URL(request.url).searchParams.get("q") ?? "").trim().toLowerCase();
+  const pattern = `%${query.replaceAll(/[%_\\]/g, (match) => `\\${match}`)}%`;
+  const userId = actor.userId!;
   const result = await env.DB.prepare(
     `WITH drives(id) AS (
        SELECT id FROM folder WHERE parent_id IS NULL AND owner_user_id = ?
@@ -1029,6 +920,6 @@ export async function suggestPeople(
       LIMIT 8`,
   )
     .bind(userId, userId, userId, userId, userId, pattern, pattern)
-    .all<PersonRow>()
-  return json(peopleResponseSchema.parse({ data: result.results.map(person) }))
+    .all<PersonRow>();
+  return json(peopleResponseSchema.parse({ data: result.results.map(person) }));
 }

@@ -1,12 +1,10 @@
+import type { IdentityLifecycle } from "@otter/contracts/identity";
 import type { Auth } from "./auth.ts";
 import type { Db } from "./store.ts";
 
 export interface Env {
   DB: D1Database;
-  MAIL: {
-    disconnect(userId: string, sessionId?: string): Promise<void>;
-    deleteUser(userId: string): Promise<void>;
-  };
+  MAIL: IdentityLifecycle;
   BETTER_AUTH_URL: string;
   BETTER_AUTH_SECRET: string;
   MAIL_AUTH_URL: string;

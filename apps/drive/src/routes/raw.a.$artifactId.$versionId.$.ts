@@ -1,9 +1,9 @@
-import { env } from 'cloudflare:workers'
-import { createFileRoute } from '@tanstack/react-router'
-import { serveRawContent } from '#/server/content'
-import { errorResponse } from '#/server/http'
+import { env } from "cloudflare:workers";
+import { createFileRoute } from "@tanstack/react-router";
+import { serveRawContent } from "#/server/content";
+import { errorResponse } from "#/server/http";
 
-export const Route = createFileRoute('/raw/a/$artifactId/$versionId/$')({
+export const Route = createFileRoute("/raw/a/$artifactId/$versionId/$")({
   server: {
     handlers: {
       GET: async ({ request, params }) => {
@@ -13,12 +13,12 @@ export const Route = createFileRoute('/raw/a/$artifactId/$versionId/$')({
             env,
             params.artifactId,
             params.versionId,
-            params._splat ?? '',
-          )
+            params._splat ?? "",
+          );
         } catch (error) {
-          return errorResponse(error)
+          return errorResponse(error);
         }
       },
     },
   },
-})
+});

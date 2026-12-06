@@ -19,7 +19,11 @@ const MODULES: Record<string, Module> = {
   agents: { name: "Agents", page: "/agents/", open: ["Open Otter", OTTER] },
   mail: { name: "Mail", page: "/mail/", open: ["Open Otter", OTTER] },
   calendar: { name: "Calendar", page: "/calendar/", open: ["Open Otter", OTTER] },
-  drive: { name: "Drive", page: "/drive/", open: ["Open Otter Drive", "https://drive.otterware.app/"] },
+  drive: {
+    name: "Drive",
+    page: "/drive/",
+    open: ["Open Otter Drive", "https://drive.otterware.app/"],
+  },
   tasks: { name: "Tasks", page: "/tasks/", open: ["Open Otter", OTTER] },
 };
 

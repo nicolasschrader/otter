@@ -1,9 +1,9 @@
-import { waitUntil } from 'cloudflare:workers'
-import type { OtterDriveAuth } from './auth'
-import type { AuthenticatedActor, Env } from './types'
+import { waitUntil } from "cloudflare:workers";
+import type { OtterDriveAuth } from "./auth";
+import type { AuthenticatedActor, Env } from "./types";
 
 /** What a write touched: the folders and documents whose people hear of it. */
-export type Touched = { folders: Set<string>; artifacts: Set<string> }
+export type Touched = { folders: Set<string>; artifacts: Set<string> };
 
 /**
  * Runs a write through the API and, once it succeeded, tells Otter's relay
@@ -19,36 +19,36 @@ export async function notifying(
   segments: string[],
   write: () => Promise<Response>,
 ): Promise<Response> {
-  if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return write()
+  if (["GET", "HEAD", "OPTIONS"].includes(method)) return write();
   // A file of an upload changes nothing anyone sees until the upload completes.
-  if (segments[0] === 'uploads' && segments[2] === 'files') return write()
-  const touched = await touchedBy(env, actor, segments).catch(failed(empty()))
-  const before = await audience(env, touched).catch(failed<string[]>([]))
-  const response = await write()
-  if (!response.ok) return response
+  if (segments[0] === "uploads" && segments[2] === "files") return write();
+  const touched = await touchedBy(env, actor, segments).catch(failed(empty()));
+  const before = await audience(env, touched).catch(failed<string[]>([]));
+  const response = await write();
+  if (!response.ok) return response;
   const named =
-    (segments[0] === 'folders' && !segments[1]) ||
-    (segments[0] === 'uploads' && segments[2] === 'complete')
+    (segments[0] === "folders" && !segments[1]) ||
+    (segments[0] === "uploads" && segments[2] === "complete")
       ? response.clone()
-      : null
+      : null;
   waitUntil(
     (async () => {
-      if (named) await touchedByAnswer(named, touched)
-      const after = await audience(env, touched)
-      await tellOtter(env, auth, [...new Set([...before, ...after])])
+      if (named) await touchedByAnswer(named, touched);
+      const after = await audience(env, touched);
+      await tellOtter(env, auth, [...new Set([...before, ...after])]);
     })().catch(failed(undefined)),
-  )
-  return response
+  );
+  return response;
 }
 
-const empty = (): Touched => ({ folders: new Set(), artifacts: new Set() })
+const empty = (): Touched => ({ folders: new Set(), artifacts: new Set() });
 
 const failed =
   <T>(value: T) =>
   (error: unknown) => {
-    console.error('Could not tell Otter of a change', error)
-    return value
-  }
+    console.error("Could not tell Otter of a change", error);
+    return value;
+  };
 
 /**
  * What a write is about, from its path: a folder (with its sharing, members
@@ -60,48 +60,45 @@ export async function touchedBy(
   actor: AuthenticatedActor,
   segments: string[],
 ): Promise<Touched> {
-  const touched = empty()
-  const [kind, reference] = segments
-  if (!reference) return touched
-  if (kind === 'folders') touched.folders.add(reference)
-  if (kind === 'artifacts') {
+  const touched = empty();
+  const [kind, reference] = segments;
+  if (!reference) return touched;
+  if (kind === "folders") touched.folders.add(reference);
+  if (kind === "artifacts") {
     // The same queries as artifactRow, so the same document.
     const row =
       (await env.DB.prepare(
-        'SELECT id FROM artifact WHERE folder_id = ? AND (id = ? OR slug = ?) LIMIT 1',
+        "SELECT id FROM artifact WHERE folder_id = ? AND (id = ? OR slug = ?) LIMIT 1",
       )
         .bind(actor.folderId, reference, reference)
         .first<{ id: string }>()) ??
-      (await env.DB.prepare('SELECT id FROM artifact WHERE id = ?')
+      (await env.DB.prepare("SELECT id FROM artifact WHERE id = ?")
         .bind(reference)
-        .first<{ id: string }>())
-    if (row) touched.artifacts.add(row.id)
+        .first<{ id: string }>());
+    if (row) touched.artifacts.add(row.id);
   }
-  if (kind === 'links') {
+  if (kind === "links") {
     const link = await env.DB.prepare(
-      'SELECT folder_id, artifact_id FROM share_link WHERE token = ?',
+      "SELECT folder_id, artifact_id FROM share_link WHERE token = ?",
     )
       .bind(reference)
-      .first<{ folder_id: string | null; artifact_id: string | null }>()
-    if (link?.folder_id) touched.folders.add(link.folder_id)
-    if (link?.artifact_id) touched.artifacts.add(link.artifact_id)
+      .first<{ folder_id: string | null; artifact_id: string | null }>();
+    if (link?.folder_id) touched.folders.add(link.folder_id);
+    if (link?.artifact_id) touched.artifacts.add(link.artifact_id);
   }
-  return touched
+  return touched;
 }
 
 /** What a write's answer names: a folder just made, or a document just published. */
-export async function touchedByAnswer(
-  response: Response,
-  touched: Touched,
-): Promise<void> {
+export async function touchedByAnswer(response: Response, touched: Touched): Promise<void> {
   const body = (await response
     .clone()
     .json()
     .catch(() => null)) as {
-    data?: { id?: string; artifact?: { id?: string } }
-  } | null
-  if (body?.data?.artifact?.id) touched.artifacts.add(body.data.artifact.id)
-  else if (body?.data?.id) touched.folders.add(body.data.id)
+    data?: { id?: string; artifact?: { id?: string } };
+  } | null;
+  if (body?.data?.artifact?.id) touched.artifacts.add(body.data.artifact.id);
+  else if (body?.data?.id) touched.folders.add(body.data.id);
 }
 
 /**
@@ -111,24 +108,21 @@ export async function touchedByAnswer(
  * counts in the folder it is in at the time.
  */
 export async function audience(env: Env, touched: Touched): Promise<string[]> {
-  const accounts = new Set<string>()
-  const add = (rows: { accountId: string }[]) =>
-    rows.forEach((row) => accounts.add(row.accountId))
-  const folders = new Set(touched.folders)
+  const accounts = new Set<string>();
+  const add = (rows: { accountId: string }[]) => rows.forEach((row) => accounts.add(row.accountId));
+  const folders = new Set(touched.folders);
   for (const id of touched.artifacts) {
-    const row = await env.DB.prepare(
-      'SELECT folder_id FROM artifact WHERE id = ?',
-    )
+    const row = await env.DB.prepare("SELECT folder_id FROM artifact WHERE id = ?")
       .bind(id)
-      .first<{ folder_id: string }>()
-    if (row) folders.add(row.folder_id)
+      .first<{ folder_id: string }>();
+    if (row) folders.add(row.folder_id);
     const shared = await env.DB.prepare(
       `SELECT a.accountId FROM share s JOIN account a ON a.userId = s.user_id
        WHERE s.artifact_id = ? AND a.providerId = 'otter'`,
     )
       .bind(id)
-      .all<{ accountId: string }>()
-    add(shared.results)
+      .all<{ accountId: string }>();
+    add(shared.results);
   }
   for (const id of folders) {
     const people = await env.DB.prepare(
@@ -144,49 +138,45 @@ export async function audience(env: Env, touched: Touched): Promise<string[]> {
        WHERE a.providerId = 'otter'`,
     )
       .bind(id)
-      .all<{ accountId: string }>()
-    add(people.results)
+      .all<{ accountId: string }>();
+    add(people.results);
   }
-  return [...accounts]
+  return [...accounts];
 }
 
 /** As many accounts as the relay takes in one message. */
-const AT_ONCE = 500
+const AT_ONCE = 500;
 
 /**
  * Tells Otter's relay that Drive changed for these Otter accounts, signed
  * with Drive's own key (checked at /api/auth/jwks): their apps refresh what
  * they show. Says nothing of what changed.
  */
-export async function tellOtter(
-  env: Env,
-  auth: OtterDriveAuth,
-  users: string[],
-): Promise<void> {
-  const failures: string[] = []
+export async function tellOtter(env: Env, auth: OtterDriveAuth, users: string[]): Promise<void> {
+  const failures: string[] = [];
   for (let start = 0; start < users.length; start += AT_ONCE) {
-    const now = Math.floor(Date.now() / 1000)
+    const now = Math.floor(Date.now() / 1000);
     const { token } = await auth.api.signJWT({
       body: {
         payload: {
           iss: env.APP_URL,
-          aud: 'otter-relay',
+          aud: "otter-relay",
           iat: now,
           exp: now + 60,
           jti: crypto.randomUUID(),
-          event: 'otter.drive.changed',
+          event: "otter.drive.changed",
           users: users.slice(start, start + AT_ONCE),
         },
       },
-    })
+    });
     // Each batch is tried, whatever happened to the one before.
     const response = await fetch(`${env.MAIL_AUTH_URL}/push/drive`, {
-      method: 'POST',
+      method: "POST",
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(10_000),
-    }).catch((error: unknown) => error)
-    if (!(response instanceof Response)) failures.push(String(response))
-    else if (!response.ok) failures.push(`answered ${response.status}`)
+    }).catch((error: unknown) => error);
+    if (!(response instanceof Response)) failures.push(String(response));
+    else if (!response.ok) failures.push(`answered ${response.status}`);
   }
-  if (failures.length) throw new Error(`Otter's relay: ${failures.join('; ')}`)
+  if (failures.length) throw new Error(`Otter's relay: ${failures.join("; ")}`);
 }

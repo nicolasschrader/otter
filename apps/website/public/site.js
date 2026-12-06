@@ -20,7 +20,7 @@
   const script = document.createElement("script");
   script.src = "https://eu-assets.i.posthog.com/static/array.js";
   script.async = true;
-  script.onload = () =>
+  script.addEventListener("load", () =>
     window.posthog?.init("phc_xLiXUTyfhVH7FT4jfDMASgpHqoTGzk4PHFfYEGtA9qAQ", {
       api_host: "https://eu.i.posthog.com",
       cookieless_mode: "always",
@@ -37,6 +37,7 @@
       disable_surveys: true,
       advanced_disable_flags: true,
       disable_external_dependency_loading: true,
-    });
+    }),
+  );
   document.head.append(script);
 })();

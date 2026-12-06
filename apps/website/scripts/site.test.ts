@@ -16,7 +16,7 @@ async function run(hostname: string, signedIn: boolean, data: Record<string, str
   const added: { src: string }[] = [];
   const document = {
     querySelector: () => link,
-    createElement: () => ({}),
+    createElement: () => ({ addEventListener: () => {} }),
     head: { append: (element: { src: string }) => added.push(element) },
   };
   runInNewContext(script, { fetch, location: { hostname }, document, window: {} });

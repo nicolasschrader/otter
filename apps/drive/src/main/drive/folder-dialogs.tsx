@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
-import { api } from '#/lib/api'
-import { Dialog } from '@/components/ui/dialog'
-import { Field } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { RowSelect } from '@/components/ui/select'
-import { toast } from '@/components/ui/toast'
+import { useEffect, useState } from "react";
+import { api } from "#/lib/api";
+import { Dialog } from "@/ui/dialog";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { RowSelect } from "@/ui/select";
+import { toast } from "@/ui/toast";
 import {
   announceFoldersChanged,
   driveForFolder,
@@ -12,7 +12,7 @@ import {
   folderPath,
   useFolders,
   type Folder,
-} from '../folders'
+} from "../folders";
 
 /**
  * Renaming, moving and deleting a folder, asked from its menus with
@@ -20,92 +20,90 @@ import {
  */
 
 type FolderDialogRequest = {
-  action: 'rename' | 'move' | 'delete'
-  folder: Folder
-  onDeleted?: (folder: Folder) => void
-}
+  action: "rename" | "move" | "delete";
+  folder: Folder;
+  onDeleted?: (folder: Folder) => void;
+};
 
-const FOLDER_DIALOG_EVENT = 'otterdrive:folder-dialog'
+const FOLDER_DIALOG_EVENT = "otterdrive:folder-dialog";
 
 export function requestFolderDialog(request: FolderDialogRequest) {
-  window.dispatchEvent(
-    new CustomEvent(FOLDER_DIALOG_EVENT, { detail: request }),
-  )
+  window.dispatchEvent(new CustomEvent(FOLDER_DIALOG_EVENT, { detail: request }));
 }
 
 export function FolderDialogsHost() {
-  const [request, setRequest] = useState<FolderDialogRequest | null>(null)
-  const [open, setOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [destination, setDestination] = useState<string | undefined>()
-  const { folders } = useFolders()
+  const [request, setRequest] = useState<FolderDialogRequest | null>(null);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [destination, setDestination] = useState<string | undefined>();
+  const { folders } = useFolders();
   useEffect(() => {
     const show = (event: Event) => {
-      const detail = (event as CustomEvent<FolderDialogRequest>).detail
-      setRequest(detail)
-      setName(detail.folder.name)
-      setDestination(detail.folder.parentId ?? undefined)
-      setError(null)
-      setOpen(true)
-    }
-    window.addEventListener(FOLDER_DIALOG_EVENT, show)
-    return () => window.removeEventListener(FOLDER_DIALOG_EVENT, show)
-  }, [])
+      const detail = (event as CustomEvent<FolderDialogRequest>).detail;
+      setRequest(detail);
+      setName(detail.folder.name);
+      setDestination(detail.folder.parentId ?? undefined);
+      setError(null);
+      setOpen(true);
+    };
+    window.addEventListener(FOLDER_DIALOG_EVENT, show);
+    return () => window.removeEventListener(FOLDER_DIALOG_EVENT, show);
+  }, []);
 
-  const folder = request?.folder
-  const isDrive = folder?.parentId === null
+  const folder = request?.folder;
+  const isDrive = folder?.parentId === null;
 
   async function rename() {
-    if (!folder) return
-    setError(null)
+    if (!folder) return;
+    setError(null);
     try {
       await api(`/api/v1/folders/${encodeURIComponent(folder.id)}`, {
-        method: 'PATCH',
+        method: "PATCH",
         body: JSON.stringify({ name: name.trim() }),
-      })
-      announceFoldersChanged()
+      });
+      announceFoldersChanged();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
-      throw reason
+      setError(reason instanceof Error ? reason.message : String(reason));
+      throw reason;
     }
   }
 
   async function remove() {
-    if (!folder) return
-    setError(null)
+    if (!folder) return;
+    setError(null);
     try {
       await api(`/api/v1/folders/${encodeURIComponent(folder.id)}`, {
-        method: 'DELETE',
-      })
-      announceFoldersChanged()
-      toast.success(`Deleted “${folder.name}”`)
-      request?.onDeleted?.(folder)
+        method: "DELETE",
+      });
+      announceFoldersChanged();
+      toast.success(`Deleted “${folder.name}”`);
+      request?.onDeleted?.(folder);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
-      throw reason
+      setError(reason instanceof Error ? reason.message : String(reason));
+      throw reason;
     }
   }
 
   async function move() {
-    if (!folder || !destination) return
-    setError(null)
+    if (!folder || !destination) return;
+    setError(null);
     try {
       await api(`/api/v1/folders/${encodeURIComponent(folder.id)}`, {
-        method: 'PATCH',
+        method: "PATCH",
         body: JSON.stringify({ parentId: destination }),
-      })
-      announceFoldersChanged()
-      toast.success(`Moved “${folder.name}”`)
+      });
+      announceFoldersChanged();
+      toast.success(`Moved “${folder.name}”`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
-      throw reason
+      setError(reason instanceof Error ? reason.message : String(reason));
+      throw reason;
     }
   }
 
-  if (request?.action === 'move' && folder) {
+  if (request?.action === "move" && folder) {
     // Anywhere else in its drive, but not into itself or a folder inside it.
-    const drive = driveForFolder(folders, folder)
+    const drive = driveForFolder(folders, folder);
     const options = folders
       .filter(
         (item) =>
@@ -114,8 +112,8 @@ export function FolderDialogsHost() {
       )
       .map((item) => ({
         value: item.id,
-        label: folderPath(folders, item).map(folderLabel).join(' / '),
-      }))
+        label: folderPath(folders, item).map(folderLabel).join(" / "),
+      }));
     return (
       <Dialog
         open={open}
@@ -137,19 +135,19 @@ export function FolderDialogsHost() {
           />
         </Field>
       </Dialog>
-    )
+    );
   }
 
-  if (request?.action === 'delete')
+  if (request?.action === "delete")
     return (
       <Dialog
         open={open}
         onOpenChange={setOpen}
-        title={`Delete “${folder ? folderLabel(folder) : ''}”?`}
+        title={`Delete “${folder ? folderLabel(folder) : ""}”?`}
         description={
           isDrive
-            ? 'The shared drive goes for good, and its members lose it. It must be empty.'
-            : 'The folder goes for good, and anyone it was shared with loses it. It must be empty.'
+            ? "The shared drive goes for good, and its members lose it. It must be empty."
+            : "The folder goes for good, and anyone it was shared with loses it. It must be empty."
         }
         confirmLabel="Delete"
         confirmVariant="destructive"
@@ -162,12 +160,12 @@ export function FolderDialogsHost() {
           </p>
         ) : null}
       </Dialog>
-    )
+    );
   return (
     <Dialog
       open={open}
       onOpenChange={setOpen}
-      title={isDrive ? 'Rename shared drive' : 'Rename folder'}
+      title={isDrive ? "Rename shared drive" : "Rename folder"}
       confirmLabel="Rename"
       confirmDisabled={!name.trim() || name.trim() === folder?.name}
       onConfirm={rename}
@@ -183,5 +181,5 @@ export function FolderDialogsHost() {
         />
       </Field>
     </Dialog>
-  )
+  );
 }

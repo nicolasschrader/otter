@@ -22,6 +22,7 @@ export default defineConfig({
       "apps/*-mobile/android/**",
       "apps/*-mobile/.expo/**",
       "apps/*-mobile/expo-env.d.ts",
+      "apps/drive/src/routeTree.gen.ts",
     ],
     sortPackageJson: {},
   },
@@ -36,6 +37,7 @@ export default defineConfig({
       "apps/*-mobile/android/**",
       "apps/*-mobile/.expo/**",
       "apps/*-mobile/expo-env.d.ts",
+      "apps/drive/src/routeTree.gen.ts",
     ],
     plugins: ["eslint", "oxc", "react", "unicorn", "typescript"],
     categories: {

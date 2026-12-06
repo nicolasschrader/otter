@@ -1,5 +1,5 @@
-import type { OtterDriveAuth } from './auth'
-import type { Env } from './types'
+import type { OtterDriveAuth } from "./auth";
+import type { Env } from "./types";
 
 /** Front-channel logout clears this browser's cookie, including legacy sessions. */
 export async function browserAuth(
@@ -7,40 +7,33 @@ export async function browserAuth(
   env: Env,
   auth: OtterDriveAuth,
 ): Promise<Response | null> {
-  const path = new URL(request.url).pathname
-  const accounts = new URL(env.OTTER_AUTH_URL).origin
-  if (path === '/api/auth/browser-session' && request.method === 'GET')
+  const path = new URL(request.url).pathname;
+  const accounts = new URL(env.OTTER_AUTH_URL).origin;
+  if (path === "/api/auth/browser-session" && request.method === "GET")
     return Response.json(
       { url: `${accounts}/otter/session` },
-      { headers: { 'cache-control': 'no-store' } },
-    )
-  if (
-    path !== '/api/auth/browser-sign-out/start' &&
-    path !== '/api/auth/browser-sign-out'
-  )
-    return null
-  if (request.method !== 'POST') return new Response(null, { status: 405 })
-  const start = path.endsWith('/start')
-  if (
-    request.headers.get('origin') !== (start ? env.APP_URL : env.MAIL_AUTH_URL)
-  )
-    return new Response('Start sign-out from Otter.', { status: 403 })
+      { headers: { "cache-control": "no-store" } },
+    );
+  if (path !== "/api/auth/browser-sign-out/start" && path !== "/api/auth/browser-sign-out")
+    return null;
+  if (request.method !== "POST") return new Response(null, { status: 405 });
+  const start = path.endsWith("/start");
+  if (request.headers.get("origin") !== (start ? env.APP_URL : env.MAIL_AUTH_URL))
+    return new Response("Start sign-out from Otter.", { status: 403 });
   const headers = new Headers({
-    'cache-control': 'no-store',
+    "cache-control": "no-store",
     // no-referrer would make the next form POST's Origin null.
-    'referrer-policy': 'strict-origin',
-  })
+    "referrer-policy": "strict-origin",
+  });
   if (start) {
-    const nonce = crypto.randomUUID()
-    headers.set('content-type', 'text/html; charset=utf-8')
+    const nonce = crypto.randomUUID();
+    headers.set("content-type", "text/html; charset=utf-8");
     headers.set(
-      'content-security-policy',
+      "content-security-policy",
       `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; form-action ${accounts}; frame-ancestors 'none'; base-uri 'none'`,
-    )
+    );
     // Accounts comes only from the deployment config, never a request parameter.
-    const action = `${accounts}/otter/sign-out`
-      .replaceAll('&', '&amp;')
-      .replaceAll('"', '&quot;')
+    const action = `${accounts}/otter/sign-out`.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
     return new Response(
       `<!doctype html>
 <html lang="en">
@@ -93,37 +86,36 @@ button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
   </body>
 </html>`,
       { headers },
-    )
+    );
   }
-  const app = (await request.formData()).get('app')
-  if (app !== 'mail' && app !== 'drive' && app !== 'accounts')
-    return new Response('Unknown app.', { status: 400 })
-  const authHeaders = new Headers(request.headers)
-  authHeaders.set('origin', env.APP_URL)
-  authHeaders.set('content-type', 'application/json')
-  authHeaders.delete('content-length')
-  authHeaders.delete('authorization')
+  const app = (await request.formData()).get("app");
+  if (app !== "mail" && app !== "drive" && app !== "accounts")
+    return new Response("Unknown app.", { status: 400 });
+  const authHeaders = new Headers(request.headers);
+  authHeaders.set("origin", env.APP_URL);
+  authHeaders.set("content-type", "application/json");
+  authHeaders.delete("content-length");
+  authHeaders.delete("authorization");
   const result = await auth.handler(
     new Request(`${env.APP_URL}/api/auth/sign-out`, {
-      method: 'POST',
+      method: "POST",
       headers: authHeaders,
-      body: '{}',
+      body: "{}",
     }),
-  )
+  );
   if (!result.ok)
-    return new Response('Could not sign out. Please try again.', {
+    return new Response("Could not sign out. Please try again.", {
       status: 502,
       headers,
-    })
-  for (const cookie of result.headers.getSetCookie())
-    headers.append('set-cookie', cookie)
+    });
+  for (const cookie of result.headers.getSetCookie()) headers.append("set-cookie", cookie);
   headers.set(
-    'location',
-    app === 'mail'
+    "location",
+    app === "mail"
       ? `${env.MAIL_URL}/?signed_out=1`
-      : app === 'drive'
+      : app === "drive"
         ? `${env.APP_URL}/login?signed_out=1`
         : `${accounts}/otter/sign-in?signed_out=1`,
-  )
-  return new Response(null, { status: 303, headers })
+  );
+  return new Response(null, { status: 303, headers });
 }

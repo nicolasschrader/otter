@@ -1,86 +1,50 @@
 // Otter's changelog page (/mail/changelog/: every released note, the versions down the
-// side). The notes are written in the otter repository and copied into changelog/mail/
-// by the Mail changelog workflow, with `released`, the version Otter last released: notes
-// written ahead of a release wait for it. Run by build.ts and dev.ts.
+// side). Reads notes and images directly from the repo's changelog/ directory and the
+// current released version from apps/desktop/package.json: notes written ahead of a
+// release wait for it. Run by build.ts and dev.ts.
 
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import {
+  type ChangelogEntry,
+  changelogImageName,
+  formatChangelogDate,
+  parseChangelogEntry,
+  releasedEntries,
+} from "@otter/shared/changelog";
 import { Marked, type Tokens } from "marked";
 
-const notes = NodePath.resolve(import.meta.dirname, "../changelog/mail");
-
-type Entry = {
-  version: string;
-  /** A few words naming the release: "Onboarding", "A smarter ⌘K". */
-  title: string;
-  /** The release day, YYYY-MM-DD. */
-  date: string;
-  /** Markdown after the front matter: a lead line, images, then ## sections of bullets. */
-  body: string;
-};
+const notes = NodePath.resolve(import.meta.dirname, "../../../changelog");
+const desktopPackage = NodePath.resolve(import.meta.dirname, "../../../apps/desktop/package.json");
 
 const escape = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-/** One note: front matter (`title:`, `date:` between `---` lines), then markdown. */
-function parseEntry(version: string, text: string): Entry {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
-  if (!match) throw new Error(`changelog/mail/${version}.md: missing front matter`);
-  const fields = Object.fromEntries(
-    match[1]!.split(/\r?\n/).flatMap((line) => {
-      const at = line.indexOf(":");
-      return at < 0 ? [] : [[line.slice(0, at).trim(), line.slice(at + 1).trim()]];
-    }),
-  );
-  const title = fields.title?.replace(/^["']|["']$/g, "");
-  const date = fields.date;
-  if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? ""))
-    throw new Error(`changelog/mail/${version}.md: needs a title and a date (YYYY-MM-DD)`);
-  return { version, title, date: date!, body: match[2]!.trim() };
-}
-
-/** Semver order of X.Y.Z versions: negative when `a` is older. */
-function compareVersions(a: string, b: string): number {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (d !== 0) return d;
-  }
-  return 0;
-}
-
-/** "2026-09-30" → "September 30, 2026". */
-const formatDate = (date: string) => {
-  const [y, m, d] = date.split("-").map(Number);
-  return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-};
-
 /** Every released note, newest first (a malformed one throws). */
-export function readChangelog(): Entry[] {
-  const released = NodeFS.readFileSync(NodePath.join(notes, "released"), "utf8").trim();
-  return NodeFS.readdirSync(notes)
+export function readChangelog(): ChangelogEntry[] {
+  const { version: released } = JSON.parse(NodeFS.readFileSync(desktopPackage, "utf8")) as {
+    version: string;
+  };
+  const entries = NodeFS.readdirSync(notes)
     .filter((name) => /^\d+\.\d+\.\d+\.md$/.test(name))
     .map((name) =>
-      parseEntry(name.slice(0, -3), NodeFS.readFileSync(NodePath.join(notes, name), "utf8")),
-    )
-    .filter((e) => compareVersions(e.version, released) <= 0)
-    .sort((a, b) => compareVersions(b.version, a.version));
+      parseChangelogEntry(
+        name.slice(0, -3),
+        NodeFS.readFileSync(NodePath.join(notes, name), "utf8"),
+      ),
+    );
+  return releasedEntries(entries, released);
 }
 
 /** An image on its own line becomes a figure, its alt text the caption. */
 const figure = (image: Tokens.Image) => {
-  const name = /^(?:\.\/)?images\/([^/]+)$/.exec(image.href)?.[1];
+  const name = changelogImageName(image.href);
   const src = name ? `/mail/changelog/images/${name}` : image.href;
   return `<figure><img src="${escape(src)}" alt="${escape(image.text)}" loading="lazy" /><figcaption>${escape(image.text)}</figcaption></figure>\n`;
 };
 
 const markdown = new Marked({
+  async: false,
   renderer: {
     paragraph({ tokens }) {
       const only = tokens.length === 1 ? tokens[0] : undefined;
@@ -111,9 +75,9 @@ export function writeChangelog(dist: string): void {
   const notesHtml = entries
     .map(
       (e) => `          <article class="entry" id="${e.version}">
-            <p class="meta"><a href="#${e.version}">${escape(e.version)}</a> · <time datetime="${e.date}">${formatDate(e.date)}</time></p>
+            <p class="meta"><a href="#${e.version}">${escape(e.version)}</a> · <time datetime="${e.date}">${formatChangelogDate(e.date)}</time></p>
             <h2>${escape(e.title)}</h2>
-${markdown.parse(e.body.replace(/^## /gm, "### "))}
+${markdown.parse(e.body.replace(/^## /gm, "### ")) as string}
           </article>`,
     )
     .join("\n");

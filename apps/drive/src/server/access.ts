@@ -1,5 +1,5 @@
-import { folderAccessOrNull, type AccessRole } from './folders'
-import type { Env } from './types'
+import { folderAccessOrNull, type AccessRole } from "./folders";
+import type { Env } from "./types";
 
 /**
  * Access to documents. A folder's access comes from its drive (owning it or
@@ -7,18 +7,15 @@ import type { Env } from './types'
  * `folderAccess`. A document adds its own sharing on top.
  */
 
-const RANK: Record<AccessRole, number> = { viewer: 1, editor: 2, owner: 3 }
+const RANK: Record<AccessRole, number> = { viewer: 1, editor: 2, owner: 3 };
 
 export function roleRank(role: AccessRole | null | undefined): number {
-  return role ? RANK[role] : 0
+  return role ? RANK[role] : 0;
 }
 
 /** The stronger of two roles; null is no access. */
-export function strongerRole(
-  left: AccessRole | null,
-  right: AccessRole | null,
-): AccessRole | null {
-  return roleRank(right) > roleRank(left) ? right : left
+export function strongerRole(left: AccessRole | null, right: AccessRole | null): AccessRole | null {
+  return roleRank(right) > roleRank(left) ? right : left;
 }
 
 /** The role a document's own sharing gives you. */
@@ -26,14 +23,14 @@ export async function artifactShareRole(
   env: Env,
   userId: string,
   artifactId: string,
-): Promise<'editor' | 'viewer' | null> {
+): Promise<"editor" | "viewer" | null> {
   const row = await env.DB.prepare(
     `SELECT max(CASE role WHEN 'editor' THEN 2 ELSE 1 END) AS rank
        FROM share WHERE artifact_id = ? AND user_id = ?`,
   )
     .bind(artifactId, userId)
-    .first<{ rank: number | null }>()
-  return row?.rank === 2 ? 'editor' : row?.rank === 1 ? 'viewer' : null
+    .first<{ rank: number | null }>();
+  return row?.rank === 2 ? "editor" : row?.rank === 1 ? "viewer" : null;
 }
 
 /**
@@ -50,19 +47,10 @@ export async function artifactAccess(
   const viaFolder =
     folderRole !== undefined
       ? folderRole
-      : ((
-          await folderAccessOrNull(
-            env,
-            principal.userId,
-            artifact.folder_id,
-            principal.keyScopeId,
-          )
-        )?.role ?? null)
-  if (principal.keyScopeId) return viaFolder
-  return strongerRole(
-    viaFolder,
-    await artifactShareRole(env, principal.userId, artifact.id),
-  )
+      : ((await folderAccessOrNull(env, principal.userId, artifact.folder_id, principal.keyScopeId))
+          ?.role ?? null);
+  if (principal.keyScopeId) return viaFolder;
+  return strongerRole(viaFolder, await artifactShareRole(env, principal.userId, artifact.id));
 }
 
 /**
@@ -86,6 +74,6 @@ export async function linkOpensDocument(
         AND (l.artifact_id = a.id OR l.folder_id IN (SELECT id FROM chain))`,
   )
     .bind(artifactId, artifactId, linkId)
-    .first<{ opens: number }>()
-  return Boolean(row)
+    .first<{ opens: number }>();
+  return Boolean(row);
 }

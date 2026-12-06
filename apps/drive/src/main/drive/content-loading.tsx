@@ -12,5 +12,5 @@ export function ContentLoading() {
       <div className="h-3 w-4/5 animate-skeleton rounded-full bg-accent-surface" />
       <div className="h-3 w-3/5 animate-skeleton rounded-full bg-accent-surface" />
     </div>
-  )
+  );
 }

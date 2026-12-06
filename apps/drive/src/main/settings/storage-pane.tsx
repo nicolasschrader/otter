@@ -1,27 +1,23 @@
-import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   driveStorageResponseSchema,
   storageBackendResponseSchema,
   type CreateStorageBackendInput,
   type StorageBackend,
   type StorageLocation,
-} from '@otterware/contracts'
-import { api } from '#/lib/api'
-import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
-import { Field } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { RowSelect } from '@/components/ui/select'
-import { toast } from '@/components/ui/toast'
-import { formatBytes, formatRelative } from '../drive/documents'
-import { folderLabel } from '../folders'
-import { DriveScope, useSettingsDrive } from './drive-scope'
-import {
-  SettingsPageContainer,
-  SettingsRow,
-  SettingsSection,
-} from './settings-ui'
+} from "@otter/contracts/drive";
+import { api } from "#/lib/api";
+import { Button } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { RowSelect } from "@/ui/select";
+import { toast } from "@/ui/toast";
+import { formatBytes, formatRelative } from "../drive/documents";
+import { folderLabel } from "../folders";
+import { DriveScope, useSettingsDrive } from "./drive-scope";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settings-ui";
 
 /**
  * Settings → Storage: where the drive keeps its documents. Otterware's own
@@ -30,53 +26,52 @@ import {
  * taking new uploads. Files stay where they were written.
  */
 export function StoragePane() {
-  const { drive } = useSettingsDrive()
-  const owner = Boolean(drive && !drive.parentId && drive.role === 'owner')
-  const queryClient = useQueryClient()
-  const queryKey = ['drive-storage', drive?.id]
+  const { drive } = useSettingsDrive();
+  const owner = Boolean(drive && !drive.parentId && drive.role === "owner");
+  const queryClient = useQueryClient();
+  const queryKey = ["drive-storage", drive?.id];
   const query = useQuery({
     queryKey,
     enabled: owner,
     queryFn: async () =>
-      driveStorageResponseSchema.parse(
-        await api<unknown>(`/api/v1/folders/${drive!.id}/storage`),
-      ).data,
-  })
-  const [connectOpen, setConnectOpen] = useState(false)
-  const [rotating, setRotating] = useState<StorageBackend | null>(null)
-  const [checking, setChecking] = useState<string | null>(null)
-  const refresh = () => queryClient.invalidateQueries({ queryKey })
-  const base = drive ? `/api/v1/folders/${drive.id}/storage` : ''
+      driveStorageResponseSchema.parse(await api<unknown>(`/api/v1/folders/${drive!.id}/storage`))
+        .data,
+  });
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [rotating, setRotating] = useState<StorageBackend | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);
+  const refresh = () => queryClient.invalidateQueries({ queryKey });
+  const base = drive ? `/api/v1/folders/${drive.id}/storage` : "";
 
   async function setDefault(value: string) {
     try {
       await api(base, {
-        method: 'PATCH',
+        method: "PATCH",
         body: JSON.stringify({
-          defaultBackendId: value === 'otterware' ? null : value,
+          defaultBackendId: value === "otterware" ? null : value,
         }),
-      })
-      await refresh()
-      toast.success('New uploads will go there')
+      });
+      await refresh();
+      toast.success("New uploads will go there");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
+      toast.error(error instanceof Error ? error.message : String(error));
     }
   }
 
   async function check(backend: StorageBackend) {
-    setChecking(backend.id)
+    setChecking(backend.id);
     try {
-      await api(`${base}/${backend.id}/verify`, { method: 'POST' })
-      await refresh()
+      await api(`${base}/${backend.id}/verify`, { method: "POST" });
+      await refresh();
       toast.success(`${backend.name} works`, {
-        description: 'Drive wrote, read and deleted a test file.',
-      })
+        description: "Drive wrote, read and deleted a test file.",
+      });
     } catch (error) {
       toast.error(`${backend.name} failed its check`, {
         description: error instanceof Error ? error.message : String(error),
-      })
+      });
     } finally {
-      setChecking(null)
+      setChecking(null);
     }
   }
 
@@ -86,19 +81,19 @@ export function StoragePane() {
         `Disconnect ${backend.name}? Drive forgets its credentials; nothing in the bucket is deleted.`,
       )
     )
-      return
+      return;
     try {
-      await api(`${base}/${backend.id}`, { method: 'DELETE' })
-      await refresh()
-      toast.success(`Disconnected ${backend.name}`)
+      await api(`${base}/${backend.id}`, { method: "DELETE" });
+      await refresh();
+      toast.success(`Disconnected ${backend.name}`);
     } catch (error) {
-      toast.error('Could not disconnect it', {
+      toast.error("Could not disconnect it", {
         description: error instanceof Error ? error.message : String(error),
-      })
+      });
     }
   }
 
-  const data = query.data
+  const data = query.data;
   return (
     <SettingsPageContainer
       scope={<DriveScope />}
@@ -106,7 +101,7 @@ export function StoragePane() {
       description={
         drive
           ? `Where ${folderLabel(drive)} keeps its documents. Connect your own bucket to keep them in your cloud account.`
-          : 'Where a drive keeps its documents.'
+          : "Where a drive keeps its documents."
       }
       action={
         owner ? (
@@ -133,9 +128,9 @@ export function StoragePane() {
               control={
                 <RowSelect
                   ariaLabel="Storage for new uploads"
-                  value={data.defaultBackendId ?? 'otterware'}
+                  value={data.defaultBackendId ?? "otterware"}
                   options={[
-                    { value: 'otterware', label: 'Otterware storage' },
+                    { value: "otterware", label: "Otterware storage" },
                     ...data.backends.map((backend) => ({
                       value: backend.id,
                       label: backend.name,
@@ -167,12 +162,10 @@ export function StoragePane() {
                 description={[
                   describeLocation(backend.location),
                   usage(backend.fileCount, backend.byteSize),
-                  backend.verifiedAt
-                    ? `checked ${formatRelative(backend.verifiedAt)}`
-                    : null,
+                  backend.verifiedAt ? `checked ${formatRelative(backend.verifiedAt)}` : null,
                 ]
                   .filter(Boolean)
-                  .join(' · ')}
+                  .join(" · ")}
                 control={
                   <>
                     <Button
@@ -180,7 +173,7 @@ export function StoragePane() {
                       disabled={checking === backend.id}
                       onClick={() => void check(backend)}
                     >
-                      {checking === backend.id ? 'Checking…' : 'Check'}
+                      {checking === backend.id ? "Checking…" : "Check"}
                     </Button>
                     <Button size="sm" onClick={() => setRotating(backend)}>
                       Replace keys
@@ -216,51 +209,51 @@ export function StoragePane() {
         </>
       ) : null}
     </SettingsPageContainer>
-  )
+  );
 }
 
 function usage(files: number, bytes: number) {
-  return `${files} ${files === 1 ? 'file' : 'files'}, ${formatBytes(bytes)}`
+  return `${files} ${files === 1 ? "file" : "files"}, ${formatBytes(bytes)}`;
 }
 
 function describeLocation(location: StorageLocation): string {
-  const prefix = location.prefix ? `/${location.prefix.replace(/\/$/, '')}` : ''
+  const prefix = location.prefix ? `/${location.prefix.replace(/\/$/, "")}` : "";
   switch (location.provider) {
-    case 's3':
+    case "s3":
       return location.endpoint
         ? `${location.bucket}${prefix} at ${new URL(location.endpoint).host}`
-        : `Amazon S3 · ${location.bucket}${prefix} (${location.region})`
-    case 'gcs':
-      return `Google Cloud Storage · ${location.bucket}${prefix}`
-    case 'azure':
-      return `Azure · ${location.account}/${location.container}${prefix}`
+        : `Amazon S3 · ${location.bucket}${prefix} (${location.region})`;
+    case "gcs":
+      return `Google Cloud Storage · ${location.bucket}${prefix}`;
+    case "azure":
+      return `Azure · ${location.account}/${location.container}${prefix}`;
   }
 }
 
 /** The services the form knows; the last three are S3 underneath. */
 const PRESETS = [
-  { value: 'aws', label: 'Amazon S3' },
-  { value: 'gcs', label: 'Google Cloud Storage' },
-  { value: 'azure', label: 'Azure Blob Storage' },
-  { value: 'r2', label: 'Cloudflare R2' },
-  { value: 'other', label: 'Other S3-compatible' },
-] as const
-type Preset = (typeof PRESETS)[number]['value']
+  { value: "aws", label: "Amazon S3" },
+  { value: "gcs", label: "Google Cloud Storage" },
+  { value: "azure", label: "Azure Blob Storage" },
+  { value: "r2", label: "Cloudflare R2" },
+  { value: "other", label: "Other S3-compatible" },
+] as const;
+type Preset = (typeof PRESETS)[number]["value"];
 
 const EMPTY = {
-  name: '',
-  bucket: '',
-  region: '',
-  endpoint: '',
-  r2Account: '',
-  prefix: 'otterdrive/',
-  accessKeyId: '',
-  secretAccessKey: '',
-  account: '',
-  container: '',
-  accountKey: '',
-  sasToken: '',
-}
+  name: "",
+  bucket: "",
+  region: "",
+  endpoint: "",
+  r2Account: "",
+  prefix: "otterdrive/",
+  accessKeyId: "",
+  secretAccessKey: "",
+  account: "",
+  container: "",
+  accountKey: "",
+  sasToken: "",
+};
 
 function ConnectStorageDialog({
   open,
@@ -268,62 +261,57 @@ function ConnectStorageDialog({
   base,
   onConnected,
 }: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  base: string
-  onConnected: () => void
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  base: string;
+  onConnected: () => void;
 }) {
-  const [preset, setPreset] = useState<Preset>('aws')
-  const [form, setForm] = useState(EMPTY)
-  const [makeDefault, setMakeDefault] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const set =
-    (key: keyof typeof EMPTY) => (event: React.ChangeEvent<HTMLInputElement>) =>
-      setForm((current) => ({ ...current, [key]: event.target.value }))
+  const [preset, setPreset] = useState<Preset>("aws");
+  const [form, setForm] = useState(EMPTY);
+  const [makeDefault, setMakeDefault] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const set = (key: keyof typeof EMPTY) => (event: React.ChangeEvent<HTMLInputElement>) =>
+    setForm((current) => ({ ...current, [key]: event.target.value }));
 
-  const name =
-    form.name.trim() ||
-    (preset === 'azure' ? form.container : form.bucket).trim()
+  const name = form.name.trim() || (preset === "azure" ? form.container : form.bucket).trim();
   const input = (): CreateStorageBackendInput => {
-    const common = { name, prefix: form.prefix, makeDefault }
-    if (preset === 'gcs')
+    const common = { name, prefix: form.prefix, makeDefault };
+    if (preset === "gcs")
       return {
         ...common,
-        provider: 'gcs',
+        provider: "gcs",
         bucket: form.bucket,
         accessKeyId: form.accessKeyId,
         secretAccessKey: form.secretAccessKey,
-      }
-    if (preset === 'azure')
+      };
+    if (preset === "azure")
       return {
         ...common,
-        provider: 'azure',
+        provider: "azure",
         account: form.account,
         container: form.container,
         ...(form.endpoint.trim() ? { endpoint: form.endpoint } : {}),
-        ...(form.sasToken.trim()
-          ? { sasToken: form.sasToken }
-          : { accountKey: form.accountKey }),
-      }
+        ...(form.sasToken.trim() ? { sasToken: form.sasToken } : { accountKey: form.accountKey }),
+      };
     return {
       ...common,
-      provider: 's3',
+      provider: "s3",
       bucket: form.bucket,
-      region: preset === 'r2' ? 'auto' : form.region.trim() || 'us-east-1',
-      ...(preset === 'r2'
+      region: preset === "r2" ? "auto" : form.region.trim() || "us-east-1",
+      ...(preset === "r2"
         ? {
             endpoint: `https://${form.r2Account.trim()}.r2.cloudflarestorage.com`,
           }
-        : preset === 'other'
+        : preset === "other"
           ? { endpoint: form.endpoint }
           : {}),
       accessKeyId: form.accessKeyId,
       secretAccessKey: form.secretAccessKey,
-    }
-  }
+    };
+  };
   const complete =
     Boolean(name) &&
-    (preset === 'azure'
+    (preset === "azure"
       ? Boolean(
           form.account.trim() &&
           form.container.trim() &&
@@ -333,29 +321,29 @@ function ConnectStorageDialog({
           form.bucket.trim() &&
           form.accessKeyId.trim() &&
           form.secretAccessKey.trim() &&
-          (preset !== 'r2' || form.r2Account.trim()) &&
-          (preset !== 'other' || form.endpoint.trim()),
-        ))
+          (preset !== "r2" || form.r2Account.trim()) &&
+          (preset !== "other" || form.endpoint.trim()),
+        ));
 
   async function connect() {
-    setError(null)
+    setError(null);
     try {
       const result = storageBackendResponseSchema.parse(
         await api<unknown>(base, {
-          method: 'POST',
+          method: "POST",
           body: JSON.stringify(input()),
         }),
-      ).data
-      setForm(EMPTY)
-      onConnected()
+      ).data;
+      setForm(EMPTY);
+      onConnected();
       toast.success(`Connected ${result.name}`, {
         description: makeDefault
-          ? 'New uploads go there now.'
-          : 'Choose it for new uploads whenever you like.',
-      })
+          ? "New uploads go there now."
+          : "Choose it for new uploads whenever you like.",
+      });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
-      throw reason
+      setError(reason instanceof Error ? reason.message : String(reason));
+      throw reason;
     }
   }
 
@@ -363,8 +351,8 @@ function ConnectStorageDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) setError(null)
-        onOpenChange(next)
+        if (!next) setError(null);
+        onOpenChange(next);
       }}
       title="Connect storage"
       description="Drive checks the bucket (it writes, reads and deletes a small test file) before connecting it. Credentials are encrypted and never shown again."
@@ -382,45 +370,41 @@ function ConnectStorageDialog({
             onValueChange={(value) => setPreset(value as Preset)}
           />
         </Field>
-        {preset === 'azure' ? (
+        {preset === "azure" ? (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Storage account">
-              <Input value={form.account} onChange={set('account')} />
+              <Input value={form.account} onChange={set("account")} />
             </Field>
             <Field label="Container">
-              <Input value={form.container} onChange={set('container')} />
+              <Input value={form.container} onChange={set("container")} />
             </Field>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Bucket">
-              <Input value={form.bucket} onChange={set('bucket')} />
+              <Input value={form.bucket} onChange={set("bucket")} />
             </Field>
-            {preset === 'aws' || preset === 'other' ? (
+            {preset === "aws" || preset === "other" ? (
               <Field label="Region">
-                <Input
-                  value={form.region}
-                  onChange={set('region')}
-                  placeholder="us-east-1"
-                />
+                <Input value={form.region} onChange={set("region")} placeholder="us-east-1" />
               </Field>
-            ) : preset === 'r2' ? (
+            ) : preset === "r2" ? (
               <Field label="Account ID">
-                <Input value={form.r2Account} onChange={set('r2Account')} />
+                <Input value={form.r2Account} onChange={set("r2Account")} />
               </Field>
             ) : null}
           </div>
         )}
-        {preset === 'other' ? (
+        {preset === "other" ? (
           <Field label="Endpoint">
             <Input
               value={form.endpoint}
-              onChange={set('endpoint')}
+              onChange={set("endpoint")}
               placeholder="https://s3.example.com"
             />
           </Field>
         ) : null}
-        {preset === 'azure' ? (
+        {preset === "azure" ? (
           <>
             <Field
               label="Blob endpoint"
@@ -428,7 +412,7 @@ function ConnectStorageDialog({
             >
               <Input
                 value={form.endpoint}
-                onChange={set('endpoint')}
+                onChange={set("endpoint")}
                 placeholder="https://<account>.blob.core.windows.net"
               />
             </Field>
@@ -440,7 +424,7 @@ function ConnectStorageDialog({
                 type="password"
                 autoComplete="off"
                 value={form.accountKey}
-                onChange={set('accountKey')}
+                onChange={set("accountKey")}
               />
             </Field>
             <Field label="SAS token">
@@ -448,54 +432,41 @@ function ConnectStorageDialog({
                 type="password"
                 autoComplete="off"
                 value={form.sasToken}
-                onChange={set('sasToken')}
+                onChange={set("sasToken")}
                 placeholder="sv=…&sig=…"
               />
             </Field>
           </>
         ) : (
           <div className="grid grid-cols-2 gap-3">
-            <Field
-              label={preset === 'gcs' ? 'HMAC access ID' : 'Access key ID'}
-            >
-              <Input
-                autoComplete="off"
-                value={form.accessKeyId}
-                onChange={set('accessKeyId')}
-              />
+            <Field label={preset === "gcs" ? "HMAC access ID" : "Access key ID"}>
+              <Input autoComplete="off" value={form.accessKeyId} onChange={set("accessKeyId")} />
             </Field>
             <Field label="Secret">
               <Input
                 type="password"
                 autoComplete="off"
                 value={form.secretAccessKey}
-                onChange={set('secretAccessKey')}
+                onChange={set("secretAccessKey")}
               />
             </Field>
           </div>
         )}
-        {preset === 'gcs' ? (
+        {preset === "gcs" ? (
           <p className="text-xs text-muted-foreground">
-            Create an HMAC key for a service account under Cloud Storage →
-            Settings → Interoperability.
+            Create an HMAC key for a service account under Cloud Storage → Settings →
+            Interoperability.
           </p>
         ) : null}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Folder in the bucket">
-            <Input
-              value={form.prefix}
-              onChange={set('prefix')}
-              placeholder="otterdrive/"
-            />
+            <Input value={form.prefix} onChange={set("prefix")} placeholder="otterdrive/" />
           </Field>
           <Field label="Name in Drive">
             <Input
               value={form.name}
-              onChange={set('name')}
-              placeholder={
-                (preset === 'azure' ? form.container : form.bucket) ||
-                'Company bucket'
-              }
+              onChange={set("name")}
+              placeholder={(preset === "azure" ? form.container : form.bucket) || "Company bucket"}
             />
           </Field>
         </div>
@@ -514,7 +485,7 @@ function ConnectStorageDialog({
         ) : null}
       </div>
     </Dialog>
-  )
+  );
 }
 
 function RotateKeysDialog({
@@ -523,22 +494,22 @@ function RotateKeysDialog({
   base,
   onRotated,
 }: {
-  backend: StorageBackend | null
-  onOpenChange: (open: boolean) => void
-  base: string
-  onRotated: () => void
+  backend: StorageBackend | null;
+  onOpenChange: (open: boolean) => void;
+  base: string;
+  onRotated: () => void;
 }) {
-  const [first, setFirst] = useState('')
-  const [second, setSecond] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const azure = backend?.location.provider === 'azure'
+  const [first, setFirst] = useState("");
+  const [second, setSecond] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const azure = backend?.location.provider === "azure";
 
   async function rotate() {
-    if (!backend) return
-    setError(null)
+    if (!backend) return;
+    setError(null);
     try {
       await api(`${base}/${backend.id}`, {
-        method: 'PATCH',
+        method: "PATCH",
         body: JSON.stringify(
           azure
             ? first.trim()
@@ -546,14 +517,14 @@ function RotateKeysDialog({
               : { sasToken: second }
             : { accessKeyId: first, secretAccessKey: second },
         ),
-      })
-      setFirst('')
-      setSecond('')
-      onRotated()
-      toast.success('New keys work and are in use')
+      });
+      setFirst("");
+      setSecond("");
+      onRotated();
+      toast.success("New keys work and are in use");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
-      throw reason
+      setError(reason instanceof Error ? reason.message : String(reason));
+      throw reason;
     }
   }
 
@@ -561,30 +532,26 @@ function RotateKeysDialog({
     <Dialog
       open={Boolean(backend)}
       onOpenChange={(next) => {
-        if (!next) setError(null)
-        onOpenChange(next)
+        if (!next) setError(null);
+        onOpenChange(next);
       }}
-      title={`Replace keys for ${backend?.name ?? ''}`}
+      title={`Replace keys for ${backend?.name ?? ""}`}
       description="Drive checks the new keys before it uses them; the old ones keep working until then."
       confirmLabel="Check and replace"
-      confirmDisabled={
-        azure
-          ? !first.trim() && !second.trim()
-          : !first.trim() || !second.trim()
-      }
+      confirmDisabled={azure ? !first.trim() && !second.trim() : !first.trim() || !second.trim()}
       onConfirm={rotate}
       size="small"
     >
       <div className="flex flex-col gap-3">
-        <Field label={azure ? 'Account key' : 'Access key ID'}>
+        <Field label={azure ? "Account key" : "Access key ID"}>
           <Input
-            type={azure ? 'password' : 'text'}
+            type={azure ? "password" : "text"}
             autoComplete="off"
             value={first}
             onChange={(event) => setFirst(event.target.value)}
           />
         </Field>
-        <Field label={azure ? 'Or a SAS token' : 'Secret'}>
+        <Field label={azure ? "Or a SAS token" : "Secret"}>
           <Input
             type="password"
             autoComplete="off"
@@ -599,5 +566,5 @@ function RotateKeysDialog({
         ) : null}
       </div>
     </Dialog>
-  )
+  );
 }

@@ -4,6 +4,7 @@ import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet, jwtVerify } from "jose";
 import { beforeAll, afterAll, it, expect } from "vite-plus/test";
+import { MICROSOFT_CONSUMER_TENANT } from "@otter/contracts";
 
 const accounts = "https://accounts.otterware.app";
 const mail = "https://relay.mail.otterware.app";
@@ -20,7 +21,6 @@ const lifecycle: string[] = [];
 const googleCodes = new Map<string, string>();
 const microsoftCodes = new Map<string, string>();
 const emails: { to: string[]; subject: string; text: string; html: string }[] = [];
-const PERSONAL_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
 beforeAll(async () => {
   const pair = await generateKeyPair("RS256");
@@ -1634,7 +1634,7 @@ async function choosePassword(email: string, secret: string) {
 
 it("signs up and back in with Microsoft as one stable account", async () => {
   const email = `personal-${++sequence}@outlook.example`;
-  const claims = { tid: PERSONAL_TENANT, oid: crypto.randomUUID(), email };
+  const claims = { tid: MICROSOFT_CONSUMER_TENANT, oid: crypto.randomUUID(), email };
   const first = await microsoftRedirect(claims);
   expect(first.location.href).toBe(`${accounts}/otter/account`);
   const user = await sessionUser(first.cookie);
@@ -1708,13 +1708,13 @@ it("links verified Microsoft work identities to the Google account with the same
   // Connecting from the account page needs the same address.
   const other = await signIn();
   const mismatched = await microsoftRedirect(
-    { tid: PERSONAL_TENANT, email: `someone-else-${++sequence}@outlook.example` },
+    { tid: MICROSOFT_CONSUMER_TENANT, email: `someone-else-${++sequence}@outlook.example` },
     other.cookie,
     true,
   );
   expect(mismatched.location.searchParams.get("error")).toBe("email_does_not_match");
   const connected = await microsoftRedirect(
-    { tid: PERSONAL_TENANT, email: other.user.email },
+    { tid: MICROSOFT_CONSUMER_TENANT, email: other.user.email },
     other.cookie,
     true,
   );
@@ -1885,7 +1885,7 @@ it("lets a verified sign-in take back an address from an unconfirmed password si
       { origin: accounts, "cf-connecting-ip": client },
     ),
   );
-  const owner = await microsoftRedirect({ tid: PERSONAL_TENANT, email: microsoft });
+  const owner = await microsoftRedirect({ tid: MICROSOFT_CONSUMER_TENANT, email: microsoft });
   expect(await sessionUser(owner.cookie)).toMatchObject({ emailVerified: true });
   expect((await password(microsoft, "mallory's password", client)).status).toBe(401);
 });

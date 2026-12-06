@@ -1,11 +1,11 @@
-import { useNavigate } from '@tanstack/react-router'
-import { ChevronLeftIcon, LockIcon } from 'lucide-react'
-import { IconButton } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
-import { useDrive } from '../home-view'
-import { TitleBand } from '../top-bar'
-import { ContentLoading } from './content-loading'
-import { DocumentViewer, type DocumentLocation } from './document-viewer'
+import { useNavigate } from "@tanstack/react-router";
+import { ChevronLeftIcon, LockIcon } from "lucide-react";
+import { IconButton } from "@/ui/button";
+import { EmptyState } from "@/ui/empty-state";
+import { useDrive } from "../home-view";
+import { TitleBand } from "../top-bar";
+import { ContentLoading } from "./content-loading";
+import { DocumentViewer, type DocumentLocation } from "./document-viewer";
 
 /**
  * A document's route in the window: the viewer, scoped to the folder its URL
@@ -19,10 +19,10 @@ export function DocumentRoute({
   version,
   sheet,
 }: {
-  folderSlug: string
-  slug: string
-  version?: number | undefined
-  sheet?: string | undefined
+  folderSlug: string;
+  slug: string;
+  version?: number | undefined;
+  sheet?: string | undefined;
 }) {
   const {
     folders,
@@ -33,9 +33,9 @@ export function DocumentRoute({
     expanded,
     toggleExpanded,
     mainIsLeftmost,
-  } = useDrive()
-  const navigate = useNavigate()
-  const folder = folders.find((item) => item.slug === folderSlug)
+  } = useDrive();
+  const navigate = useNavigate();
+  const folder = folders.find((item) => item.slug === folderSlug);
   const shared = folder
     ? undefined
     : sharedItems.find(
@@ -43,12 +43,12 @@ export function DocumentRoute({
           item.artifact &&
           item.folderSlug === folderSlug &&
           (item.artifact.slug === slug || item.artifact.id === slug),
-      )?.artifact
+      )?.artifact;
   const location: DocumentLocation | null = folder
     ? { folderId: folder.id, folderSlug, reference: slug }
     : shared
       ? { folderId: undefined, folderSlug, reference: shared.id }
-      : null
+      : null;
 
   if (!location) {
     return (
@@ -66,19 +66,19 @@ export function DocumentRoute({
           <ContentLoading />
         )}
       </>
-    )
+    );
   }
 
   return (
     <DocumentViewer
-      key={`${location.folderId ?? 'shared'}:${location.reference}:${version ?? 'current'}`}
+      key={`${location.folderId ?? "shared"}:${location.reference}:${version ?? "current"}`}
       location={location}
       slug={shared?.slug ?? slug}
       version={version}
       sheet={sheet}
       onSheetChange={(next) =>
         void navigate({
-          to: '.',
+          to: ".",
           search: (current) => ({ ...current, sheet: next }),
           replace: true,
         })
@@ -90,7 +90,7 @@ export function DocumentRoute({
             className="-ms-2"
             onClick={() =>
               void navigate({
-                to: '/home',
+                to: "/home",
                 search: (current) => ({ ...current, sheet: undefined }),
               })
             }
@@ -103,5 +103,5 @@ export function DocumentRoute({
       onToggleExpanded={narrow ? undefined : toggleExpanded}
       roundedLeft={mainIsLeftmost}
     />
-  )
+  );
 }

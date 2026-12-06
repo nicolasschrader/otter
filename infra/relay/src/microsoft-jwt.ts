@@ -1,7 +1,7 @@
 import { MICROSOFT_CONSUMER_TENANT } from "@otter/contracts";
 import { errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 
-import { InvalidTokenError } from "./google-jwt.ts";
+import { InvalidTokenError } from "@otter/shared/google-jwt";
 
 export interface MicrosoftClaims extends JWTPayload {
   tid: string;

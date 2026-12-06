@@ -5,7 +5,7 @@ import { APIError } from "better-auth/api";
 import { bearer, jwt } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
 
-import { GOOGLE_JWKS_URL, remoteKeys, verifyGoogleJwt } from "./google-jwt.ts";
+import { GOOGLE_JWKS_URL, remoteKeys, verifyGoogleJwt } from "@otter/shared/google-jwt";
 import * as schema from "./schema.ts";
 import type { Db } from "./store.ts";
 import type { Env } from "./worker.ts";

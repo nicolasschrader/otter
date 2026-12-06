@@ -7,21 +7,21 @@ import {
   Trash2Icon,
   UserPlusIcon,
   UsersIcon,
-} from 'lucide-react'
-import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/menu'
-import { toast } from '@/components/ui/toast'
-import { folderLabel, type Folder } from '../folders'
-import { requestFolderDialog } from './folder-dialogs'
-import { requestNewFolder } from './new-folder-dialog'
-import { requestShare } from './share-dialog'
+} from "lucide-react";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/menu";
+import { toast } from "@/ui/toast";
+import { folderLabel, type Folder } from "../folders";
+import { requestFolderDialog } from "./folder-dialogs";
+import { requestNewFolder } from "./new-folder-dialog";
+import { requestShare } from "./share-dialog";
 
 /** Where a folder opens: `/home?folder=…`, for anyone with access. */
-export function folderLink(folder: Pick<Folder, 'id'>) {
-  return `${location.origin}/home?folder=${encodeURIComponent(folder.id)}`
+export function folderLink(folder: Pick<Folder, "id">) {
+  return `${location.origin}/home?folder=${encodeURIComponent(folder.id)}`;
 }
 
 export function shareFolder(folder: Folder) {
-  requestShare({ type: 'folder', id: folder.id, name: folderLabel(folder) })
+  requestShare({ type: "folder", id: folder.id, name: folderLabel(folder) });
 }
 
 /**
@@ -34,15 +34,13 @@ export function FolderMenuItems({
   onOpen,
   onDeleted,
 }: {
-  folder: Folder
-  onOpen?: () => void
-  onDeleted?: (folder: Folder) => void
+  folder: Folder;
+  onOpen?: () => void;
+  onDeleted?: (folder: Folder) => void;
 }) {
-  const isDrive = folder.parentId === null
-  const canEdit = folder.role !== 'viewer'
-  const canRename = isDrive
-    ? folder.kind === 'shared' && folder.role === 'owner'
-    : canEdit
+  const isDrive = folder.parentId === null;
+  const canEdit = folder.role !== "viewer";
+  const canRename = isDrive ? folder.kind === "shared" && folder.role === "owner" : canEdit;
   return (
     <>
       {onOpen ? (
@@ -50,54 +48,47 @@ export function FolderMenuItems({
           Open
         </DropdownMenuItem>
       ) : null}
-      {folder.kind !== 'personal' ? (
+      {folder.kind !== "personal" ? (
         <DropdownMenuItem
           icon={isDrive ? <UsersIcon /> : <UserPlusIcon />}
           onClick={() => shareFolder(folder)}
         >
-          {isDrive
-            ? folder.role === 'owner'
-              ? 'Manage members…'
-              : 'Members…'
-            : 'Share…'}
+          {isDrive ? (folder.role === "owner" ? "Manage members…" : "Members…") : "Share…"}
         </DropdownMenuItem>
       ) : null}
       <DropdownMenuItem
         icon={<LinkIcon />}
         onClick={() =>
           void navigator.clipboard.writeText(folderLink(folder)).then(
-            () => toast.success('Link copied'),
-            () => toast.error('Could not copy to the clipboard'),
+            () => toast.success("Link copied"),
+            () => toast.error("Could not copy to the clipboard"),
           )
         }
       >
         Copy link
       </DropdownMenuItem>
       {canEdit ? (
-        <DropdownMenuItem
-          icon={<FolderPlusIcon />}
-          onClick={() => requestNewFolder(folder)}
-        >
+        <DropdownMenuItem icon={<FolderPlusIcon />} onClick={() => requestNewFolder(folder)}>
           New folder inside
         </DropdownMenuItem>
       ) : null}
       {canRename ? (
         <DropdownMenuItem
           icon={<PencilIcon />}
-          onClick={() => requestFolderDialog({ action: 'rename', folder })}
+          onClick={() => requestFolderDialog({ action: "rename", folder })}
         >
           Rename…
         </DropdownMenuItem>
       ) : null}
-      {!isDrive && folder.role === 'owner' ? (
+      {!isDrive && folder.role === "owner" ? (
         <DropdownMenuItem
           icon={<FolderInputIcon />}
-          onClick={() => requestFolderDialog({ action: 'move', folder })}
+          onClick={() => requestFolderDialog({ action: "move", folder })}
         >
           Move to…
         </DropdownMenuItem>
       ) : null}
-      {folder.role === 'owner' && folder.kind !== 'personal' ? (
+      {folder.role === "owner" && folder.kind !== "personal" ? (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -105,7 +96,7 @@ export function FolderMenuItems({
             icon={<Trash2Icon />}
             onClick={() =>
               requestFolderDialog({
-                action: 'delete',
+                action: "delete",
                 folder,
                 ...(onDeleted ? { onDeleted } : {}),
               })
@@ -116,5 +107,5 @@ export function FolderMenuItems({
         </>
       ) : null}
     </>
-  )
+  );
 }

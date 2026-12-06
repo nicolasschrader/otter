@@ -24,6 +24,7 @@ import type {
   AgentSyncRequest,
   AgentSyncResponse,
 } from "@otter/contracts/agent-sync";
+import { MICROSOFT_CONSUMER_TENANT } from "@otter/contracts";
 import type { Chat } from "@otter/contracts/chats";
 import type {
   ListAccountsResponse,
@@ -1077,7 +1078,7 @@ describe("Outlook mailboxes", () => {
     const { token } = await signIn("outlook-owner@example.com");
     expect((await linkOutlook(token, "Me@Contoso.test")).status).toBe(204);
     const personal = await msIdToken("+15555550100", {
-      tid: "9188040d-6c67-4c5b-b112-36a304b66dad",
+      tid: MICROSOFT_CONSUMER_TENANT,
       email: "me@outlook.test",
     });
     expect(

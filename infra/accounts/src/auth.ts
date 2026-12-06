@@ -17,7 +17,9 @@ import { APIError } from "better-auth/api";
 import { bearer, jwt } from "better-auth/plugins";
 import { and, eq, ne, notExists } from "drizzle-orm";
 
-import { GOOGLE_JWKS_URL, remoteKeys, verifyGoogleJwt } from "./google-jwt.ts";
+import { MICROSOFT_CONSUMER_TENANT } from "@otter/contracts";
+import type { SignInMethod } from "@otter/contracts/relay";
+import { GOOGLE_JWKS_URL, remoteKeys, verifyGoogleJwt } from "@otter/shared/google-jwt";
 import * as schema from "./schema.ts";
 import type { Db } from "./store.ts";
 import type { Env } from "./env.ts";
@@ -46,7 +48,6 @@ export const signInOptions = (env: Env) => ({
   password: Boolean(env.RESEND_API_KEY),
 });
 
-export type SignInMethod = "google" | "microsoft" | "password";
 const methodOf: Record<string, SignInMethod> = {
   google: "google",
   microsoft: "microsoft",
@@ -63,9 +64,6 @@ export async function signInMethods(db: Db, userId: string) {
   return [...new Set(accounts.flatMap((account) => methodOf[account.providerId] ?? []))];
 }
 
-/** Microsoft's tenant for personal accounts. */
-const MICROSOFT_PERSONAL_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad";
-
 /**
  * The address a Microsoft ID token names, and whether it proves it. A work or school tenant
  * can put any unverified address in `email` ("nOAuth"), so trust it only for personal
@@ -80,7 +78,7 @@ export function microsoftEmail(claims: Record<string, unknown>) {
   const email = typeof claims.email === "string" ? claims.email.toLowerCase() : upn;
   const emailVerified =
     Boolean(email) &&
-    (claims.tid === MICROSOFT_PERSONAL_TENANT || claims.xms_edov === true || email === upn);
+    (claims.tid === MICROSOFT_CONSUMER_TENANT || claims.xms_edov === true || email === upn);
   return { email, emailVerified };
 }
 

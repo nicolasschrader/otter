@@ -1,16 +1,12 @@
-import { useEffect, useState } from 'react'
-import { api } from '#/lib/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { toast } from '@/components/ui/toast'
-import { requestFolderDialog } from '../drive/folder-dialogs'
-import { announceFoldersChanged, folderLabel } from '../folders'
-import { DriveScope, useSettingsDrive } from './drive-scope'
-import {
-  SettingsPageContainer,
-  SettingsRow,
-  SettingsSection,
-} from './settings-ui'
+import { useEffect, useState } from "react";
+import { api } from "#/lib/api";
+import { Button } from "@/ui/button";
+import { Input } from "@/ui/input";
+import { toast } from "@/ui/toast";
+import { requestFolderDialog } from "../drive/folder-dialogs";
+import { announceFoldersChanged, folderLabel } from "../folders";
+import { DriveScope, useSettingsDrive } from "./drive-scope";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settings-ui";
 
 /**
  * A drive's general settings: its name and what kind of drive it is, and
@@ -18,24 +14,25 @@ import {
  * own menus.
  */
 export function DrivePane() {
-  const { drive, drives, selectDrive } = useSettingsDrive()
-  const [name, setName] = useState(drive?.name ?? '')
-  useEffect(() => setName(drive?.name ?? ''), [drive?.id, drive?.name])
-  const owner = drive?.role === 'owner'
-  const shared = drive?.kind === 'shared'
+  const { drive, drives, selectDrive } = useSettingsDrive();
+  const [name, setName] = useState(drive?.name ?? "");
+  // oxlint-disable-next-line react/set-state-in-effect, react/exhaustive-effect-dependencies -- Picking another drive (or its rename) resets the field.
+  useEffect(() => setName(drive?.name ?? ""), [drive?.id, drive?.name]);
+  const owner = drive?.role === "owner";
+  const shared = drive?.kind === "shared";
 
   async function rename(event: React.FormEvent) {
-    event.preventDefault()
-    if (!drive) return
+    event.preventDefault();
+    if (!drive) return;
     try {
       await api(`/api/v1/folders/${encodeURIComponent(drive.id)}`, {
-        method: 'PATCH',
+        method: "PATCH",
         body: JSON.stringify({ name: name.trim() }),
-      })
-      announceFoldersChanged()
-      toast.success('Renamed')
+      });
+      announceFoldersChanged();
+      toast.success("Renamed");
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : String(reason))
+      toast.error(reason instanceof Error ? reason.message : String(reason));
     }
   }
 
@@ -45,8 +42,8 @@ export function DrivePane() {
       title="General"
       description={
         shared
-          ? 'A shared drive: its members open every folder and document in it.'
-          : 'Your personal drive. Share its folders and documents from their menus.'
+          ? "A shared drive: its members open every folder and document in it."
+          : "Your personal drive. Share its folders and documents from their menus."
       }
     >
       {drive ? (
@@ -57,8 +54,8 @@ export function DrivePane() {
               shared
                 ? owner
                   ? undefined
-                  : 'Only the drive’s owner renames it.'
-                : 'Your personal drive is always called My Drive.'
+                  : "Only the drive’s owner renames it."
+                : "Your personal drive is always called My Drive."
             }
             control={
               shared && owner ? (
@@ -70,17 +67,12 @@ export function DrivePane() {
                     maxLength={80}
                     onChange={(event) => setName(event.target.value)}
                   />
-                  <Button
-                    type="submit"
-                    disabled={!name.trim() || name.trim() === drive.name}
-                  >
+                  <Button type="submit" disabled={!name.trim() || name.trim() === drive.name}>
                     Save
                   </Button>
                 </form>
               ) : (
-                <span className="text-sm text-foreground">
-                  {folderLabel(drive)}
-                </span>
+                <span className="text-sm text-foreground">{folderLabel(drive)}</span>
               )
             }
           />
@@ -89,19 +81,15 @@ export function DrivePane() {
             description={
               owner
                 ? shared
-                  ? 'You own it: you manage its members, storage and name.'
-                  : 'It’s yours alone.'
-                : drive.role === 'editor'
-                  ? 'You can add and edit documents.'
-                  : 'You can open its documents.'
+                  ? "You own it: you manage its members, storage and name."
+                  : "It’s yours alone."
+                : drive.role === "editor"
+                  ? "You can add and edit documents."
+                  : "You can open its documents."
             }
             control={
               <span className="text-sm text-foreground">
-                {owner
-                  ? 'Owner'
-                  : drive.role === 'editor'
-                    ? 'Editor'
-                    : 'Viewer'}
+                {owner ? "Owner" : drive.role === "editor" ? "Editor" : "Viewer"}
               </span>
             }
           />
@@ -117,11 +105,11 @@ export function DrivePane() {
                 variant="ghost-destructive"
                 onClick={() =>
                   requestFolderDialog({
-                    action: 'delete',
+                    action: "delete",
                     folder: drive,
                     onDeleted: () => {
-                      const next = drives.find((item) => item.id !== drive.id)
-                      if (next) void selectDrive(next)
+                      const next = drives.find((item) => item.id !== drive.id);
+                      if (next) void selectDrive(next);
                     },
                   })
                 }
@@ -133,5 +121,5 @@ export function DrivePane() {
         </SettingsSection>
       ) : null}
     </SettingsPageContainer>
-  )
+  );
 }

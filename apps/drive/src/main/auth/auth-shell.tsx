@@ -1,12 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { MoonIcon, SunIcon } from 'lucide-react'
-import { useTheme } from 'next-themes'
-import { IconButton } from '@/components/ui/button'
-import { HintTooltip } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
-import { DriveAppIcon } from '../drive-symbol'
-import { Wordmark } from '../top-bar'
-import { DocField } from './doc-field'
+import { useEffect, useState, type ReactNode } from "react";
+import { MoonIcon, SunIcon } from "lucide-react";
+import { useTheme } from "next-themes";
+import { IconButton } from "@/ui/button";
+import { HintTooltip } from "@/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { DriveAppIcon } from "../drive-symbol";
+import { Wordmark } from "../top-bar";
+import { DocField } from "./doc-field";
 
 /**
  * The pages before and around signing in (Otter Mail's setup): the window's
@@ -19,11 +19,11 @@ export function AuthShell({
   children,
   footer,
 }: {
-  title: ReactNode
-  description?: ReactNode
-  children?: ReactNode
+  title: ReactNode;
+  description?: ReactNode;
+  children?: ReactNode;
   /** Under the step: a way back, a way elsewhere. */
-  footer?: ReactNode
+  footer?: ReactNode;
 }) {
   return (
     <div className="surface-grain flex h-dvh flex-col bg-sidebar-surface text-foreground">
@@ -42,50 +42,37 @@ export function AuthShell({
                   {title}
                 </h1>
                 {description ? (
-                  <p className="text-[15px] leading-6 text-muted-foreground">
-                    {description}
-                  </p>
+                  <p className="text-[15px] leading-6 text-muted-foreground">{description}</p>
                 ) : null}
               </div>
               <div className="w-full">{children}</div>
               {footer ? (
-                <div className="mt-6 text-center text-[13px] text-muted-foreground">
-                  {footer}
-                </div>
+                <div className="mt-6 text-center text-[13px] text-muted-foreground">{footer}</div>
               ) : null}
             </div>
           </div>
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 /** A form in the auth panel: fields stacked with room to breathe. */
-export function AuthForm({
-  className,
-  ...props
-}: React.ComponentProps<'form'>) {
+export function AuthForm({ className, ...props }: React.ComponentProps<"form">) {
   // Opaque fields, so the drifting documents don't show through them.
   return (
     <form
       className={cn(
-        'flex flex-col gap-4 [&_input]:bg-canvas [&_input]:focus-visible:bg-canvas',
+        "flex flex-col gap-4 [&_input]:bg-canvas [&_input]:focus-visible:bg-canvas",
         className,
       )}
       {...props}
     />
-  )
+  );
 }
 
 /** A text link in the auth pages' footers. */
-export function AuthLink({
-  href,
-  children,
-}: {
-  href: string
-  children: ReactNode
-}) {
+export function AuthLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a
       href={href}
@@ -93,55 +80,49 @@ export function AuthLink({
     >
       {children}
     </a>
-  )
+  );
 }
 
 /** A short status in the panel: an error, or what happened. */
 export function AuthMessage({
-  tone = 'default',
+  tone = "default",
   children,
 }: {
-  tone?: 'default' | 'error' | 'success'
-  children: ReactNode
+  tone?: "default" | "error" | "success";
+  children: ReactNode;
 }) {
   return (
     <p
-      role={tone === 'error' ? 'alert' : 'status'}
+      role={tone === "error" ? "alert" : "status"}
       className={cn(
-        'rounded-lg px-3 py-2 text-[13px] leading-5',
-        tone === 'error'
-          ? 'bg-error-surface text-error-foreground'
-          : tone === 'success'
-            ? 'bg-success/10 text-success-foreground'
-            : 'bg-surface-raised/70 text-muted-foreground',
+        "rounded-lg px-3 py-2 text-[13px] leading-5",
+        tone === "error"
+          ? "bg-error-surface text-error-foreground"
+          : tone === "success"
+            ? "bg-success/10 text-success-foreground"
+            : "bg-surface-raised/70 text-muted-foreground",
       )}
     >
       {children}
     </p>
-  )
+  );
 }
 
 export function ThemeToggle() {
-  const [mounted, setMounted] = useState(false)
-  const { resolvedTheme, setTheme } = useTheme()
-  useEffect(() => setMounted(true), [])
-  const dark = mounted && resolvedTheme === 'dark'
+  const [mounted, setMounted] = useState(false);
+  const { resolvedTheme, setTheme } = useTheme();
+  // oxlint-disable-next-line react/set-state-in-effect -- The stored theme is only known after hydration.
+  useEffect(() => setMounted(true), []);
+  const dark = mounted && resolvedTheme === "dark";
   return (
-    <HintTooltip
-      label={dark ? 'Light appearance' : 'Dark appearance'}
-      side="bottom"
-    >
+    <HintTooltip label={dark ? "Light appearance" : "Dark appearance"} side="bottom">
       <IconButton
-        label={dark ? 'Use light theme' : 'Use dark theme'}
+        label={dark ? "Use light theme" : "Use dark theme"}
         disabled={!mounted}
-        onClick={() => setTheme(dark ? 'light' : 'dark')}
+        onClick={() => setTheme(dark ? "light" : "dark")}
       >
-        {dark ? (
-          <SunIcon className="size-4" />
-        ) : (
-          <MoonIcon className="size-4" />
-        )}
+        {dark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
       </IconButton>
     </HintTooltip>
-  )
+  );
 }

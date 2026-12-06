@@ -1,6 +1,6 @@
-import { lazy, Suspense, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { lazy, Suspense, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -10,29 +10,29 @@ import {
   FolderIcon,
   FolderOpenIcon,
   LinkIcon,
-} from 'lucide-react'
+} from "lucide-react";
 import {
   linkPreviewResponseSchema,
   sharedLinkResponseSchema,
   type LinkDocument,
   type LinkFolder,
-} from '@otterware/contracts'
-import { api } from '#/lib/api'
-import { documentKind } from '#/lib/document-kind'
-import { Button, IconButton } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
-import { HintTooltip } from '@/components/ui/tooltip'
-import { ThemeToggle } from '../auth/auth-shell'
-import { TitleBand, Wordmark } from '../top-bar'
-import { ContentLoading } from './content-loading'
-import { VideoPlayer } from './document-viewer'
-import { entryKind, formatRelative, KIND_META } from './documents'
+} from "@otter/contracts/drive";
+import { api } from "#/lib/api";
+import { documentKind } from "#/lib/document-kind";
+import { Button, IconButton } from "@/ui/button";
+import { EmptyState } from "@/ui/empty-state";
+import { HintTooltip } from "@/ui/tooltip";
+import { ThemeToggle } from "../auth/auth-shell";
+import { TitleBand, Wordmark } from "../top-bar";
+import { ContentLoading } from "./content-loading";
+import { VideoPlayer } from "./document-viewer";
+import { entryKind, formatRelative, KIND_META } from "./documents";
 
 const DocumentPreview = lazy(() =>
-  import('./document-preview').then((module) => ({
+  import("./document-preview").then((module) => ({
     default: module.DocumentPreview,
   })),
-)
+);
 
 /**
  * A link opened without signing in: anyone with it views the document, or
@@ -44,30 +44,30 @@ export function LinkView({
   folder,
   doc,
 }: {
-  token: string
+  token: string;
   /** A folder inside a folder link; the shared folder when undefined. */
-  folder: string | undefined
+  folder: string | undefined;
   /** A document opened from a folder link. */
-  doc: string | undefined
+  doc: string | undefined;
 }) {
-  const navigate = useNavigate()
+  const navigate = useNavigate();
   // The reader's own actions go in the title band, as in the signed-in viewer.
-  const [actions, setActions] = useState<HTMLDivElement | null>(null)
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const link = useQuery({
-    queryKey: ['shared-link', token, folder ?? 'top'],
+    queryKey: ["shared-link", token, folder ?? "top"],
     queryFn: async ({ signal }) =>
       sharedLinkResponseSchema.parse(
         await api<unknown>(
-          `/api/v1/links/${encodeURIComponent(token)}${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`,
+          `/api/v1/links/${encodeURIComponent(token)}${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`,
           { signal },
         ),
       ).data,
     enabled: !import.meta.env.SSR,
     retry: false,
-  })
-  const documentId = link.data?.document?.id ?? doc
+  });
+  const documentId = link.data?.document?.id ?? doc;
   const preview = useQuery({
-    queryKey: ['link-preview', token, documentId],
+    queryKey: ["link-preview", token, documentId],
     queryFn: async ({ signal }) =>
       linkPreviewResponseSchema.parse(
         await api<unknown>(
@@ -78,25 +78,24 @@ export function LinkView({
     enabled: Boolean(documentId) && !import.meta.env.SSR,
     staleTime: 4 * 60_000,
     retry: false,
-  })
+  });
 
   const open = (search: { folder?: string; doc?: string }) =>
-    void navigate({ to: '/s/$token', params: { token }, search })
-  const signIn = () =>
-    location.assign(`/login?callback=${encodeURIComponent(`/s/${token}`)}`)
+    void navigate({ to: "/s/$token", params: { token }, search });
+  const signIn = () => location.assign(`/login?callback=${encodeURIComponent(`/s/${token}`)}`);
 
-  const shown = link.data?.folder ?? null
-  const path = shown?.path ?? []
+  const shown = link.data?.folder ?? null;
+  const path = shown?.path ?? [];
   // Back: from a document to its folder, from a folder to the one above.
   const back =
-    doc && link.data?.type === 'folder'
+    doc && link.data?.type === "folder"
       ? () => open(folder ? { folder } : {})
       : !doc && path.length > 1
         ? () => open(path.length > 2 ? { folder: path.at(-2)!.id } : {})
-        : null
-  const document = documentId ? (preview.data?.document ?? null) : null
-  const title = documentId ? document?.title : shown?.name
-  const error = link.error ?? (documentId ? preview.error : null)
+        : null;
+  const document = documentId ? (preview.data?.document ?? null) : null;
+  const title = documentId ? document?.title : shown?.name;
+  const error = link.error ?? (documentId ? preview.error : null);
 
   return (
     <div className="surface-grain flex h-dvh flex-col bg-sidebar-surface text-foreground">
@@ -119,9 +118,7 @@ export function LinkView({
           ) : null}
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             {title ? (
-              <h1 className="min-w-0 truncate text-sm font-medium text-foreground">
-                {title}
-              </h1>
+              <h1 className="min-w-0 truncate text-sm font-medium text-foreground">{title}</h1>
             ) : error ? null : (
               <span className="h-3.5 w-40 animate-skeleton rounded-full bg-accent-surface" />
             )}
@@ -154,9 +151,7 @@ export function LinkView({
               className="h-full"
               icon={error === link.error ? LinkIcon : FileWarningIcon}
               title={
-                error === link.error
-                  ? 'This link doesn’t work'
-                  : 'Couldn’t open this document'
+                error === link.error ? "This link doesn’t work" : "Couldn’t open this document"
               }
               description={error.message}
               actions={
@@ -167,11 +162,7 @@ export function LinkView({
             />
           ) : documentId ? (
             preview.data ? (
-              <LinkDocumentView
-                token={token}
-                preview={preview.data}
-                actionsContainer={actions}
-              />
+              <LinkDocumentView token={token} preview={preview.data} actionsContainer={actions} />
             ) : (
               <ContentLoading />
             )
@@ -181,9 +172,7 @@ export function LinkView({
               folders={shown.folders}
               documents={shown.documents}
               onFolder={(id) => open(id === path[0]?.id ? {} : { folder: id })}
-              onDocument={(id) =>
-                open({ ...(folder ? { folder } : {}), doc: id })
-              }
+              onDocument={(id) => open({ ...(folder ? { folder } : {}), doc: id })}
             />
           ) : (
             <ContentLoading />
@@ -191,7 +180,7 @@ export function LinkView({
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 function LinkDocumentView({
@@ -199,30 +188,30 @@ function LinkDocumentView({
   preview,
   actionsContainer,
 }: {
-  token: string
-  actionsContainer: HTMLDivElement | null
+  token: string;
+  actionsContainer: HTMLDivElement | null;
   preview: {
-    document: LinkDocument
-    url: string
-    contentType: string
-  }
+    document: LinkDocument;
+    url: string;
+    contentType: string;
+  };
 }) {
-  const { document } = preview
-  const kind = documentKind(preview.contentType, document.version.entryPath)
-  const label = `${document.title}, version ${document.version.number}`
-  if (kind === 'video')
-    return <VideoPlayer key={document.id} src={preview.url} title={label} />
-  if (kind === 'frame')
+  const { document } = preview;
+  const kind = documentKind(preview.contentType, document.version.entryPath);
+  const label = `${document.title}, version ${document.version.number}`;
+  if (kind === "video") return <VideoPlayer key={document.id} src={preview.url} title={label} />;
+  if (kind === "frame")
     return (
       <iframe
         key={`${document.id}:${preview.url}`}
         className="size-full border-0 bg-white [color-scheme:light]"
         src={preview.url}
         title={label}
+        // oxlint-disable-next-line react/iframe-missing-sandbox -- The preview is on the cookie-isolated content origin, so its scripts can't reach the app.
         sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-downloads allow-modals"
         referrerPolicy="no-referrer"
       />
-    )
+    );
   return (
     <Suspense fallback={<ContentLoading />}>
       <DocumentPreview
@@ -238,7 +227,7 @@ function LinkDocumentView({
         version={document.version.number}
       />
     </Suspense>
-  )
+  );
 }
 
 /** A shared folder's folders and documents, with the way down to it. */
@@ -249,11 +238,11 @@ function FolderContents({
   onFolder,
   onDocument,
 }: {
-  path: LinkFolder[]
-  folders: LinkFolder[]
-  documents: LinkDocument[]
-  onFolder: (id: string) => void
-  onDocument: (id: string) => void
+  path: LinkFolder[];
+  folders: LinkFolder[];
+  documents: LinkDocument[];
+  onFolder: (id: string) => void;
+  onDocument: (id: string) => void;
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -264,9 +253,7 @@ function FolderContents({
         >
           {path.map((item, index) => (
             <span key={item.id} className="flex min-w-0 items-center gap-0.5">
-              {index ? (
-                <ChevronRightIcon className="size-3.5 shrink-0" />
-              ) : null}
+              {index ? <ChevronRightIcon className="size-3.5 shrink-0" /> : null}
               {index === path.length - 1 ? (
                 <span className="truncate text-foreground">{item.name}</span>
               ) : (
@@ -283,11 +270,7 @@ function FolderContents({
         </nav>
       ) : null}
       {!folders.length && !documents.length ? (
-        <EmptyState
-          className="h-full"
-          icon={FolderOpenIcon}
-          title="This folder is empty"
-        />
+        <EmptyState className="h-full" icon={FolderOpenIcon} title="This folder is empty" />
       ) : (
         <div role="list" className="mx-auto max-w-4xl px-3 py-3">
           {folders.map((item) => (
@@ -300,7 +283,7 @@ function FolderContents({
             />
           ))}
           {documents.map((item) => {
-            const meta = KIND_META[entryKind(item.version.entryPath)]
+            const meta = KIND_META[entryKind(item.version.entryPath)];
             return (
               <Row
                 key={item.id}
@@ -309,12 +292,12 @@ function FolderContents({
                 detail={`${meta.one} · ${formatRelative(item.updatedAt)}`}
                 onOpen={() => onDocument(item.id)}
               />
-            )
+            );
           })}
         </div>
       )}
     </div>
-  )
+  );
 }
 
 function Row({
@@ -323,10 +306,10 @@ function Row({
   detail,
   onOpen,
 }: {
-  icon: typeof FolderIcon
-  name: string
-  detail: string
-  onOpen: () => void
+  icon: typeof FolderIcon;
+  name: string;
+  detail: string;
+  onOpen: () => void;
 }) {
   return (
     <div role="listitem" className="px-1 py-px">
@@ -342,14 +325,10 @@ function Row({
           <Icon className="size-4.5" strokeWidth={1.75} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-sm leading-snug font-medium text-foreground">
-            {name}
-          </span>
-          <span className="truncate text-xs text-muted-foreground">
-            {detail}
-          </span>
+          <span className="truncate text-sm leading-snug font-medium text-foreground">{name}</span>
+          <span className="truncate text-xs text-muted-foreground">{detail}</span>
         </span>
       </button>
     </div>
-  )
+  );
 }

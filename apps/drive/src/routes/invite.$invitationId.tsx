@@ -1,6 +1,6 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
-export const Route = createFileRoute('/invite/$invitationId')({
+import { createFileRoute, redirect } from "@tanstack/react-router";
+export const Route = createFileRoute("/invite/$invitationId")({
   beforeLoad: () => {
-    throw redirect({ to: '/home' })
+    throw redirect({ to: "/home" });
   },
-})
+});

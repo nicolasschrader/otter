@@ -1,22 +1,14 @@
-import { authClient } from '#/lib/auth-client'
-import { Button } from '@/components/ui/button'
-import { UserAvatar } from '../drive/folder-mark'
-import { signOut } from '../drive/folder-rail'
-import {
-  SettingsGroup,
-  SettingsPageContainer,
-  SettingsRow,
-  SettingsSection,
-} from './settings-ui'
+import { authClient } from "#/lib/auth-client";
+import { Button } from "@/ui/button";
+import { UserAvatar } from "../drive/folder-mark";
+import { signOut } from "../drive/folder-rail";
+import { SettingsGroup, SettingsPageContainer, SettingsRow, SettingsSection } from "./settings-ui";
 
 export function AccountPane() {
-  const session = authClient.useSession()
-  const user = session.data?.user
+  const session = authClient.useSession();
+  const user = session.data?.user;
   return (
-    <SettingsPageContainer
-      title="Account"
-      description="Who you are in Otter Drive."
-    >
+    <SettingsPageContainer title="Account" description="Who you are in Otter Drive.">
       {user ? (
         <SettingsGroup>
           <div className="flex items-center gap-3 px-4 py-3.5">
@@ -25,9 +17,7 @@ export function AccountPane() {
               <div className="truncate text-sm font-medium text-foreground">
                 {user.name || user.email}
               </div>
-              <div className="truncate text-[13px] text-muted-foreground">
-                {user.email}
-              </div>
+              <div className="truncate text-[13px] text-muted-foreground">{user.email}</div>
             </div>
           </div>
         </SettingsGroup>
@@ -37,10 +27,7 @@ export function AccountPane() {
           title="Otter account"
           description="Your Google sign-in is shared with Otter Mail."
           control={
-            <Button
-              size="sm"
-              onClick={() => location.assign('/api/identity/account')}
-            >
+            <Button size="sm" onClick={() => location.assign("/api/identity/account")}>
               Manage account
             </Button>
           }
@@ -56,5 +43,5 @@ export function AccountPane() {
         />
       </SettingsSection>
     </SettingsPageContainer>
-  )
+  );
 }

@@ -1,11 +1,11 @@
-import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { KeyRoundIcon } from 'lucide-react'
-import { authClient } from '#/lib/auth-client'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { toast } from '@/components/ui/toast'
-import { formatRelative } from '../drive/documents'
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { KeyRoundIcon } from "lucide-react";
+import { authClient } from "#/lib/auth-client";
+import { Button } from "@/ui/button";
+import { Input } from "@/ui/input";
+import { toast } from "@/ui/toast";
+import { formatRelative } from "../drive/documents";
 import {
   CopyField,
   SettingsGroup,
@@ -13,103 +13,101 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsSectionHeader,
-} from './settings-ui'
+} from "./settings-ui";
 
 type ApiKey = {
-  id: string
-  name: string | null
-  start: string | null
-  createdAt: string | Date
-  lastRequest?: string | Date | null
-}
+  id: string;
+  name: string | null;
+  start: string | null;
+  createdAt: string | Date;
+  lastRequest?: string | Date | null;
+};
 
 /** Getting an agent going, in three commands (README.md's). */
 function commands(origin: string) {
   return [
     {
-      title: 'Install the CLI',
-      description: 'Node.js 24 or newer.',
-      command: 'npm install --global otterdrive',
+      title: "Install the CLI",
+      description: "Node.js 24 or newer.",
+      command: "npm install --global otterdrive",
     },
     {
-      title: 'Sign in',
-      description: 'Approves this device in the browser.',
+      title: "Sign in",
+      description: "Approves this device in the browser.",
       command: `otterdrive auth login --url ${origin}`,
     },
     {
-      title: 'Teach your agent',
-      description: 'The otterdrive skill, for Codex, Claude Code and others.',
-      command:
-        'npx skills@latest add otterware-app/otter-drive --skill otterdrive',
+      title: "Teach your agent",
+      description: "The otterdrive skill, for Codex, Claude Code and others.",
+      command: "npx skills@latest add otterware-app/otter-drive --skill otterdrive",
     },
-  ]
+  ];
 }
 
-async function copy(value: string, message = 'Copied') {
+async function copy(value: string, message = "Copied") {
   try {
-    await navigator.clipboard.writeText(value)
-    toast.success(message)
+    await navigator.clipboard.writeText(value);
+    toast.success(message);
   } catch {
-    toast.error('Could not copy to the clipboard')
+    toast.error("Could not copy to the clipboard");
   }
 }
 
 export function AgentsPane() {
-  const user = authClient.useSession().data?.user
-  const folder = user
+  const user = authClient.useSession().data?.user;
+  const folder = user;
   const canManage = true,
-    isOwner = true
-  const queryClient = useQueryClient()
-  const [name, setName] = useState('Agent')
-  const [created, setCreated] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
+    isOwner = true;
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("Agent");
+  const [created, setCreated] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const keys = useQuery({
     enabled: Boolean(folder),
-    queryKey: ['api-keys', folder?.id],
+    queryKey: ["api-keys", folder?.id],
     queryFn: async () => {
       const result = await authClient.apiKey.list({
-        query: { configId: 'user' },
-      })
-      if (result.error) throw new Error(result.error.message)
-      return ((result.data as { apiKeys?: ApiKey[] } | null)?.apiKeys ??
-        []) as ApiKey[]
+        query: { configId: "user" },
+      });
+      if (result.error) throw new Error(result.error.message);
+      return ((result.data as { apiKeys?: ApiKey[] } | null)?.apiKeys ?? []) as ApiKey[];
     },
-  })
+  });
 
   async function create(event: React.FormEvent) {
-    event.preventDefault()
-    if (!folder) return
-    setCreating(true)
+    event.preventDefault();
+    if (!folder) return;
+    setCreating(true);
     const result = await authClient.apiKey.create({
-      configId: 'user',
+      configId: "user",
       name,
-      prefix: 'otw_',
-    })
-    setCreating(false)
+      prefix: "otw_",
+    });
+    setCreating(false);
     if (result.error || !result.data) {
-      toast.error('Could not create the key', {
+      toast.error("Could not create the key", {
         description: result.error?.message,
-      })
-      return
+      });
+      return;
     }
-    setCreated(result.data.key)
-    void queryClient.invalidateQueries({ queryKey: ['api-keys', folder.id] })
+    setCreated(result.data.key);
+    void queryClient.invalidateQueries({ queryKey: ["api-keys", folder.id] });
   }
 
   async function revoke(key: ApiKey) {
     const result = await authClient.apiKey.delete({
       keyId: key.id,
-      configId: 'user',
-    })
+      configId: "user",
+    });
     if (result.error) {
-      toast.error('Could not revoke the key', {
+      toast.error("Could not revoke the key", {
         description: result.error.message,
-      })
-      return
+      });
+      return;
     }
-    toast.success(`Revoked ${key.name ?? 'the key'}`)
-    void queryClient.invalidateQueries({ queryKey: ['api-keys', folder?.id] })
+    toast.success(`Revoked ${key.name ?? "the key"}`);
+    void queryClient.invalidateQueries({ queryKey: ["api-keys", folder?.id] });
   }
 
   return (
@@ -119,14 +117,10 @@ export function AgentsPane() {
     >
       <SettingsSection title="Command line">
         {commands(location.origin).map((item) => (
-          <SettingsRow
-            key={item.title}
-            title={item.title}
-            description={item.description}
-          >
+          <SettingsRow key={item.title} title={item.title} description={item.description}>
             <CopyField
               value={item.command}
-              onCopy={() => void copy(item.command, 'Command copied')}
+              onCopy={() => void copy(item.command, "Command copied")}
             />
           </SettingsRow>
         ))}
@@ -167,18 +161,13 @@ export function AgentsPane() {
                   <p className="mt-3 text-[13px] text-warning-foreground">
                     Copy it now: it won’t be shown again.
                   </p>
-                  <CopyField
-                    value={created}
-                    onCopy={() => void copy(created, 'Key copied')}
-                  />
+                  <CopyField value={created} onCopy={() => void copy(created, "Key copied")} />
                 </>
               ) : null}
             </SettingsRow>
           ) : null}
           {keys.isPending ? (
-            <div className="px-4 py-4 text-sm text-muted-foreground">
-              Loading…
-            </div>
+            <div className="px-4 py-4 text-sm text-muted-foreground">Loading…</div>
           ) : keys.error ? (
             <div className="px-4 py-4 text-sm text-destructive-foreground">
               {keys.error.message}
@@ -191,34 +180,25 @@ export function AgentsPane() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm text-foreground">
-                    {key.name ?? 'Unnamed key'}
+                    {key.name ?? "Unnamed key"}
                   </div>
                   <div className="truncate text-[13px] text-muted-foreground">
-                    <code className="font-mono">{key.start ?? 'otw_'}…</code> ·
-                    created{' '}
-                    {formatRelative(
-                      String(new Date(key.createdAt).toISOString()),
-                    )}
+                    <code className="font-mono">{key.start ?? "otw_"}…</code> · created{" "}
+                    {formatRelative(String(new Date(key.createdAt).toISOString()))}
                   </div>
                 </div>
                 {isOwner ? (
-                  <Button
-                    size="sm"
-                    variant="ghost-destructive"
-                    onClick={() => void revoke(key)}
-                  >
+                  <Button size="sm" variant="ghost-destructive" onClick={() => void revoke(key)}>
                     Revoke
                   </Button>
                 ) : null}
               </div>
             ))
           ) : (
-            <div className="px-4 py-3.5 text-sm text-muted-foreground">
-              No keys yet.
-            </div>
+            <div className="px-4 py-3.5 text-sm text-muted-foreground">No keys yet.</div>
           )}
         </SettingsGroup>
       </section>
     </SettingsPageContainer>
-  )
+  );
 }

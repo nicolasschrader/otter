@@ -1,6 +1,6 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react'
-import { useNavigate } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { lazy, Suspense, useState, type ReactNode } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import {
   ChevronDownIcon,
   DownloadIcon,
@@ -9,11 +9,11 @@ import {
   Maximize2Icon,
   Minimize2Icon,
   UserPlusIcon,
-} from 'lucide-react'
-import { documentKind } from '#/lib/document-kind'
-import { artifactBootstrapQuery } from '#/lib/artifact-query'
-import { Button, IconButton } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
+} from "lucide-react";
+import { documentKind } from "#/lib/document-kind";
+import { artifactBootstrapQuery } from "#/lib/artifact-query";
+import { Button, IconButton } from "@/ui/button";
+import { EmptyState } from "@/ui/empty-state";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -23,23 +23,19 @@ import {
   DropdownMenuContent,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from '@/components/ui/menu'
-import { HintTooltip } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
-import { TitleBand } from '../top-bar'
-import { ContentLoading } from './content-loading'
-import {
-  DocumentMenuItems,
-  downloadDocument,
-  shareDocument,
-} from './document-menu'
-import { formatRelative } from './documents'
+} from "@/ui/menu";
+import { HintTooltip } from "@/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { TitleBand } from "../top-bar";
+import { ContentLoading } from "./content-loading";
+import { DocumentMenuItems, downloadDocument, shareDocument } from "./document-menu";
+import { formatRelative } from "./documents";
 
 const DocumentPreview = lazy(() =>
-  import('./document-preview').then((module) => ({
+  import("./document-preview").then((module) => ({
     default: module.DocumentPreview,
   })),
-)
+);
 
 /** Where a document is, for its links and API calls. */
 export interface DocumentLocation {
@@ -47,11 +43,11 @@ export interface DocumentLocation {
    * The folder you reach it through; undefined for a document shared with
    * you on its own, outside every folder you can open.
    */
-  folderId: string | undefined
+  folderId: string | undefined;
   /** The folder in its links. */
-  folderSlug: string
+  folderSlug: string;
   /** How API calls name it: its slug in `folderId`, or its id. */
-  reference: string
+  reference: string;
 }
 
 /**
@@ -70,54 +66,47 @@ export function DocumentViewer({
   onToggleExpanded,
   roundedLeft,
 }: {
-  location: DocumentLocation
+  location: DocumentLocation;
   /** The document's slug, from its link. */
-  slug: string
-  version?: number | undefined
-  sheet?: string | undefined
-  onSheetChange: (sheet: string | undefined) => void
-  headerLeading?: ReactNode
+  slug: string;
+  version?: number | undefined;
+  sheet?: string | undefined;
+  onSheetChange: (sheet: string | undefined) => void;
+  headerLeading?: ReactNode;
   /** The sidebar and list are hidden, giving the document the window. */
-  expanded: boolean
+  expanded: boolean;
   /** Absent on a phone, where the document always has the window. */
-  onToggleExpanded?: (() => void) | undefined
+  onToggleExpanded?: (() => void) | undefined;
   /** Nothing to the viewer's left: its bottom-left corner follows the panel's. */
-  roundedLeft: boolean
+  roundedLeft: boolean;
 }) {
-  const navigate = useNavigate()
-  const [editorActions, setEditorActions] = useState<HTMLDivElement | null>(
-    null,
-  )
-  const { folderId, folderSlug, reference } = location
-  const bootstrap = useQuery(
-    artifactBootstrapQuery(folderId, reference, version),
-  )
-  const artifact = bootstrap.data?.artifact ?? null
-  const versions = bootstrap.data?.versions ?? []
-  const preview = bootstrap.data?.preview ?? null
+  const navigate = useNavigate();
+  const [editorActions, setEditorActions] = useState<HTMLDivElement | null>(null);
+  const { folderId, folderSlug, reference } = location;
+  const bootstrap = useQuery(artifactBootstrapQuery(folderId, reference, version));
+  const artifact = bootstrap.data?.artifact ?? null;
+  const versions = bootstrap.data?.versions ?? [];
+  const preview = bootstrap.data?.preview ?? null;
   const selected =
     versions.find((item) => item.number === version) ??
     versions.find((item) => item.id === artifact?.currentVersion?.id) ??
     artifact?.currentVersion ??
-    null
-  const error =
-    bootstrap.error instanceof Error ? bootstrap.error.message : null
-  const latest = artifact?.currentVersion?.number ?? 1
+    null;
+  const error = bootstrap.error instanceof Error ? bootstrap.error.message : null;
+  const latest = artifact?.currentVersion?.number ?? 1;
   const kind =
-    preview && selected
-      ? documentKind(preview.contentType, selected.entryPath)
-      : 'frame'
+    preview && selected ? documentKind(preview.contentType, selected.entryPath) : "frame";
 
   const openVersion = (number: number) =>
     void navigate(
       number === latest
         ? {
-            to: '/$folderSlug/a/$slug',
+            to: "/$folderSlug/a/$slug",
             params: { folderSlug, slug },
             search: (current) => ({ ...current, sheet }),
           }
         : {
-            to: '/$folderSlug/a/$slug/$version',
+            to: "/$folderSlug/a/$slug/$version",
             params: {
               folderSlug,
               slug,
@@ -125,7 +114,7 @@ export function DocumentViewer({
             },
             search: (current) => ({ ...current, sheet }),
           },
-    )
+    );
 
   // The "…" menu, and the title's right-click.
   const actions = artifact ? (
@@ -135,18 +124,18 @@ export function DocumentViewer({
       {...(selected ? { version: selected.number } : {})}
       onMoved={(moved, destination) =>
         void navigate({
-          to: '/$folderSlug/a/$slug',
+          to: "/$folderSlug/a/$slug",
           params: { folderSlug: destination.slug, slug: moved.slug },
         })
       }
       onDeleted={() =>
         void navigate({
-          to: '/home',
+          to: "/home",
           search: (current) => ({ ...current, sheet: undefined }),
         })
       }
     />
-  ) : null
+  ) : null;
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -157,15 +146,11 @@ export function DocumentViewer({
             <>
               <ContextMenu>
                 <ContextMenuTrigger
-                  render={
-                    <h1 className="min-w-0 truncate text-sm font-medium text-foreground" />
-                  }
+                  render={<h1 className="min-w-0 truncate text-sm font-medium text-foreground" />}
                 >
                   {artifact.title}
                 </ContextMenuTrigger>
-                <ContextMenuContent className="min-w-56">
-                  {actions}
-                </ContextMenuContent>
+                <ContextMenuContent className="min-w-56">{actions}</ContextMenuContent>
               </ContextMenu>
               {selected ? (
                 <DropdownMenu>
@@ -180,14 +165,13 @@ export function DocumentViewer({
                       }
                     >
                       v{selected.number}
-                      {selected.number !== latest ? ' (old)' : ''}
+                      {selected.number !== latest ? " (old)" : ""}
                       <ChevronDownIcon className="size-3.5" />
                     </DropdownMenuTrigger>
                   </HintTooltip>
                   <DropdownMenuContent className="w-80">
                     <DropdownMenuLabel>
-                      {versions.length}{' '}
-                      {versions.length === 1 ? 'version' : 'versions'}
+                      {versions.length} {versions.length === 1 ? "version" : "versions"}
                     </DropdownMenuLabel>
                     {versions.map((item) => (
                       <DropdownMenuCheckItem
@@ -202,13 +186,11 @@ export function DocumentViewer({
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate">
-                              {item.label || 'Untitled version'}
+                              {item.label || "Untitled version"}
                             </span>
                             <span className="block truncate text-xs text-muted-foreground">
                               {formatRelative(item.createdAt)}
-                              {item.createdBy
-                                ? ` · ${item.createdBy.name}`
-                                : ''}
+                              {item.createdBy ? ` · ${item.createdBy.name}` : ""}
                             </span>
                           </span>
                         </span>
@@ -228,15 +210,12 @@ export function DocumentViewer({
           )}
         </div>
 
-        <div
-          ref={setEditorActions}
-          className="flex items-center empty:hidden"
-        />
+        <div ref={setEditorActions} className="flex items-center empty:hidden" />
         {artifact ? (
           <>
             <Button
               size="sm"
-              variant={artifact.role === 'viewer' ? 'outline' : 'accent'}
+              variant={artifact.role === "viewer" ? "outline" : "accent"}
               className="me-1 rounded-full px-3"
               onClick={() => shareDocument(artifact, folderId)}
             >
@@ -246,18 +225,14 @@ export function DocumentViewer({
             <HintTooltip label="Download" side="bottom">
               <IconButton
                 label={`Download ${artifact.title}`}
-                onClick={() =>
-                  void downloadDocument(artifact, folderId, selected?.number)
-                }
+                onClick={() => void downloadDocument(artifact, folderId, selected?.number)}
               >
                 <DownloadIcon className="size-4" />
               </IconButton>
             </HintTooltip>
             <DropdownMenu>
               <HintTooltip label="More" side="bottom">
-                <DropdownMenuTrigger
-                  render={<IconButton label="Document actions" />}
-                >
+                <DropdownMenuTrigger render={<IconButton label="Document actions" />}>
                   <EllipsisIcon className="size-4" />
                 </DropdownMenuTrigger>
               </HintTooltip>
@@ -270,12 +245,9 @@ export function DocumentViewer({
         {onToggleExpanded ? (
           <>
             <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
-            <HintTooltip
-              label={expanded ? 'Show the list' : 'Full width'}
-              side="bottom"
-            >
+            <HintTooltip label={expanded ? "Show the list" : "Full width"} side="bottom">
               <IconButton
-                label={expanded ? 'Show the list' : 'Full width'}
+                label={expanded ? "Show the list" : "Full width"}
                 aria-pressed={expanded}
                 onClick={onToggleExpanded}
               >
@@ -292,11 +264,11 @@ export function DocumentViewer({
 
       {/* The document fills the pane to the page's edges; with nothing to
           its left, it keeps clear of the panel's edge and rounded corner. */}
-      <div className={cn('flex min-h-0 flex-1', roundedLeft && 'pl-px')}>
+      <div className={cn("flex min-h-0 flex-1", roundedLeft && "pl-px")}>
         <div
           className={cn(
-            'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-            roundedLeft && 'rounded-bl-[calc(var(--radius-xl)-1px)]',
+            "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+            roundedLeft && "rounded-bl-[calc(var(--radius-xl)-1px)]",
           )}
         >
           {error ? (
@@ -308,10 +280,10 @@ export function DocumentViewer({
             />
           ) : !artifact || !selected || !preview ? (
             <ContentLoading />
-          ) : kind !== 'frame' && kind !== 'video' ? (
+          ) : kind !== "frame" && kind !== "video" ? (
             <Suspense fallback={<ContentLoading />}>
               <DocumentPreview
-                readOnly={artifact.role === 'viewer'}
+                readOnly={artifact.role === "viewer"}
                 actionsContainer={editorActions}
                 kind={kind}
                 entryPath={selected.entryPath}
@@ -325,7 +297,7 @@ export function DocumentViewer({
                 version={selected.number}
               />
             </Suspense>
-          ) : kind === 'video' ? (
+          ) : kind === "video" ? (
             <VideoPlayer
               key={`${slug}:${selected.number}`}
               src={preview.url}
@@ -337,6 +309,7 @@ export function DocumentViewer({
               className="size-full border-0 bg-white [color-scheme:light]"
               src={preview.url}
               title={`${artifact.title}, version ${selected.number}`}
+              // oxlint-disable-next-line react/iframe-missing-sandbox -- The preview is on the cookie-isolated content origin, so its scripts can't reach the app.
               sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-downloads allow-modals"
               referrerPolicy="no-referrer"
             />
@@ -344,7 +317,7 @@ export function DocumentViewer({
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 /**
@@ -353,7 +326,7 @@ export function DocumentViewer({
  * a new URL, which would restart the video.
  */
 export function VideoPlayer({ src, title }: { src: string; title: string }) {
-  const [source] = useState(src)
+  const [source] = useState(src);
   return (
     <div className="flex size-full items-center justify-center bg-black">
       <video
@@ -365,5 +338,5 @@ export function VideoPlayer({ src, title }: { src: string; title: string }) {
         preload="metadata"
       />
     </div>
-  )
+  );
 }

@@ -1,4 +1,4 @@
-import { ThemeProvider as NextThemesProvider } from 'next-themes'
+import { ThemeProvider as NextThemesProvider } from "next-themes";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return (
@@ -11,5 +11,5 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     >
       {children}
     </NextThemesProvider>
-  )
+  );
 }

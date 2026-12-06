@@ -1,5 +1,5 @@
 {
-  "name": "otterware-site",
+  "name": "@otter/website",
   "private": true,
   "description": "otterware.app: Otter and its modules, each with its page, and Otter's changelog.",
   "type": "module",
@@ -7,13 +7,16 @@
     "dev": "node --watch scripts/dev.ts",
     "build": "node scripts/build.ts",
     "deploy": "wrangler deploy",
-    "test": "node --test scripts/*.test.ts"
+    "test": "node --test scripts/*.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@otter/shared": "workspace:*",
     "marked": "^18.0.14"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
     "wrangler": "^4.141.0"
-  },
-  "packageManager": "pnpm@11.10.0"
+  }
 }

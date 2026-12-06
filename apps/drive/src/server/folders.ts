@@ -3,19 +3,19 @@ import {
   transferDriveInputSchema,
   updateFolderInputSchema,
   inviteDriveMemberInputSchema,
-} from '@otterware/contracts'
-import { HttpError, json, parseJson } from './http'
-import type { AuthenticatedActor, Env } from './types'
+} from "@otter/contracts/drive";
+import { HttpError, json, parseJson } from "./http";
+import type { AuthenticatedActor, Env } from "./types";
 
 export interface FolderRow {
-  id: string
-  name: string
-  slug: string
-  owner_user_id: string
-  parent_id: string | null
-  kind: 'personal' | 'shared' | 'folder'
-  created_at: string
-  updated_at: string
+  id: string;
+  name: string;
+  slug: string;
+  owner_user_id: string;
+  parent_id: string | null;
+  kind: "personal" | "shared" | "folder";
+  created_at: string;
+  updated_at: string;
 }
 export async function ensurePersonalDrive(env: Env, userId: string) {
   await env.DB.prepare(
@@ -29,16 +29,16 @@ export async function ensurePersonalDrive(env: Env, userId: string) {
       new Date().toISOString(),
       new Date().toISOString(),
     )
-    .run()
+    .run();
 }
-export type AccessRole = 'owner' | 'editor' | 'viewer'
+export type AccessRole = "owner" | "editor" | "viewer";
 export interface FolderAccess {
-  driveId: string
-  driveKind: 'personal' | 'shared'
-  ownerUserId: string
-  role: AccessRole
+  driveId: string;
+  driveKind: "personal" | "shared";
+  ownerUserId: string;
+  role: AccessRole;
   /** Owner or member of the drive, rather than shared into it. */
-  member: boolean
+  member: boolean;
 }
 /**
  * Your access to a folder: owning its drive, being a member of it, or the
@@ -70,22 +70,21 @@ export async function folderAccess(
   )
     .bind(id, userId, userId, userId, keyScope ?? id, userId)
     .first<{
-      driveId: string
-      driveKind: 'personal' | 'shared'
-      ownerUserId: string
-      role: AccessRole | null
-      member: number
-      inScope: number
-    }>()
-  if (!row?.role || !row.inScope)
-    throw new HttpError(404, 'folder_not_found', 'Folder not found.')
+      driveId: string;
+      driveKind: "personal" | "shared";
+      ownerUserId: string;
+      role: AccessRole | null;
+      member: number;
+      inScope: number;
+    }>();
+  if (!row?.role || !row.inScope) throw new HttpError(404, "folder_not_found", "Folder not found.");
   return {
     driveId: row.driveId,
     driveKind: row.driveKind,
     ownerUserId: row.ownerUserId,
     role: row.role,
     member: Boolean(row.member),
-  }
+  };
 }
 /** `folderAccess`, or null when you have none. */
 export async function folderAccessOrNull(
@@ -95,10 +94,10 @@ export async function folderAccessOrNull(
   keyScope?: string | null,
 ): Promise<FolderAccess | null> {
   try {
-    return await folderAccess(env, userId, id, keyScope)
+    return await folderAccess(env, userId, id, keyScope);
   } catch (error) {
-    if (error instanceof HttpError && error.status === 404) return null
-    throw error
+    if (error instanceof HttpError && error.status === 404) return null;
+    throw error;
   }
 }
 export function mapFolder(row: FolderRow, role: AccessRole, shared?: boolean) {
@@ -111,9 +110,9 @@ export function mapFolder(row: FolderRow, role: AccessRole, shared?: boolean) {
     ownerUserId: row.owner_user_id,
     role,
     ...(shared === undefined ? {} : { shared }),
-  }
+  };
 }
-const ROLE_BY_RANK = ['viewer', 'viewer', 'editor', 'owner'] as const
+const ROLE_BY_RANK = ["viewer", "viewer", "editor", "owner"] as const;
 export async function listFolders(env: Env, actor: AuthenticatedActor) {
   // Your drives and everything in them, then folders shared with you and
   // everything in those. A folder reached both ways keeps the stronger role.
@@ -134,63 +133,43 @@ export async function listFolders(env: Env, actor: AuthenticatedActor) {
     ORDER BY f.kind='personal' DESC, lower(f.name), f.id`,
   )
     .bind(actor.userId, actor.userId, actor.userId, actor.userId)
-    .all<FolderRow & { access_rank: number; is_shared: number }>()
-  let rows = result.results
+    .all<FolderRow & { access_rank: number; is_shared: number }>();
+  let rows = result.results;
   if (actor.keyScopeId) {
-    const allowed = new Set([actor.keyScopeId])
-    let changed = true
+    const allowed = new Set([actor.keyScopeId]);
+    let changed = true;
     while (changed) {
-      changed = false
+      changed = false;
       for (const row of rows)
-        if (
-          row.parent_id &&
-          allowed.has(row.parent_id) &&
-          !allowed.has(row.id)
-        ) {
-          allowed.add(row.id)
-          changed = true
+        if (row.parent_id && allowed.has(row.parent_id) && !allowed.has(row.id)) {
+          allowed.add(row.id);
+          changed = true;
         }
     }
-    rows = rows.filter((row) => allowed.has(row.id))
+    rows = rows.filter((row) => allowed.has(row.id));
   }
   return json({
-    data: rows.map((row) =>
-      mapFolder(row, ROLE_BY_RANK[row.access_rank]!, Boolean(row.is_shared)),
-    ),
-  })
+    data: rows.map((row) => mapFolder(row, ROLE_BY_RANK[row.access_rank]!, Boolean(row.is_shared))),
+  });
 }
-export async function createFolder(
-  request: Request,
-  env: Env,
-  actor: AuthenticatedActor,
-) {
-  if (actor.type !== 'user')
-    throw new HttpError(
-      403,
-      'forbidden',
-      'Sign in to create folders or shared drives.',
-    )
-  const input = createFolderInputSchema.parse(await parseJson(request))
-  const parent = input.parentId
-    ? await folderAccess(env, actor.userId!, input.parentId)
-    : null
-  if (parent && parent.role === 'viewer')
-    throw new HttpError(
-      403,
-      'forbidden',
-      'You need edit access to create a folder.',
-    )
-  if (!parent && input.kind !== 'shared')
-    throw new HttpError(400, 'parent_required', 'Choose a parent folder.')
+export async function createFolder(request: Request, env: Env, actor: AuthenticatedActor) {
+  if (actor.type !== "user")
+    throw new HttpError(403, "forbidden", "Sign in to create folders or shared drives.");
+  const input = createFolderInputSchema.parse(await parseJson(request));
+  const parent = input.parentId ? await folderAccess(env, actor.userId!, input.parentId) : null;
+  if (parent && parent.role === "viewer")
+    throw new HttpError(403, "forbidden", "You need edit access to create a folder.");
+  if (!parent && input.kind !== "shared")
+    throw new HttpError(400, "parent_required", "Choose a parent folder.");
   const id = crypto.randomUUID(),
-    now = new Date().toISOString()
+    now = new Date().toISOString();
   const slug = `${
     input.name
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 40) || 'folder'
-  }-${id.slice(0, 8)}`
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 40) || "folder"
+  }-${id.slice(0, 8)}`;
   await env.DB.prepare(
     `INSERT INTO folder(id,name,slug,owner_user_id,parent_id,kind,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
   )
@@ -200,11 +179,11 @@ export async function createFolder(
       slug,
       parent?.ownerUserId ?? actor.userId,
       input.parentId ?? null,
-      parent ? 'folder' : 'shared',
+      parent ? "folder" : "shared",
       now,
       now,
     )
-    .run()
+    .run();
   return json(
     {
       data: {
@@ -212,13 +191,13 @@ export async function createFolder(
         name: input.name,
         slug,
         parentId: input.parentId ?? null,
-        kind: parent ? 'folder' : 'shared',
+        kind: parent ? "folder" : "shared",
         ownerUserId: parent?.ownerUserId ?? actor.userId,
-        role: parent?.role ?? 'owner',
+        role: parent?.role ?? "owner",
       },
     },
     { status: 201 },
-  )
+  );
 }
 export async function updateFolder(
   request: Request,
@@ -226,57 +205,36 @@ export async function updateFolder(
   actor: AuthenticatedActor,
   id: string,
 ) {
-  const access = await folderAccess(env, actor.userId!, id, actor.keyScopeId)
-  const input = updateFolderInputSchema.parse(await parseJson(request))
-  const row = await env.DB.prepare('SELECT * FROM folder WHERE id=?')
-    .bind(id)
-    .first<FolderRow>()
-  if (!row) throw new HttpError(404, 'not_found', 'Folder not found.')
+  const access = await folderAccess(env, actor.userId!, id, actor.keyScopeId);
+  const input = updateFolderInputSchema.parse(await parseJson(request));
+  const row = await env.DB.prepare("SELECT * FROM folder WHERE id=?").bind(id).first<FolderRow>();
+  if (!row) throw new HttpError(404, "not_found", "Folder not found.");
   // Editors rename folders, as in Google Drive; drives and moves stay with
   // the owner.
-  const renamesFolderOnly =
-    row.kind === 'folder' && input.parentId === undefined
+  const renamesFolderOnly = row.kind === "folder" && input.parentId === undefined;
   if (
-    actor.type !== 'user' ||
-    (access.role !== 'owner' &&
-      !(renamesFolderOnly && access.role === 'editor'))
+    actor.type !== "user" ||
+    (access.role !== "owner" && !(renamesFolderOnly && access.role === "editor"))
   )
-    throw new HttpError(
-      403,
-      'forbidden',
-      'Only the drive owner can reorganize folders.',
-    )
-  if (row.kind === 'personal' && input.name && input.name !== row.name)
-    throw new HttpError(
-      400,
-      'personal_drive',
-      'Your personal drive is always called My Drive.',
-    )
+    throw new HttpError(403, "forbidden", "Only the drive owner can reorganize folders.");
+  if (row.kind === "personal" && input.name && input.name !== row.name)
+    throw new HttpError(400, "personal_drive", "Your personal drive is always called My Drive.");
   if (input.parentId !== undefined) {
-    if (row.kind !== 'folder')
-      throw new HttpError(
-        400,
-        'drive_root',
-        'A drive cannot be moved inside a folder.',
-      )
-    const destination = await folderAccess(env, actor.userId!, input.parentId)
+    if (row.kind !== "folder")
+      throw new HttpError(400, "drive_root", "A drive cannot be moved inside a folder.");
+    const destination = await folderAccess(env, actor.userId!, input.parentId);
     if (destination.driveId !== access.driveId)
       throw new HttpError(
         400,
-        'different_drive',
-        'Move folders within the same drive. Move documents individually between drives.',
-      )
+        "different_drive",
+        "Move folders within the same drive. Move documents individually between drives.",
+      );
     const cycle = await env.DB.prepare(
       `WITH RECURSIVE subtree(id) AS (SELECT id FROM folder WHERE id=? UNION ALL SELECT f.id FROM folder f JOIN subtree s ON f.parent_id=s.id) SELECT id FROM subtree WHERE id=?`,
     )
       .bind(id, input.parentId)
-      .first()
-    if (cycle)
-      throw new HttpError(
-        400,
-        'folder_cycle',
-        'A folder cannot contain itself.',
-      )
+      .first();
+    if (cycle) throw new HttpError(400, "folder_cycle", "A folder cannot contain itself.");
   }
   // Test the subtree in the same statement as the move, so concurrent moves
   // cannot create a cycle between the earlier validation and this write.
@@ -295,13 +253,13 @@ export async function updateFolder(
       input.parentId ?? row.parent_id,
       input.parentId ?? row.parent_id,
     )
-    .run()
+    .run();
   if (!updated.meta.changes)
     throw new HttpError(
       409,
-      'folder_cycle',
-      'The destination changed. A folder cannot contain itself.',
-    )
+      "folder_cycle",
+      "The destination changed. A folder cannot contain itself.",
+    );
   return json({
     data: mapFolder(
       {
@@ -311,20 +269,12 @@ export async function updateFolder(
       },
       access.role,
     ),
-  })
+  });
 }
-export async function deleteFolder(
-  env: Env,
-  actor: AuthenticatedActor,
-  id: string,
-) {
-  const access = await folderAccess(env, actor.userId!, id)
-  if (actor.type !== 'user' || access.role !== 'owner')
-    throw new HttpError(
-      403,
-      'forbidden',
-      'Only the drive owner can delete folders.',
-    )
+export async function deleteFolder(env: Env, actor: AuthenticatedActor, id: string) {
+  const access = await folderAccess(env, actor.userId!, id);
+  if (actor.type !== "user" || access.role !== "owner")
+    throw new HttpError(403, "forbidden", "Only the drive owner can delete folders.");
   // A drive's storage goes with it, unless documents moved to other drives
   // are still stored there.
   const storage = await env.DB.prepare(
@@ -335,33 +285,31 @@ export async function deleteFolder(
      FROM storage_backend WHERE drive_id=?1`,
   )
     .bind(id)
-    .first<{ backends: number; held: number }>()
+    .first<{ backends: number; held: number }>();
   if (storage?.held)
     throw new HttpError(
       409,
-      'storage_in_use',
-      'Documents moved out of this drive are still stored in its storage. Delete them first.',
-    )
+      "storage_in_use",
+      "Documents moved out of this drive are still stored in its storage. Delete them first.",
+    );
   const empty = `id=?1 AND kind!='personal'
     AND NOT EXISTS(SELECT 1 FROM folder child WHERE child.parent_id=folder.id)
-    AND NOT EXISTS(SELECT 1 FROM artifact a WHERE a.folder_id=folder.id)`
+    AND NOT EXISTS(SELECT 1 FROM artifact a WHERE a.folder_id=folder.id)`;
   const [, , result] = await env.DB.batch([
-    env.DB.prepare(
-      `UPDATE folder SET storage_backend_id=NULL WHERE ${empty}`,
-    ).bind(id),
+    env.DB.prepare(`UPDATE folder SET storage_backend_id=NULL WHERE ${empty}`).bind(id),
     env.DB.prepare(
       `DELETE FROM storage_backend WHERE drive_id=?1
        AND EXISTS(SELECT 1 FROM folder WHERE ${empty})`,
     ).bind(id),
     env.DB.prepare(`DELETE FROM folder WHERE ${empty}`).bind(id),
-  ])
+  ]);
   if (!result?.meta.changes)
     throw new HttpError(
       409,
-      'folder_not_empty',
-      'Only empty folders and shared drives can be deleted. Your personal drive cannot be deleted here.',
-    )
-  return new Response(null, { status: 204 })
+      "folder_not_empty",
+      "Only empty folders and shared drives can be deleted. Your personal drive cannot be deleted here.",
+    );
+  return new Response(null, { status: 204 });
 }
 export async function driveMembers(
   request: Request,
@@ -370,55 +318,40 @@ export async function driveMembers(
   id: string,
   memberId?: string,
 ) {
-  const access = await folderAccess(env, actor.userId!, id)
-  const root = await env.DB.prepare(
-    "SELECT id FROM folder WHERE id=? AND kind='shared'",
-  )
+  const access = await folderAccess(env, actor.userId!, id);
+  const root = await env.DB.prepare("SELECT id FROM folder WHERE id=? AND kind='shared'")
     .bind(id)
-    .first()
-  if (!root || actor.type !== 'user' || access.role !== 'owner')
-    throw new HttpError(
-      403,
-      'forbidden',
-      'Only the shared drive owner can manage access.',
-    )
-  if (request.method === 'GET') {
+    .first();
+  if (!root || actor.type !== "user" || access.role !== "owner")
+    throw new HttpError(403, "forbidden", "Only the shared drive owner can manage access.");
+  if (request.method === "GET") {
     const rows = await env.DB.prepare(
-      'SELECT id,email,role,user_id AS userId FROM drive_member WHERE drive_id=? ORDER BY email',
+      "SELECT id,email,role,user_id AS userId FROM drive_member WHERE drive_id=? ORDER BY email",
     )
       .bind(id)
-      .all()
-    return json({ data: rows.results })
+      .all();
+    return json({ data: rows.results });
   }
-  if (request.method === 'DELETE' && memberId) {
-    await env.DB.prepare('DELETE FROM drive_member WHERE id=? AND drive_id=?')
+  if (request.method === "DELETE" && memberId) {
+    await env.DB.prepare("DELETE FROM drive_member WHERE id=? AND drive_id=?")
       .bind(memberId, id)
-      .run()
-    return new Response(null, { status: 204 })
+      .run();
+    return new Response(null, { status: 204 });
   }
-  const input = inviteDriveMemberInputSchema.parse(await parseJson(request))
-  const email = input.email.toLowerCase()
-  const user = await env.DB.prepare(
-    'SELECT id FROM user WHERE lower(email)=? AND emailVerified=1',
-  )
+  const input = inviteDriveMemberInputSchema.parse(await parseJson(request));
+  const email = input.email.toLowerCase();
+  const user = await env.DB.prepare("SELECT id FROM user WHERE lower(email)=? AND emailVerified=1")
     .bind(email)
-    .first<{ id: string }>()
+    .first<{ id: string }>();
   if (user?.id === access.ownerUserId)
-    throw new HttpError(400, 'owner', 'This person already owns the drive.')
+    throw new HttpError(400, "owner", "This person already owns the drive.");
   await env.DB.prepare(
     `INSERT INTO drive_member(id,drive_id,email,user_id,role,created_at) VALUES(?,?,?,?,?,?)
     ON CONFLICT(drive_id,email) DO UPDATE SET role=excluded.role`,
   )
-    .bind(
-      crypto.randomUUID(),
-      id,
-      email,
-      user?.id ?? null,
-      input.role,
-      new Date().toISOString(),
-    )
-    .run()
-  return json({ data: { email, role: input.role } })
+    .bind(crypto.randomUUID(), id, email, user?.id ?? null, input.role, new Date().toISOString())
+    .run();
+  return json({ data: { email, role: input.role } });
 }
 
 export async function transferDrive(
@@ -427,31 +360,21 @@ export async function transferDrive(
   actor: AuthenticatedActor,
   id: string,
 ) {
-  const access = await folderAccess(env, actor.userId!, id)
-  const root = await env.DB.prepare(
-    "SELECT * FROM folder WHERE id=? AND kind='shared'",
-  )
+  const access = await folderAccess(env, actor.userId!, id);
+  const root = await env.DB.prepare("SELECT * FROM folder WHERE id=? AND kind='shared'")
     .bind(id)
-    .first<FolderRow>()
-  if (!root || actor.type !== 'user' || access.role !== 'owner')
-    throw new HttpError(
-      403,
-      'forbidden',
-      'Only the shared drive owner can transfer ownership.',
-    )
-  const { userId } = transferDriveInputSchema.parse(await parseJson(request))
+    .first<FolderRow>();
+  if (!root || actor.type !== "user" || access.role !== "owner")
+    throw new HttpError(403, "forbidden", "Only the shared drive owner can transfer ownership.");
+  const { userId } = transferDriveInputSchema.parse(await parseJson(request));
   const member = await env.DB.prepare(
-    'SELECT user_id FROM drive_member WHERE drive_id=? AND user_id=?',
+    "SELECT user_id FROM drive_member WHERE drive_id=? AND user_id=?",
   )
     .bind(id, userId)
-    .first()
+    .first();
   if (!member || userId === actor.userId)
-    throw new HttpError(
-      400,
-      'invalid_owner',
-      'Choose a collaborator who has signed in.',
-    )
-  const subtree = `WITH RECURSIVE tree(id) AS (SELECT id FROM folder WHERE id=? UNION ALL SELECT f.id FROM folder f JOIN tree t ON f.parent_id=t.id)`
+    throw new HttpError(400, "invalid_owner", "Choose a collaborator who has signed in.");
+  const subtree = `WITH RECURSIVE tree(id) AS (SELECT id FROM folder WHERE id=? UNION ALL SELECT f.id FROM folder f JOIN tree t ON f.parent_id=t.id)`;
   await env.DB.batch([
     env.DB.prepare(
       `INSERT OR IGNORE INTO drive_member(id,drive_id,email,user_id,role,created_at) SELECT ?,?,lower(email),id,'editor',? FROM user WHERE id=?`,
@@ -462,9 +385,7 @@ export async function transferDrive(
     env.DB.prepare(
       `${subtree} UPDATE artifact SET owner_user_id=? WHERE folder_id IN (SELECT id FROM tree)`,
     ).bind(id, userId),
-    env.DB.prepare(
-      'DELETE FROM drive_member WHERE drive_id=? AND user_id=?',
-    ).bind(id, userId),
-  ])
-  return new Response(null, { status: 204 })
+    env.DB.prepare("DELETE FROM drive_member WHERE drive_id=? AND user_id=?").bind(id, userId),
+  ]);
+  return new Response(null, { status: 204 });
 }

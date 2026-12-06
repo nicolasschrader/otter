@@ -28,8 +28,8 @@
             Otter is an app for your mail, calendars, files and agents, for Gmail, Outlook and IMAP
             mailboxes, on macOS, Linux, iPhone and the web, made by Christophe Kafrouni under the
             Otterware name. On iPhone it is called Otter Mail, and it was called Otter Mail
-            everywhere before November 2026; this policy covers it under every name. This policy explains what
-            data Otter accesses, where it goes, and what control you have. Otter
+            everywhere before November 2026; this policy covers it under every name. This policy
+            explains what data Otter accesses, where it goes, and what control you have. Otter
             fetches and caches mail on your device. If you sign in to an Otter account, our server
             also learns which mailbox addresses you use and when they change, and keeps your agents
             and agent chats (see below). In the web app, it handles your Google and Microsoft
@@ -46,8 +46,8 @@
             </li>
             <li>
               <strong>Gmail settings</strong> (<code>gmail.settings.basic</code>): to save the
-              signature you edit in Otter to your Gmail account, so it's the same in Gmail.
-              Otter changes no other Gmail setting.
+              signature you edit in Otter to your Gmail account, so it's the same in Gmail. Otter
+              changes no other Gmail setting.
             </li>
             <li>
               <strong>Contacts</strong> (<code>contacts.readonly</code>,
@@ -56,10 +56,10 @@
             </li>
             <li>
               <strong>Calendar events</strong> (<code>calendar.events.owned</code>): to show
-              calendar invitations you receive by email and to record your reply on your own
-              primary calendar when you accept or decline. If you use an agent, its calendar tools
-              can also list, read, create, edit and delete events on that primary calendar when you
-              ask. Write tools request approval in the default supervised mode.
+              calendar invitations you receive by email and to record your reply on your own primary
+              calendar when you accept or decline. If you use an agent, its calendar tools can also
+              list, read, create, edit and delete events on that primary calendar when you ask.
+              Write tools request approval in the default supervised mode.
             </li>
             <li>
               <strong>Basic profile</strong> (<code>openid</code>, <code>email</code>,
@@ -68,8 +68,8 @@
             </li>
           </ul>
           <p>
-            Otter Mail for iPhone asks only for Gmail, Gmail settings and your basic profile: it has no
-            calendar or contacts features. If you turn on background notifications for a Gmail
+            Otter Mail for iPhone asks only for Gmail, Gmail settings and your basic profile: it has
+            no calendar or contacts features. If you turn on background notifications for a Gmail
             mailbox on iPhone, you give our server a separate, narrower grant
             (<code>gmail.metadata</code>); see "Background notifications on iPhone" below.
           </p>
@@ -81,9 +81,9 @@
           </p>
           <ul>
             <li>
-              <strong>Mail</strong> (<code>Mail.ReadWrite</code>, <code>Mail.Send</code>): to
-              read, search, send, move, categorize and delete your mail, and to manage drafts and
-              folders, as you do in the app.
+              <strong>Mail</strong> (<code>Mail.ReadWrite</code>, <code>Mail.Send</code>): to read,
+              search, send, move, categorize and delete your mail, and to manage drafts and folders,
+              as you do in the app.
             </li>
             <li>
               <strong>Mailbox settings</strong> (<code>MailboxSettings.ReadWrite</code>): to read
@@ -103,34 +103,32 @@
 
           <h2>IMAP mailboxes</h2>
           <p>
-            For an IMAP mailbox, Otter connects to the mail server you name with the address
-            and password you enter. The password is kept on that device (in the system's secure
-            storage) and is not synced to your other devices. In the web app, a browser can't open a
-            mail connection itself, so our server forwards the connection's bytes to your mail
-            server; the encryption is negotiated in your browser, so our server carries only
-            encrypted data and logs only the host, port and amount of data.
+            For an IMAP mailbox, Otter connects to the mail server you name with the address and
+            password you enter. The password is kept on that device (in the system's secure storage)
+            and is not synced to your other devices. In the web app, a browser can't open a mail
+            connection itself, so our server forwards the connection's bytes to your mail server;
+            the encryption is negotiated in your browser, so our server carries only encrypted data
+            and logs only the host, port and amount of data.
           </p>
 
           <h2>How the data is used and stored</h2>
           <ul>
             <li>
-              Otterware uses data from Google, Microsoft and your mail servers only to provide Otter's
-              features to you. We do not sell it, use it for advertising, or use it to train
-              artificial intelligence models.
-              Optional agents process the content you provide and the content returned by their
-              tools, as described below.
+              Otterware uses data from Google, Microsoft and your mail servers only to provide
+              Otter's features to you. We do not sell it, use it for advertising, or use it to train
+              artificial intelligence models. Optional agents process the content you provide and
+              the content returned by their tools, as described below.
             </li>
             <li>
               Your mail, labels and contact details are stored in a local database on your device,
               so the app is fast. On a Mac or Linux computer it stays in the Otter folder in your
               home directory (<code>~/.otter</code>, or <code>~/.otter-mail</code> where Otter was
-              installed before its rename); in the web app, in your browser's storage
-              for this site.
+              installed before its rename); in the web app, in your browser's storage for this site.
               It stays until you remove the account or delete the app's data.
             </li>
             <li>
-              In the desktop app, Google and Microsoft sign-in tokens and IMAP passwords are stored on
-              your computer, encrypted with a key kept in your macOS Keychain or, on Linux, your
+              In the desktop app, Google and Microsoft sign-in tokens and IMAP passwords are stored
+              on your computer, encrypted with a key kept in your macOS Keychain or, on Linux, your
               desktop's keyring (or, without one, sealed with an app key). In the web app, see "The
               web app" below.
             </li>
@@ -143,11 +141,11 @@
 
           <h2>The Otter account (optional)</h2>
           <p>
-            An Otter account (optional in the Mac app, required for the web app and for agents) brings
-            your mailboxes, preferences, agents and agent chats to every device you use and delivers
-            new mail the moment it arrives. For this, Otter's server at <code>relay.otterware.app</code> (also
-            <code>relay.mail.otterware.app</code>, for apps from before the rename; run on Cloudflare)
-            stores:
+            An Otter account (optional in the Mac app, required for the web app and for agents)
+            brings your mailboxes, preferences, agents and agent chats to every device you use and
+            delivers new mail the moment it arrives. For this, Otter's server at
+            <code>relay.otterware.app</code> (also <code>relay.mail.otterware.app</code>, for apps
+            from before the rename; run on Cloudflare) stores:
           </p>
           <ul>
             <li>
@@ -155,18 +153,16 @@
               Microsoft or an email and password), to know who is signed in;
             </li>
             <li>
-              the address, name and picture of each mailbox you use in Otter, its provider
-              (and, for IMAP, its server settings, never its password unless you turn on iPhone
-              background notifications for it), and the display name and color you gave it;
+              the address, name and picture of each mailbox you use in Otter, its provider (and, for
+              IMAP, its server settings, never its password unless you turn on iPhone background
+              notifications for it), and the display name and color you gave it;
             </li>
             <li>
               for each signed-in device, its session (a random sign-in token), when it was last
               used, its browser or Mac name and its IP address, so you can see and sign out your
               devices;
             </li>
-            <li>
-              your preferences: app settings, saved views, keyboard shortcuts and the theme;
-            </li>
+            <li>your preferences: app settings, saved views, keyboard shortcuts and the theme;</li>
             <li>
               the agents you add (Claude, Codex, Hermes, OpenClaw or varys): their names, pictures
               and settings, such as a Hermes server's or an OpenClaw gateway's address, and settings
@@ -176,11 +172,11 @@
               that pairs a device with an OpenClaw or varys agent never leaves that device;
             </li>
             <li>
-              your agent chats, whichever agent ran them: what you asked, what the agent answered and
-              the steps it took, including the mail it read or wrote for you; the
-              conversations, drafts, pages and files each chat opened; which agent it used; and, for
-              a chat run by Claude or Codex, the name of the computer it ran on. Deleting a chat
-              deletes all of this.
+              your agent chats, whichever agent ran them: what you asked, what the agent answered
+              and the steps it took, including the mail it read or wrote for you; the conversations,
+              drafts, pages and files each chat opened; which agent it used; and, for a chat run by
+              Claude or Codex, the name of the computer it ran on. Deleting a chat deletes all of
+              this.
             </li>
           </ul>
           <p>
@@ -194,26 +190,26 @@
             changes. The notification contains only the address and identifiers of what changed,
             never the content of your mail; the server passes it on to your devices, which then
             fetch the change from Gmail or Outlook themselves. Notifications are not stored. This
-            notification path does not send mail content to our server. Your agent chats (above)
-            are the only way mail content reaches it.
+            notification path does not send mail content to our server. Your agent chats (above) are
+            the only way mail content reaches it.
           </p>
 
           <h2>Background notifications on iPhone (optional)</h2>
           <p>
-            To alert your iPhone to new mail while Otter is closed, you can connect a mailbox
-            to background notifications (Settings → Mailboxes → the mailbox). Our server then
-            watches that mailbox for new mail and checks that a message is new and unread before
-            alerting your devices. For this it keeps, encrypted:
+            To alert your iPhone to new mail while Otter is closed, you can connect a mailbox to
+            background notifications (Settings → Mailboxes → the mailbox). Our server then watches
+            that mailbox for new mail and checks that a message is new and unread before alerting
+            your devices. For this it keeps, encrypted:
           </p>
           <ul>
             <li>
-              for Gmail, a separate grant limited to message metadata
-              (<code>gmail.metadata</code>); the server asks only for message IDs, labels and
-              history, never headers or content;
+              for Gmail, a separate grant limited to message metadata (<code>gmail.metadata</code>);
+              the server asks only for message IDs, labels and history, never headers or content;
             </li>
             <li>
-              for Outlook, a separate grant with <code>Mail.ReadBasic</code>, <code>User.Read</code>
-              and <code>offline_access</code>, apart from the app's own sign-in;
+              for Outlook, a separate grant with <code>Mail.ReadBasic</code>,
+              <code>User.Read</code> and <code>offline_access</code>, apart from the app's own
+              sign-in;
             </li>
             <li>
               for IMAP, the mailbox's password, which you agree to store with us when you connect
@@ -224,10 +220,10 @@
           <p>
             The alert sent through Apple's push service carries only a generic "New mail" text and
             identifiers, never the sender, subject or content. Your iPhone then fetches the message
-            directly from Gmail, Outlook or your mail server to show its sender, subject and a
-            short preview. Our server keeps no copy of your mail. Turning background notifications
-            off, removing the mailbox or deleting your Otter account deletes the grant or password
-            and stops the watch.
+            directly from Gmail, Outlook or your mail server to show its sender, subject and a short
+            preview. Our server keeps no copy of your mail. Turning background notifications off,
+            removing the mailbox or deleting your Otter account deletes the grant or password and
+            stops the watch.
           </p>
 
           <h2>The web app</h2>
@@ -245,11 +241,11 @@
 
           <h2>Error reports</h2>
           <p>
-            When something fails in Otter (a crash, a sign-in or sync that doesn't work), the
-            app sends an error report to <a href="https://sentry.io/">Sentry</a>, a service that
-            collects them for us, so we can find and fix the problem. Otter also sends Sentry timings
-            of what it does (how long a page, a sync or an agent's turn took), so we can make it faster.
-            Reports are stored in Sentry's EU region and kept for up to 90 days.
+            When something fails in Otter (a crash, a sign-in or sync that doesn't work), the app
+            sends an error report to <a href="https://sentry.io/">Sentry</a>, a service that
+            collects them for us, so we can find and fix the problem. Otter also sends Sentry
+            timings of what it does (how long a page, a sync or an agent's turn took), so we can
+            make it faster. Reports are stored in Sentry's EU region and kept for up to 90 days.
           </p>
           <p>A report says what broke, where, and for whom:</p>
           <ul>
@@ -273,10 +269,10 @@
             </li>
           </ul>
           <p>
-            We use error reports only to find and fix problems in Otter. Sentry processes them on our
-            behalf and doesn't use them for anything else. You can turn error reports off on each
-            device in Settings → General → Send error reports. Otter's server also reports its own
-            errors to Sentry, with the Otter account each failed request came from.
+            We use error reports only to find and fix problems in Otter. Sentry processes them on
+            our behalf and doesn't use them for anything else. You can turn error reports off on
+            each device in Settings → General → Send error reports. Otter's server also reports its
+            own errors to Sentry, with the Otter account each failed request came from.
           </p>
 
           <h2>Usage analytics (optional)</h2>
@@ -294,26 +290,24 @@
               command, an agent's turn, a calendar event made, or a plugin's action (a translation,
               a sign-in code copied, an invitation answered, a Todoist task made).
             </li>
+            <li>Where you said yes: during setup, from the card that asks, or in Settings.</li>
             <li>
-              Where you said yes: during setup, from the card that asks, or in Settings.
-            </li>
-            <li>
-              How far setup goes: the steps reached, the kinds of mailbox and agent added or removed,
-              and, when adding a mailbox doesn't finish, the kind of problem (cancelled, sign-in,
-              network), never the error's text.
+              How far setup goes: the steps reached, the kinds of mailbox and agent added or
+              removed, and, when adding a mailbox doesn't finish, the kind of problem (cancelled,
+              sign-in, network), never the error's text.
             </li>
             <li>
               Once a day, coarse facts about the app on that device: its version, platform and
-              release channel, whether it is signed in to an Otter account, how many mailboxes of each
-              kind are connected, the kinds of agents and the plugins that are on, and the value of
-              a set of Otter's switches and choices (such as light or dark, the layout or the week's
-              first day). When you change one of those, Otter sends the new value.
+              release channel, whether it is signed in to an Otter account, how many mailboxes of
+              each kind are connected, the kinds of agents and the plugins that are on, and the
+              value of a set of Otter's switches and choices (such as light or dark, the layout or
+              the week's first day). When you change one of those, Otter sends the new value.
             </li>
             <li>
-              Once a day, how much Otter was used on the last day you used it, in ranges (such as "5–19"): the
-              conversations opened, archived, deleted, starred or labelled, the agent chats opened,
-              the time the app was in front, and which areas (Mail, Calendar, Agents, a plugin) were
-              used.
+              Once a day, how much Otter was used on the last day you used it, in ranges (such as
+              "5–19"): the conversations opened, archived, deleted, starred or labelled, the agent
+              chats opened, the time the app was in front, and which areas (Mail, Calendar, Agents,
+              a plugin) were used.
             </li>
           </ul>
           <p>
@@ -364,14 +358,13 @@
             </li>
             <li>
               <strong>Your agent, only if you set one up.</strong> The optional agent runs through a
-              provider you install or configure and sign in to yourself (Claude Code, Codex, Hermes or OpenClaw). When you
-              ask it something, the messages, mail content and calendar details it needs are sent to that provider
-              under your own account with them, and are subject to that provider's privacy policy.
-              Nothing is sent to an agent unless you use it.
+              provider you install or configure and sign in to yourself (Claude Code, Codex, Hermes
+              or OpenClaw). When you ask it something, the messages, mail content and calendar
+              details it needs are sent to that provider under your own account with them, and are
+              subject to that provider's privacy policy. Nothing is sent to an agent unless you use
+              it.
             </li>
-            <li>
-              <strong>Otter's server</strong>, if you sign in to an Otter account.
-            </li>
+            <li><strong>Otter's server</strong>, if you sign in to an Otter account.</li>
             <li>
               <strong>Sentry</strong>, for error reports, unless you turn them off (see above).
             </li>
@@ -392,8 +385,8 @@
 
           <h2>Google API Services User Data Policy</h2>
           <p>
-            Otter's use and transfer to any other app of information received from Google APIs
-            will adhere to the
+            Otter's use and transfer to any other app of information received from Google APIs will
+            adhere to the
             <a href="https://developers.google.com/terms/api-services-user-data-policy"
               >Google API Services User Data Policy</a
             >, including the Limited Use requirements.
@@ -402,12 +395,14 @@
           <h2>Your control</h2>
           <ul>
             <li>
-              Removing a mailbox in Otter (Settings → Mailboxes) deletes its local copy of your
-              mail and its sign-in from your device. Nothing is deleted from your mailbox itself.
+              Removing a mailbox in Otter (Settings → Mailboxes) deletes its local copy of your mail
+              and its sign-in from your device. Nothing is deleted from your mailbox itself.
             </li>
             <li>
               You can revoke Otter's access at any time at
-              <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>
+              <a href="https://myaccount.google.com/permissions"
+                >myaccount.google.com/permissions</a
+              >
               (Google), or
               <a href="https://account.live.com/consent/Manage">account.live.com/consent/Manage</a>
               (personal Microsoft accounts) and
@@ -415,24 +410,22 @@
               (work or school accounts).
             </li>
             <li>
-              Deleting the <code>~/.otter</code> (or <code>~/.otter-mail</code>) folder (Mac and Linux), or this site's data in
-              your browser (web), removes all of the app's data on that device.
+              Deleting the <code>~/.otter</code> (or <code>~/.otter-mail</code>) folder (Mac and
+              Linux), or this site's data in your browser (web), removes all of the app's data on
+              that device.
             </li>
-            <li>
-              Settings → General → Send error reports turns error reports off on that device.
-            </li>
+            <li>Settings → General → Send error reports turns error reports off on that device.</li>
             <li>
               Settings → General → Share anonymous usage (Settings → Support or Settings → Privacy
-              on iPhone) turns usage analytics off for your Otter account, and deletes that
-              device's identifier.
+              on iPhone) turns usage analytics off for your Otter account, and deletes that device's
+              identifier.
             </li>
             <li>
               Signing out of your Otter account ends that device's session and removes the account's
               agents, chats and agent keys from that device. Delete an agent chat to remove it from
               our server and your devices; removing an agent removes its settings and keys. Deleting
               your Otter account removes your agents, keys and chats along with the account's other
-              stored data. Contact us at the address
-              below if you need help deleting your account.
+              stored data. Contact us at the address below if you need help deleting your account.
             </li>
           </ul>
 
