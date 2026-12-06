@@ -1,5 +1,9 @@
 import { findVerificationCode } from "@otter/shared/verification-code";
-import { htmlToText, type MessageCardProps, type UiExtension } from "@otter/web/extension-kit";
+import {
+  htmlToText,
+  type MessageCardProps,
+  type UiExtension,
+} from "@otter/otter-web/extension-kit";
 import { useMemo } from "react";
 
 import { manifest } from "../manifest";

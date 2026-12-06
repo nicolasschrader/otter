@@ -1,4 +1,4 @@
-import { searchableSetting, useOpenWorkspace } from "@otter/web/extension-kit";
+import { searchableSetting, useOpenWorkspace } from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";

@@ -8,7 +8,7 @@ import {
 } from "@otter/contracts/agent-sync";
 import type { Chat, ChatTurn } from "@otter/contracts/chats";
 
-/** The relay, as infra/relay keeps it: an entry per key, numbered by the write that last changed it. */
+/** The relay, as apps/otter-server keeps it: an entry per key, numbered by the write that last changed it. */
 const relay = {
   entries: new Map<string, { version: number; value: unknown }>(),
   head: 0,

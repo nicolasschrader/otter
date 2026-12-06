@@ -14,7 +14,7 @@ import {
   toolAccess,
   withAttachmentPaths,
   type ToolAccess,
-} from "@otter/desktop/extension-kit";
+} from "@otter/otter-desktop/extension-kit";
 import type {
   AgentType,
   ChatProvider,

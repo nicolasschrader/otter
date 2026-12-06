@@ -1,4 +1,4 @@
-import { mailApi, useOpenWorkspace, type MessageTarget } from "@otter/web/extension-kit";
+import { mailApi, useOpenWorkspace, type MessageTarget } from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";

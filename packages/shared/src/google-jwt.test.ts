@@ -1,4 +1,11 @@
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
+import {
+  createLocalJWKSet,
+  exportJWK,
+  generateKeyPair,
+  SignJWT,
+  type CryptoKey,
+  type JWTVerifyGetKey,
+} from "jose";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { InvalidTokenError, verifyGoogleJwt } from "@otter/shared/google-jwt";

@@ -3,7 +3,7 @@ import {
   useDefaultCalendar,
   openLink,
   isModClick,
-} from "@otter/web/extension-kit";
+} from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

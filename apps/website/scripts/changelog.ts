@@ -1,6 +1,6 @@
 // Otter's changelog page (/mail/changelog/: every released note, the versions down the
 // side). Reads notes and images directly from the repo's changelog/ directory and the
-// current released version from apps/desktop/package.json: notes written ahead of a
+// current released version from apps/otter-desktop/package.json: notes written ahead of a
 // release wait for it. Run by build.ts and dev.ts.
 
 import * as NodeFS from "node:fs";
@@ -15,7 +15,10 @@ import {
 import { Marked, type Tokens } from "marked";
 
 const notes = NodePath.resolve(import.meta.dirname, "../../../changelog");
-const desktopPackage = NodePath.resolve(import.meta.dirname, "../../../apps/desktop/package.json");
+const desktopPackage = NodePath.resolve(
+  import.meta.dirname,
+  "../../../apps/otter-desktop/package.json",
+);
 
 const escape = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);

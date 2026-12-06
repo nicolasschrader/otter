@@ -20,7 +20,7 @@
 @custom-variant margin (&:is([data-design="margin"] *));
 
 :root {
-  /* Interface settings' contrast (apps/web/src/main/theme/interface-settings.ts). */
+  /* Interface settings' contrast (apps/otter-web/src/main/theme/interface-settings.ts). */
   --appearance-contrast-base: 100%;
   --appearance-contrast-boost: 0%;
   --appearance-contrast-border-boost: 0%;

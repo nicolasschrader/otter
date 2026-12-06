@@ -28,7 +28,7 @@ import {
   signOutDevice,
 } from "./otter-account.ts";
 
-// The demo mailbox's relay (apps/web/src/web/demo/gmail.ts): every request is a 401.
+// The demo mailbox's relay (apps/otter-web/src/web/demo/gmail.ts): every request is a 401.
 const relay = vi.fn(
   async () =>
     new Response(JSON.stringify({ error: "Demo mode has no Otter account." }), { status: 401 }),

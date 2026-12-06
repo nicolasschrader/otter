@@ -1,6 +1,6 @@
 /* Otter's design tokens: the stock palette (light, `.dark`, and the sidebar's
    own scope) and the scales. Themes repaint these same variables at runtime
-   (apps/web/src/main/theme/apply-theme.ts). `pnpm design:tokens` resolves them
+   (apps/otter-web/src/main/theme/apply-theme.ts). `pnpm design:tokens` resolves them
    into design/tokens.json, the variables design/otter.pen uses. */
 
 :root {

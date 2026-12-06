@@ -4,7 +4,7 @@ import {
   osNames,
   searchableSetting,
   type AgentSettingsProps,
-} from "@otter/web/extension-kit";
+} from "@otter/otter-web/extension-kit";
 import { Button } from "@otter/ui/components/button";
 import { Switch } from "@otter/ui/components/switch";
 import { disabledAgents } from "@otter/client/agents/agent-providers";

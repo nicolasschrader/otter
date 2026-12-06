@@ -1,4 +1,4 @@
-import { PictureError, mailboxPicture, searchableSetting } from "@otter/web/extension-kit";
+import { PictureError, mailboxPicture, searchableSetting } from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import { XIcon } from "lucide-react";
 import { useRef } from "react";

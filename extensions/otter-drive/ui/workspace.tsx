@@ -1,4 +1,4 @@
-import { type WorkspaceMainProps, type WorkspaceProps } from "@otter/web/extension-kit";
+import { type WorkspaceMainProps, type WorkspaceProps } from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import { SidebarAction, SidebarBody, SidebarSwitcher } from "@otter/ui/components/sidebar";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

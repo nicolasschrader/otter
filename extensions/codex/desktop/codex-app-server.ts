@@ -8,7 +8,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { ensureShellPath, logger } from "@otter/desktop/extension-kit";
+import { ensureShellPath, logger } from "@otter/otter-desktop/extension-kit";
 
 import type { CodexSettings } from "./settings.ts";
 

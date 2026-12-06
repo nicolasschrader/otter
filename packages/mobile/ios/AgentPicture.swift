@@ -3,7 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /**
- * A picture you give an agent, made as apps/web's mailbox-picture-image.ts makes one: the image's
+ * A picture you give an agent, made as apps/otter-web's mailbox-picture-image.ts makes one: the image's
  * middle square, small enough to follow the account as a data URL (WebP where this iPhone writes
  * it, else JPEG, or PNG to keep transparency).
  */

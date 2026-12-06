@@ -2,8 +2,6 @@ packages:
   - apps/*
   - packages/*
   - extensions/*
-  - site
-  - infra/*
 allowBuilds:
   "@sentry/cli": false
   core-js: false

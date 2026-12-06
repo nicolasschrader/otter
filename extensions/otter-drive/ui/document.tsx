@@ -1,4 +1,4 @@
-import { Markdown, type WorkspaceMainProps } from "@otter/web/extension-kit";
+import { Markdown, type WorkspaceMainProps } from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";

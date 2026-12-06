@@ -10,7 +10,7 @@ vi.mock("@otter/core/extension-kit", async () => ({
   ...(await import("../../../packages/core/src/services/agent/text-stream.ts")),
   dataUrl: vi.fn(),
 }));
-vi.mock("@otter/desktop/extension-kit", () => ({
+vi.mock("@otter/otter-desktop/extension-kit", () => ({
   AGENT_INSTRUCTIONS: "",
   MCP_SERVER_NAME: "otter",
   agentWorkspace: async () => "/workspace",
