@@ -190,6 +190,145 @@ describe("OpenClaw", () => {
         { role: "toolResult", toolCallId: "call-tabs", toolName: "browser", details: {} },
       ]),
     ).toEqual({ kind: "host", targetId: "a", profile: "openclaw", url: "https://a" });
+
+    // S19: Sibling browser calls in one assistant message keep a pending tab switch even when a
+    // sibling snapshot result for the older tab arrives first (in either sibling order).
+    const siblingSnapshotFirst = [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "call-snap-a",
+            name: "browser",
+            arguments: { action: "snapshot", target: "host", targetId: "a" },
+          },
+          {
+            type: "toolCall",
+            id: "call-open-b",
+            name: "browser",
+            arguments: { action: "open", target: "host", targetUrl: "https://b.example" },
+          },
+        ],
+      },
+      { ...tab("a", "host"), toolCallId: "call-snap-a" },
+    ];
+    expect(sessionBrowserTargetOf(siblingSnapshotFirst)).toEqual({
+      kind: "pending",
+      url: "https://b.example",
+    });
+    expect(
+      sessionBrowserTargetOf([
+        ...siblingSnapshotFirst,
+        { ...tab("b", "host"), toolCallId: "call-open-b" },
+      ]),
+    ).toEqual({ kind: "host", targetId: "b", profile: "openclaw", url: "https://b" });
+    expect(
+      sessionBrowserTargetOf([
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "call-open-b",
+              name: "browser",
+              arguments: { action: "open", target: "host", targetUrl: "https://b.example" },
+            },
+            {
+              type: "toolCall",
+              id: "call-snap-a",
+              name: "browser",
+              arguments: { action: "snapshot", target: "host", targetId: "a" },
+            },
+          ],
+        },
+        { ...tab("a", "host"), toolCallId: "call-snap-a" },
+      ]),
+    ).toEqual({ kind: "pending", url: "https://b.example" });
+    // An orphaned unresolved call from an earlier assistant batch does not block a later resolved batch.
+    expect(
+      sessionBrowserTargetOf([
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "call-stale",
+              name: "browser",
+              arguments: { action: "open", target: "host", targetUrl: "https://stale.example" },
+            },
+          ],
+        },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "call-fresh",
+              name: "browser",
+              arguments: { action: "open", target: "host", targetUrl: "https://fresh.example" },
+            },
+          ],
+        },
+        { ...tab("fresh", "host"), toolCallId: "call-fresh" },
+      ]),
+    ).toEqual({ kind: "host", targetId: "fresh", profile: "openclaw", url: "https://fresh" });
+
+    // S20: Closing the latest tab falls back to an earlier still-open tab, or none if all closed.
+    const closeCall = (id: string, action: "close" | "close_tab", targetId?: string) => ({
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id,
+          name: "browser",
+          arguments: { action, target: "host", ...(targetId ? { targetId } : {}) },
+        },
+      ],
+    });
+    const closeOk = (toolCallId: string) => ({
+      role: "toolResult",
+      toolCallId,
+      toolName: "browser",
+      details: {},
+    });
+    // Explicit targetId close skips closed B and falls back to open A.
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        tab("b", "host"),
+        closeCall("c-close-b", "close", "b"),
+        closeOk("c-close-b"),
+      ]),
+    ).toEqual({ kind: "host", targetId: "a", profile: "openclaw", url: "https://a" });
+    // Omitted targetId close closes the most recent open tab (B), then closing again closes A.
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        tab("b", "host"),
+        closeCall("c-close-1", "close"),
+        closeOk("c-close-1"),
+      ]),
+    ).toEqual({ kind: "host", targetId: "a", profile: "openclaw", url: "https://a" });
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        tab("b", "host"),
+        closeCall("c-close-1", "close"),
+        closeOk("c-close-1"),
+        closeCall("c-close-2", "close_tab"),
+        closeOk("c-close-2"),
+      ]),
+    ).toEqual({ kind: "none" });
+    // A failed close does not remove the tab from open tabs.
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        tab("b", "host"),
+        closeCall("c-close-fail", "close", "b"),
+        { role: "toolResult", toolCallId: "c-close-fail", toolName: "browser", isError: true },
+      ]),
+    ).toEqual({ kind: "host", targetId: "b", profile: "openclaw", url: "https://b" });
   });
 
   it("excludes inherited parent rows from forked sessions until the fork writes its own", () => {
@@ -287,6 +426,41 @@ describe("OpenClaw", () => {
         laterParentRows,
       ),
     ).toEqual([forkUser, forkTab]);
+
+    // S18: A bare untagged repeated prompt at the start of both fork and advanced parent history
+    // windows must NOT establish a positive fork boundary and leak the copied parent browser tab.
+    const untaggedPrompt = { role: "user", content: "Continue" };
+    expect(
+      ownSessionRows(
+        [untaggedPrompt, parentTab],
+        { forkedFromParent: true, parentSessionKey: "parent" },
+        [
+          untaggedPrompt,
+          { role: "assistant", content: "Later parent turn", __openclaw: { id: "e300" } },
+        ],
+      ),
+    ).toEqual([]);
+    // Matching timestamps on shared prefix rows DO provide strong identity.
+    const timedPrompt = { role: "user", content: "Continue", timestamp: 1_000 };
+    const timedParentTab = {
+      role: "toolResult",
+      toolName: "browser",
+      timestamp: 1_100,
+      details: parentTab.details,
+    };
+    const timedForkTab = {
+      role: "toolResult",
+      toolName: "browser",
+      timestamp: 2_600,
+      details: forkTab.details,
+    };
+    expect(
+      ownSessionRows(
+        [timedPrompt, timedParentTab, timedForkTab],
+        { forkedFromParent: true, parentSessionKey: "parent" },
+        [timedPrompt, timedParentTab],
+      ),
+    ).toEqual([timedForkTab]);
   });
 
   it("names OpenClaw's tools the same over MCP", () => {

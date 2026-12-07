@@ -1,10 +1,13 @@
 import {
+  awaitBrowserRelease,
+  browserReleaseKey,
   chooseBrowserFiles,
   createBrowserViewController,
   followBrowser,
   holdBrowser,
   screencastFrame,
   screencastPage,
+  trackBrowserRelease,
   type BrowserEvent,
   type BrowserTab,
   type BrowserViewStatus,
@@ -14,7 +17,7 @@ import type { ProviderKind } from "@otter/client/agents/api";
 import { useLatest } from "@otter/client/use-latest";
 import { showNotice } from "@otter/mobile/notices";
 import * as Clipboard from "expo-clipboard";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import type {
   BrowserPageHandle,
@@ -99,12 +102,25 @@ export function useBrowserSession(
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [chooser, setChooser] = useState<boolean | null>(null);
   const [control, setControl] = useState<"taking" | "held" | null>(null);
-  const held = useRef<ReturnType<typeof controlInput> | null>(null);
-  const releasing = useRef<Promise<void> | null>(null);
+  const held = useRef<{
+    provider: ProviderKind;
+    target: BrowserTab;
+    input: ReturnType<typeof controlInput>;
+  } | null>(null);
+  const controlGen = useRef(0);
   const controller = useRef<ReturnType<typeof createBrowserViewController> | null>(null);
   const activeRef = useLatest(active);
   const browsingRef = useLatest(browsing);
   const activityRef = useLatest(activity);
+
+  const releaseHeld = useCallback(() => {
+    controlGen.current += 1;
+    const entry = held.current;
+    held.current = null;
+    if (entry) {
+      trackBrowserRelease(browserReleaseKey(entry.provider, entry.target), entry.input.release());
+    }
+  }, []);
 
   useEffect(() => {
     const show = (next: BrowserTab | null) => {
@@ -121,8 +137,7 @@ export function useBrowserSession(
       setField(false);
       setChooser(null);
       setControl(null);
-      if (held.current) releasing.current = held.current.release();
-      held.current = null;
+      releaseHeld();
     };
 
     const onEvent = (event: BrowserEvent) => {
@@ -250,18 +265,16 @@ export function useBrowserSession(
       controller.current = null;
       next.dispose();
       current.current = null;
-      if (held.current) releasing.current = held.current.release();
-      held.current = null;
+      releaseHeld();
     };
-  }, [activeRef, activityRef, browsingRef, canvas, demo, provider, sessionId]);
+  }, [activeRef, activityRef, browsingRef, canvas, demo, provider, releaseHeld, sessionId]);
 
   useEffect(() => {
     controller.current?.update({ active, browsing, activity });
   }, [active, browsing, activity]);
 
   function release() {
-    if (held.current) releasing.current = held.current.release();
-    held.current = null;
+    releaseHeld();
     setControl(null);
     setChooser(null);
   }
@@ -273,11 +286,20 @@ export function useBrowserSession(
     }
     const target = current.current;
     if (!target || control || !provider) return;
+    const gen = ++controlGen.current;
     setControl("taking");
-    await releasing.current;
-    if (current.current !== target || held.current) return;
+    await awaitBrowserRelease(browserReleaseKey(provider, target));
+    if (
+      controlGen.current !== gen ||
+      current.current?.targetId !== target.targetId ||
+      current.current?.profile !== target.profile ||
+      held.current
+    ) {
+      if (controlGen.current === gen) setControl(null);
+      return;
+    }
     const lost = (error: unknown) => {
-      if (held.current !== input) return;
+      if (held.current?.input !== input) return;
       release();
       showNotice({
         tone: "error",
@@ -287,9 +309,9 @@ export function useBrowserSession(
     };
     const hold = holdBrowser(provider, target, lost);
     const input = controlInput(hold, lost);
-    held.current = input;
+    held.current = { provider, target, input };
     await hold.ready.catch(() => {});
-    if (held.current === input) setControl("held");
+    if (held.current?.input === input) setControl("held");
   }
 
   const hasSource = Boolean(provider && sessionId);
@@ -319,26 +341,26 @@ export function useBrowserSession(
     take,
     release,
     reconnect: () => controller.current?.reconnect(),
-    send: (events: unknown[]) => held.current?.send(events),
-    wheel: (event: BrowserWheel) => held.current?.wheel(event),
+    send: (events: unknown[]) => held.current?.input.send(events),
+    wheel: (event: BrowserWheel) => held.current?.input.wheel(event),
     go(event: unknown) {
       setField(false);
-      held.current?.send([event]);
+      held.current?.input.send([event]);
     },
     answer(accept: boolean, promptText?: string) {
-      held.current?.send([{ type: "dialog", accept, promptText }]);
+      held.current?.input.send([{ type: "dialog", accept, promptText }]);
       setDialog(null);
     },
     async choose(pick: () => Promise<Parameters<typeof chooseBrowserFiles>[2]>) {
       const target = current.current;
-      const input = held.current;
+      const input = held.current?.input;
       setChooser(null);
       if (!provider || !target || !input) return;
       const files = await pick().catch((error: unknown) => {
         showNotice({ tone: "error", title: detail(error, "Couldn't open the file picker.") });
         return [];
       });
-      if (current.current === target && held.current === input)
+      if (current.current === target && held.current?.input === input)
         await chooseBrowserFiles(provider, target, files);
     },
   };

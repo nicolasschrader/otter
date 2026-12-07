@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+  awaitBrowserRelease,
   browserActivity,
   browserFit,
+  browserReleaseKey,
   checkBrowserTabSwitch,
   createBrowserViewController,
   followBrowser,
@@ -10,10 +12,12 @@ import {
   holdBrowser,
   isBrowserStep,
   keyInput,
+  pendingBrowserRelease,
   screencastClosed,
   screencastFrame,
   screencastPage,
   tapInput,
+  trackBrowserRelease,
   type BrowserStreamHandlers,
   type BrowserStreamView,
   type BrowserViewerState,
@@ -195,6 +199,71 @@ it("releases a tab after a pending take is acknowledged", async () => {
     "agent:browserInput",
     { provider: "openclaw", targetId: "t", take: false },
   ]);
+});
+
+it("serializes delayed control releases across viewer remounts per (provider, profile, targetId) (S21)", async () => {
+  let finishRelease!: () => void;
+  const timeline: string[] = [];
+  const invoke = vi.fn(async (_channel: string, params: Record<string, unknown>) => {
+    if (params.take === true && timeline.length === 0) {
+      timeline.push("mount1:take");
+      return {};
+    }
+    if (params.take === false) {
+      timeline.push("mount1:release:start");
+      await new Promise<void>((resolve) => {
+        finishRelease = resolve;
+      });
+      timeline.push("mount1:release:end");
+      return {};
+    }
+    if (params.take === true) {
+      timeline.push("mount2:take");
+      return {};
+    }
+    return {};
+  });
+  (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke };
+
+  const target = { targetId: "tab-ios", profile: "openclaw" };
+  const key = browserReleaseKey("openclaw", target);
+  const otherKey = browserReleaseKey("openclaw", { targetId: "tab-other", profile: "openclaw" });
+
+  // Mount 1 takes control and unmounts while take:false is still in flight.
+  const hold1 = holdBrowser("openclaw", target, vi.fn());
+  await hold1.ready;
+  trackBrowserRelease(key, hold1.release());
+  await Promise.resolve();
+  expect(timeline).toEqual(["mount1:take", "mount1:release:start"]);
+  expect(pendingBrowserRelease(key)).toBeDefined();
+
+  // Different target is not blocked by tab-ios's pending release.
+  await awaitBrowserRelease(otherKey);
+
+  // Mount 2 reopens the same tab and waits on the shared release tracker before calling holdBrowser.
+  const mount2Take = (async () => {
+    await awaitBrowserRelease(key);
+    const hold2 = holdBrowser("openclaw", target, vi.fn());
+    await hold2.ready;
+    return hold2;
+  })();
+
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(timeline).toEqual(["mount1:take", "mount1:release:start"]);
+
+  finishRelease();
+  const hold2 = await mount2Take;
+  expect(timeline).toEqual([
+    "mount1:take",
+    "mount1:release:start",
+    "mount1:release:end",
+    "mount2:take",
+  ]);
+  expect(pendingBrowserRelease(key)).toBeUndefined();
+
+  invoke.mockResolvedValue({});
+  await hold2.release();
 });
 
 describe("following the agent's tab", () => {

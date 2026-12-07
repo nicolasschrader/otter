@@ -320,6 +320,31 @@ function pluginOutdated(error: unknown): never {
 const NODE_BROWSER_UNSUPPORTED =
   "This chat used a browser on a connected device, not OpenClaw's gateway browser, so it can't be watched live here.";
 
+const EXISTING_CHROME_BROWSER_UNSUPPORTED =
+  "Live view isn't available for an existing Chrome session.";
+
+function isScreencastUnsupported(error: unknown): boolean {
+  if (!error) return false;
+  if (/SCREENCAST_UNSUPPORTED/i.test(String(error))) return true;
+  if (typeof error !== "object") return false;
+  const err = error as {
+    code?: unknown;
+    message?: unknown;
+    details?: unknown;
+    cause?: unknown;
+  };
+  if (typeof err.code === "string" && /SCREENCAST_UNSUPPORTED/i.test(err.code)) return true;
+  if (typeof err.message === "string" && /SCREENCAST_UNSUPPORTED/i.test(err.message)) return true;
+  if (err.details !== undefined) {
+    try {
+      if (/SCREENCAST_UNSUPPORTED/i.test(JSON.stringify(err.details))) return true;
+    } catch {
+      // Ignore non-serializable details.
+    }
+  }
+  return err.cause !== undefined && isScreencastUnsupported(err.cause);
+}
+
 const isOpenClawBrowserTool = (name: unknown) =>
   typeof name === "string" &&
   /^(?:(?:mcp__)?openclaw(?:[-_]browser)?__)?(?:openclaw[._:-])?browser(?:[.:/][\w-]+)?$/i.test(
@@ -344,6 +369,8 @@ function argsObjectOf(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+const CLOSE_BROWSER_ACTIONS = new Set(["close", "close_tab"]);
+
 const TAB_CHANGING_BROWSER_ACTIONS = new Set([
   "open",
   "new_tab",
@@ -353,8 +380,7 @@ const TAB_CHANGING_BROWSER_ACTIONS = new Set([
   "switch_tab",
   "select_tab",
   "tabs",
-  "close",
-  "close_tab",
+  ...CLOSE_BROWSER_ACTIONS,
 ]);
 
 const isNodeBrowserTarget = (target: unknown, node: unknown): boolean => {
@@ -374,6 +400,7 @@ function browserToolCallOf(part: Record<string, unknown>):
       targetId?: string;
       profile?: string;
       changesTab: boolean;
+      closesTab: boolean;
     }
   | undefined {
   if (typeof part.type !== "string" || !TOOL_CALL_PART_TYPES.has(part.type)) return undefined;
@@ -419,6 +446,7 @@ function browserToolCallOf(part: Record<string, unknown>):
     targetId: isNonEmptyString(args?.targetId) ? args.targetId : undefined,
     profile: isNonEmptyString(args?.profile) ? args.profile : undefined,
     changesTab: Boolean(action && TAB_CHANGING_BROWSER_ACTIONS.has(action)),
+    closesTab: Boolean(action && CLOSE_BROWSER_ACTIONS.has(action)),
   };
 }
 
@@ -449,6 +477,14 @@ const finiteNumber = (value: unknown): number | undefined =>
 
 const rowEntryId = (row: Record<string, unknown>): string | undefined => {
   const id = (row.__openclaw as { id?: unknown } | undefined)?.id ?? row.id;
+  return isNonEmptyString(id) ? id : undefined;
+};
+
+const rowMessageId = (row: Record<string, unknown>): string | undefined => {
+  const meta = row.__openclaw as
+    | { messageId?: unknown; transport?: { messageId?: unknown } }
+    | undefined;
+  const id = meta?.messageId ?? meta?.transport?.messageId ?? row.messageId ?? sendKeyOf(row);
   return isNonEmptyString(id) ? id : undefined;
 };
 
@@ -486,11 +522,31 @@ const rowToolCallIds = (row: Record<string, unknown>): string[] => {
   return ids;
 };
 
+function rowsShareStrongIdentity(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const aId = rowEntryId(a);
+  const bId = rowEntryId(b);
+  if (aId && bId && aId === bId) return true;
+  const aMsgId = rowMessageId(a);
+  const bMsgId = rowMessageId(b);
+  if (aMsgId && bMsgId && aMsgId === bMsgId) return true;
+  const aCallIds = rowToolCallIds(a);
+  if (aCallIds.length > 0) {
+    const bCallIds = new Set(rowToolCallIds(b));
+    if (aCallIds.some((id) => bCallIds.has(id))) return true;
+  }
+  const aTs = rowTimestampMs(a);
+  const bTs = rowTimestampMs(b);
+  return aTs !== undefined && bTs !== undefined && aTs === bTs;
+}
+
 function rowsMatchForFork(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   if (a.role !== b.role) return false;
   const aId = rowEntryId(a);
   const bId = rowEntryId(b);
   if (aId && bId) return aId === bId;
+  const aMsgId = rowMessageId(a);
+  const bMsgId = rowMessageId(b);
+  if (aMsgId && bMsgId) return aMsgId === bMsgId;
   if (isNonEmptyString(a.toolCallId) && isNonEmptyString(b.toolCallId)) {
     return a.toolCallId === b.toolCallId;
   }
@@ -602,6 +658,9 @@ export function ownSessionRows(
   let hasParentBoundary = false;
   if (Array.isArray(parentRows) && parentRows.length > 0) {
     const parentIds = new Set(parentRows.map(rowEntryId).filter((id): id is string => Boolean(id)));
+    const parentMessageIds = new Set(
+      parentRows.map(rowMessageId).filter((id): id is string => Boolean(id)),
+    );
     const parentCallIds = new Set(parentRows.flatMap(rowToolCallIds));
     let prefix = 0;
     while (
@@ -611,7 +670,10 @@ export function ownSessionRows(
     ) {
       prefix += 1;
     }
-    if (prefix > 0) {
+    const prefixHasStrongMatch =
+      prefix > 0 &&
+      rows.slice(0, prefix).some((row, idx) => rowsShareStrongIdentity(row, parentRows[idx]));
+    if (prefixHasStrongMatch) {
       start = Math.max(start, prefix);
       hasParentBoundary = true;
     } else {
@@ -625,11 +687,9 @@ export function ownSessionRows(
         ) {
           matched += 1;
         }
-        const hasStrongMatch = rows.slice(k, k + matched).some((row) => {
-          const id = rowEntryId(row);
-          const callIds = rowToolCallIds(row);
-          return (id && parentIds.has(id)) || callIds.some((callId) => parentCallIds.has(callId));
-        });
+        const hasStrongMatch = rows
+          .slice(k, k + matched)
+          .some((row, idx) => rowsShareStrongIdentity(row, parentRows[idx]));
         if (hasStrongMatch) {
           start = Math.max(start, k + matched);
           hasParentBoundary = true;
@@ -639,8 +699,13 @@ export function ownSessionRows(
     }
     for (let i = start; i < rows.length; i++) {
       const id = rowEntryId(rows[i]);
+      const msgId = rowMessageId(rows[i]);
       const callIds = rowToolCallIds(rows[i]);
-      if ((id && parentIds.has(id)) || callIds.some((callId) => parentCallIds.has(callId))) {
+      if (
+        (id && parentIds.has(id)) ||
+        (msgId && parentMessageIds.has(msgId)) ||
+        callIds.some((callId) => parentCallIds.has(callId))
+      ) {
         start = i + 1;
         hasParentBoundary = true;
       }
@@ -691,75 +756,177 @@ export function ownSessionRows(
   return [];
 }
 
+const isToolResultError = (row: Record<string, unknown>): boolean => {
+  if (row.isError === true) return true;
+  const details = row.details as { ok?: unknown; error?: unknown } | undefined;
+  return details?.ok === false || isNonEmptyString(details?.error);
+};
+
+type BrowserToolCallRecord = NonNullable<ReturnType<typeof browserToolCallOf>> & {
+  assistantRowIdx: number;
+  resolved: boolean;
+};
+
 /**
- * Resolves a session's latest browser target from its history in reverse chronological order so
- * the newest browser call or result determines whether the session owns a gateway tab, targeted a
- * paired node, or has an in-flight gateway call awaiting its target ID.
+ * Resolves a session's latest browser target from its history: correlates tool calls with results,
+ * tracks closed tabs so a closed target is never re-requested, and checks unresolved calls at or
+ * after the latest resolved batch before returning an earlier or sibling open tab.
  */
 export function sessionBrowserTargetOf(rows: Record<string, unknown>[]): SessionBrowserTarget {
-  let seenHostCall = false;
-  let seenTabChangingHostCall = false;
-  let pendingTargetId: string | undefined;
-  let pendingProfile: string | undefined;
-  let pendingUrl: string | undefined;
-  const resolvedCallIds = new Set<string>();
-  let seenAnonymousBrowserResult = false;
-  for (let i = rows.length - 1; i >= 0; i--) {
+  const allCalls: BrowserToolCallRecord[] = [];
+  const callsById = new Map<string, BrowserToolCallRecord>();
+  const pendingAnonymousCalls: BrowserToolCallRecord[] = [];
+  const matchedCallByResultRow = new Map<number, BrowserToolCallRecord>();
+
+  // Pass 1: Correlate assistant browser tool calls with their toolResult rows.
+  for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const tab = (row.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
-    const isNodeTab = isNodeBrowserTarget(tab?.target, tab?.node);
-    if (isNodeTab) {
-      return seenHostCall
-        ? { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) }
-        : { kind: "node", url: typeof tab?.url === "string" ? tab.url : undefined };
-    }
-    if (typeof tab?.targetId === "string") {
-      const tabProfile = typeof tab.profile === "string" ? tab.profile : undefined;
-      const switchesTab =
-        seenTabChangingHostCall ||
-        (pendingTargetId !== undefined && pendingTargetId !== tab.targetId) ||
-        (pendingProfile !== undefined && tabProfile !== undefined && pendingProfile !== tabProfile);
-      if (switchesTab) {
-        return { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) };
-      }
-      return {
-        kind: "host",
-        targetId: tab.targetId,
-        profile: tabProfile,
-        url: typeof tab.url === "string" ? tab.url : undefined,
-      };
-    }
-    if (row.role === "toolResult") {
-      if (isNonEmptyString(row.toolCallId)) resolvedCallIds.add(row.toolCallId);
-      else if (isOpenClawBrowserTool(row.toolName)) seenAnonymousBrowserResult = true;
-    }
     if (row.role === "assistant" && Array.isArray(row.content)) {
       const parts = row.content as Record<string, unknown>[];
-      for (let j = parts.length - 1; j >= 0; j--) {
+      for (let j = 0; j < parts.length; j++) {
         const call = browserToolCallOf(parts[j]);
         if (!call) continue;
-        if (call.target === "node") {
-          return seenHostCall
-            ? { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) }
-            : { kind: "node", url: call.url };
-        }
-        const resolved = call.callId
-          ? resolvedCallIds.has(call.callId)
-          : seenAnonymousBrowserResult;
-        if (resolved) continue;
-        if (!seenHostCall && call.url) pendingUrl = call.url;
-        if (call.changesTab) {
-          seenTabChangingHostCall = true;
-          if (call.url) pendingUrl = call.url;
-        }
-        if (pendingTargetId === undefined && call.targetId) pendingTargetId = call.targetId;
-        if (pendingProfile === undefined && call.profile) pendingProfile = call.profile;
-        seenHostCall = true;
+        const record: BrowserToolCallRecord = { ...call, assistantRowIdx: i, resolved: false };
+        allCalls.push(record);
+        if (call.callId) callsById.set(call.callId, record);
+        else pendingAnonymousCalls.push(record);
+      }
+      continue;
+    }
+    const tab = (row.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
+    if (row.role === "toolResult" || tab) {
+      let matched: BrowserToolCallRecord | undefined;
+      if (isNonEmptyString(row.toolCallId)) {
+        matched = callsById.get(row.toolCallId);
+      } else if (isOpenClawBrowserTool(row.toolName) || tab) {
+        matched = pendingAnonymousCalls.shift();
+      }
+      if (matched) {
+        matched.resolved = true;
+        matchedCallByResultRow.set(i, matched);
       }
     }
   }
+
+  // Pass 2: Track open vs closed host tabs and the latest resolved target / assistant batch.
+  const openHostTabs: Array<{ targetId: string; profile?: string; url?: string }> = [];
+  const closedTargets = new Set<string>();
+  let latestResolved: { kind: "none" } | { kind: "host" } | { kind: "node"; url?: string } = {
+    kind: "none",
+  };
+  let latestResolvedBatchIdx = -1;
+
+  const markBatchResolved = (rowIdx: number, matched?: BrowserToolCallRecord) => {
+    const batchIdx = matched ? matched.assistantRowIdx : rowIdx;
+    if (batchIdx > latestResolvedBatchIdx) latestResolvedBatchIdx = batchIdx;
+  };
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const matched = matchedCallByResultRow.get(i);
+    const tab = (row.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
+    const isNodeTab = isNodeBrowserTarget(tab?.target, tab?.node);
+
+    if (matched) {
+      markBatchResolved(i, matched);
+    }
+
+    if (matched?.closesTab && matched.target === "host" && !isToolResultError(row)) {
+      const closedId =
+        matched.targetId ??
+        (typeof tab?.targetId === "string" && !isNodeTab ? tab.targetId : undefined) ??
+        (matched.profile
+          ? openHostTabs.findLast((t) => t.profile === matched.profile)?.targetId
+          : undefined) ??
+        openHostTabs.at(-1)?.targetId;
+      if (closedId) {
+        closedTargets.add(closedId);
+        const existingIdx = openHostTabs.findIndex((t) => t.targetId === closedId);
+        if (existingIdx >= 0) openHostTabs.splice(existingIdx, 1);
+      }
+      if (openHostTabs.length === 0 && latestResolved.kind === "host") {
+        latestResolved = { kind: "none" };
+      }
+      continue;
+    }
+
+    if (isNodeTab) {
+      markBatchResolved(i, matched);
+      latestResolved = { kind: "node", url: typeof tab?.url === "string" ? tab.url : undefined };
+      continue;
+    }
+
+    if (typeof tab?.targetId === "string") {
+      markBatchResolved(i, matched);
+      const entry = {
+        targetId: tab.targetId,
+        profile: typeof tab.profile === "string" ? tab.profile : undefined,
+        url: typeof tab.url === "string" ? tab.url : undefined,
+      };
+      closedTargets.delete(entry.targetId);
+      const existingIdx = openHostTabs.findIndex((t) => t.targetId === entry.targetId);
+      if (existingIdx >= 0) openHostTabs.splice(existingIdx, 1);
+      openHostTabs.push(entry);
+      latestResolved = { kind: "host" };
+    }
+  }
+
+  // Pass 3: Check unresolved browser calls at or after the latest resolved batch before
+  // selecting an earlier or sibling resolved tab.
+  let seenHostCall = false;
+  let seenTabChangingHostCall = false;
+  let pendingUrl: string | undefined;
+  let pendingTabChangingUrl: string | undefined;
+  const unresolvedHostCalls: BrowserToolCallRecord[] = [];
+  for (let i = allCalls.length - 1; i >= 0; i--) {
+    const call = allCalls[i];
+    if (call.resolved || call.assistantRowIdx < latestResolvedBatchIdx) continue;
+    if (call.target === "node") {
+      const url = pendingTabChangingUrl ?? pendingUrl;
+      return seenHostCall
+        ? { kind: "pending", ...(url ? { url } : {}) }
+        : { kind: "node", url: call.url };
+    }
+    if (!seenHostCall && call.url) pendingUrl = call.url;
+    if (call.changesTab) {
+      seenTabChangingHostCall = true;
+      if (!pendingTabChangingUrl && call.url) pendingTabChangingUrl = call.url;
+    }
+    seenHostCall = true;
+    unresolvedHostCalls.push(call);
+  }
+  const resolvedPendingUrl = pendingTabChangingUrl ?? pendingUrl;
+
+  if (latestResolved.kind === "node") {
+    return seenHostCall
+      ? { kind: "pending", ...(resolvedPendingUrl ? { url: resolvedPendingUrl } : {}) }
+      : { kind: "node", url: latestResolved.url };
+  }
+
+  const activeHostTab = openHostTabs.findLast((t) => !closedTargets.has(t.targetId));
+  if (latestResolved.kind === "host" && activeHostTab) {
+    const switchesTab =
+      seenTabChangingHostCall ||
+      unresolvedHostCalls.some(
+        (call) =>
+          (call.targetId !== undefined && call.targetId !== activeHostTab.targetId) ||
+          (call.profile !== undefined &&
+            activeHostTab.profile !== undefined &&
+            call.profile !== activeHostTab.profile),
+      );
+    if (switchesTab) {
+      return { kind: "pending", ...(resolvedPendingUrl ? { url: resolvedPendingUrl } : {}) };
+    }
+    return {
+      kind: "host",
+      targetId: activeHostTab.targetId,
+      profile: activeHostTab.profile,
+      url: activeHostTab.url,
+    };
+  }
+
   return seenHostCall
-    ? { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) }
+    ? { kind: "pending", ...(resolvedPendingUrl ? { url: resolvedPendingUrl } : {}) }
     : { kind: "none" };
 }
 
@@ -3174,9 +3341,9 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       // request that could attach to (and offer control of) another session's open tab.
       let target = sessionBrowserTargetOf(ownMessages);
       if (target.kind === "host" || isForkMetadata(forkMeta)) {
-        let described: { session?: Record<string, unknown> } | undefined;
+        let described: { session?: Record<string, unknown> | null } | undefined;
         try {
-          described = await g.client.request<{ session?: Record<string, unknown> }>(
+          described = await g.client.request<{ session?: Record<string, unknown> | null }>(
             "sessions.describe",
             { key: sessionId },
           );
@@ -3185,7 +3352,16 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
             return { url: null, pending: true } satisfies BrowserView;
           }
         }
-        forkMeta = extractForkMetadata(historyResult.sessionInfo, described?.session);
+        const describedSession =
+          described?.session &&
+          typeof described.session === "object" &&
+          !Array.isArray(described.session)
+            ? described.session
+            : undefined;
+        if (!hasLineageInHistory && !describedSession) {
+          return { url: null, pending: true } satisfies BrowserView;
+        }
+        forkMeta = extractForkMetadata(historyResult.sessionInfo, describedSession);
         if (isForkMetadata(forkMeta)) {
           const parentKey = forkParentKeyOf(forkMeta);
           const parentMessages = parentKey
@@ -3217,6 +3393,7 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       }
       if (target.kind !== "host") return null;
       if (target.targetId === except) return { targetId: target.targetId, url: null };
+      let screencastUnsupported = false;
       const view = await g.client
         .request<{ wsPath: string; targetId?: string; url?: string }>("browser.request", {
           method: "POST",
@@ -3226,10 +3403,22 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
           body: { targetId: target.targetId, maxWidth: width, maxHeight: height, quality: 70 },
         })
         .catch((error: unknown) => {
+          if (isScreencastUnsupported(error)) {
+            screencastUnsupported = true;
+            return null;
+          }
           // Its tabs are cleaned up after a while, or the browser was stopped.
           if (/not running|not found|no such|closed/i.test(String(error))) return null;
           throw error;
         });
+      if (screencastUnsupported) {
+        return {
+          url: null,
+          page: target.url,
+          profile: target.profile,
+          unsupported: EXISTING_CHROME_BROWSER_UNSUPPORTED,
+        } satisfies BrowserView;
+      }
       if (!view) return null;
       const base = `${settings.url.replace(/\/$/, "")}/`;
       const targetId = view.targetId ?? target.targetId;

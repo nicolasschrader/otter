@@ -423,6 +423,44 @@ export function createBrowserViewController({
   };
 }
 
+const pendingReleases = new Map<string, Promise<void>>();
+
+/** Canonical key for serializing browser control release/take across viewer remounts. */
+export function browserReleaseKey(provider: ProviderKind, target: BrowserTab): string {
+  return `${provider}\0${target.profile ?? ""}\0${target.targetId}`;
+}
+
+/**
+ * Tracks an in-flight control release (`take: false`) for `(provider, profile, targetId)` so a
+ * remounted viewer waits for it before issuing a new `take: true`.
+ */
+export function trackBrowserRelease(key: string, promise: Promise<unknown>): Promise<void> {
+  const released = promise.then(
+    () => {},
+    () => {},
+  );
+  const prev = pendingReleases.get(key);
+  const next = (prev ? Promise.all([prev, released]).then(() => {}) : released).finally(() => {
+    if (pendingReleases.get(key) === next) pendingReleases.delete(key);
+  });
+  pendingReleases.set(key, next);
+  return next;
+}
+
+/** Returns the current tracked release promise for `key`, if any. */
+export function pendingBrowserRelease(key: string): Promise<void> | undefined {
+  return pendingReleases.get(key);
+}
+
+/** Waits for any tracked control release(s) on `key` to finish before re-taking control. */
+export async function awaitBrowserRelease(key: string): Promise<void> {
+  for (;;) {
+    const pending = pendingReleases.get(key);
+    if (!pending) return;
+    await pending;
+  }
+}
+
 /**
  * Takes control of the agent's tab and keeps it (a heartbeat), until `release`. `send` gives the
  * tab your input, in order; `onLost`: the gateway took it back, or never gave it.

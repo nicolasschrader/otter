@@ -1,7 +1,10 @@
 import {
+  browserReleaseKey,
   createBrowserViewController,
   followBrowser,
   holdBrowser,
+  pendingBrowserRelease,
+  trackBrowserRelease,
   type BrowserEvent,
   type BrowserStreamHandlers,
   type BrowserStreamView,
@@ -28,11 +31,6 @@ type HeldControl = {
   hold: ReturnType<typeof holdBrowser>;
   control: ControlHandle | null;
 };
-
-const pendingReleases = new Map<string, Promise<void>>();
-
-const releaseKey = (provider: ProviderKind, target: BrowserTab) =>
-  `${provider}\0${target.profile ?? ""}\0${target.targetId}`;
 
 /**
  * Coordinates the web live browser viewer's lifecycle: ties the screencast stream, tab-switch
@@ -108,13 +106,8 @@ export function createWebBrowserSession({
       current.active = false;
       current.control?.detach();
       current.control = null;
-      const key = releaseKey(provider, current.target);
-      const released = current.hold.release().catch(() => {});
-      const prev = pendingReleases.get(key);
-      const next = (prev ? Promise.all([prev, released]).then(() => {}) : released).finally(() => {
-        if (pendingReleases.get(key) === next) pendingReleases.delete(key);
-      });
-      pendingReleases.set(key, next);
+      const key = browserReleaseKey(provider, current.target);
+      trackBrowserRelease(key, current.hold.release());
     }
     controlling = false;
     if (error !== undefined) controlError = error;
@@ -179,7 +172,7 @@ export function createWebBrowserSession({
       }
       if (!visible || !currentTab || held || taking) return;
       const target = currentTab;
-      const key = releaseKey(provider, target);
+      const key = browserReleaseKey(provider, target);
       const gen = ++controlGen;
       taking = true;
       controlError = null;
@@ -201,7 +194,7 @@ export function createWebBrowserSession({
           }
           return;
         }
-        const pending = pendingReleases.get(key);
+        const pending = pendingBrowserRelease(key);
         if (pending) {
           void pending.then(startHold);
           return;
