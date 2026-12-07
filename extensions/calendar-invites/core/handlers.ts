@@ -3,6 +3,7 @@ import type { ExtensionContext } from "@otter/core/extension-kit";
 import {
   addInviteToCalendar,
   getInvite,
+  readInvite,
   respondToInvite,
   type RsvpResponse,
 } from "./calendar-invites.ts";
@@ -17,6 +18,16 @@ export function registerInviteHandlers(handle: ExtensionContext["handle"]): void
     const messageId = str(p?.messageId);
     if (!accountId || !messageId) throw new Error("accountId and messageId are required.");
     return runAsTask(str(p?.taskId) || undefined, () => getInvite(accountId, messageId));
+  });
+
+  handle("calendar:readInvite", async (params: unknown) => {
+    const p = params as Params;
+    const accountId = str(p?.accountId);
+    const messageId = str(p?.messageId);
+    if (!accountId || !messageId) throw new Error("accountId and messageId are required.");
+    return runAsTask(str(p?.taskId) || undefined, () =>
+      readInvite(accountId, messageId, p?.cachedOnly === true),
+    );
   });
 
   handle("calendar:respond", async (params: unknown) => {

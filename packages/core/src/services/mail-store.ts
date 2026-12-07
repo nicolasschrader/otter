@@ -352,11 +352,14 @@ interface ThreadRow extends MessageRow {
   threadStarred: number;
   threadLabels: string | null;
   threadSenders: string;
+  threadSubject: string | null;
 }
 
 function rowToThreadSummary(row: ThreadRow): MessageSummary {
   return {
     ...rowToSummary(row),
+    // What the conversation started as, not its latest message ("RE: …", "Accepted: …").
+    subject: row.threadSubject || row.subject,
     date: row.sortDate,
     threadCount: row.threadCount,
     threadUnread: row.threadUnread === 1,
@@ -842,7 +845,14 @@ function threadPageQuery(pageSql: string, listed: boolean): string {
                        AND NOT EXISTS (SELECT 1 FROM message_labels tsd
                                         WHERE tsd.accountId = ts.accountId AND tsd.messageId = ts.id
                                           AND tsd.labelId = 'DRAFT')
-                     GROUP BY lower(ts.fromEmail)) p) AS threadSenders
+                     GROUP BY lower(ts.fromEmail)) p) AS threadSenders,
+           (SELECT tf.subject
+              FROM messages tf
+             WHERE tf.accountId = agg.accountId AND tf.threadId = agg.threadId ${kept(listed, "tf")}
+               AND NOT EXISTS (SELECT 1 FROM message_labels tfd
+                                WHERE tfd.accountId = tf.accountId AND tfd.messageId = tf.id
+                                  AND tfd.labelId = 'DRAFT')
+             ORDER BY tf.date ASC, tf.id ASC LIMIT 1) AS threadSubject
       FROM agg
       JOIN messages m
         ON m.accountId = agg.accountId AND m.threadId = agg.threadId AND m.date = agg.repDate

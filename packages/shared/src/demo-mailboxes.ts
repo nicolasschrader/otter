@@ -143,6 +143,82 @@ function invite(opts: {
   return { filename: "invite.ics", mimeType: "text/calendar", content: lines.join("\r\n") };
 }
 
+/** London's wall clock, as Exchange writes times: under its Windows zone name. */
+function londonStamp(time: number): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    })
+      .formatToParts(time)
+      .map((x) => [x.type, x.value]),
+  );
+  return `${parts.year}${parts.month}${parts.day}T${parts.hour}${parts.minute}${parts.second}`;
+}
+
+/**
+ * An invitation, update or answer as Exchange sends it: a Windows zone name
+ * Intl doesn't know, defined by the file's own VTIMEZONE.
+ */
+export function exchangeIcs(opts: {
+  method: "REQUEST" | "REPLY";
+  /** An answer's summary starts with it, as the answer's subject does ("Accepted"). */
+  answer?: string;
+  uid: string;
+  summary: string;
+  start: number;
+  minutes: number;
+  location: string;
+  sequence: number;
+  organizer: Person;
+  attendees: { person: Person; partstat: string }[];
+}): SeedAttachment {
+  const zone = "GMT Standard Time";
+  const lines = [
+    "BEGIN:VCALENDAR",
+    `METHOD:${opts.method}`,
+    "PRODID:Microsoft Exchange Server 2010",
+    "VERSION:2.0",
+    "BEGIN:VTIMEZONE",
+    `TZID:${zone}`,
+    "BEGIN:STANDARD",
+    "DTSTART:16010101T020000",
+    "TZOFFSETFROM:+0100",
+    "TZOFFSETTO:+0000",
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10",
+    "END:STANDARD",
+    "BEGIN:DAYLIGHT",
+    "DTSTART:16010101T010000",
+    "TZOFFSETFROM:+0000",
+    "TZOFFSETTO:+0100",
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3",
+    "END:DAYLIGHT",
+    "END:VTIMEZONE",
+    "BEGIN:VEVENT",
+    `ORGANIZER;CN=${opts.organizer.name}:mailto:${opts.organizer.email}`,
+    ...opts.attendees.map(
+      (a) => `ATTENDEE;PARTSTAT=${a.partstat};CN=${a.person.name}:mailto:${a.person.email}`,
+    ),
+    `UID:${opts.uid}`,
+    `SUMMARY;LANGUAGE=en-US:${opts.answer ? `${opts.answer}: ` : ""}${opts.summary}`,
+    `DTSTART;TZID=${zone}:${londonStamp(opts.start)}`,
+    `DTEND;TZID=${zone}:${londonStamp(opts.start + opts.minutes * 60_000)}`,
+    `DTSTAMP:${icsStamp(Date.now())}`,
+    `SEQUENCE:${opts.sequence}`,
+    `LOCATION;LANGUAGE=en-US:${opts.location.replace(/,/g, "\\,")}`,
+    "STATUS:CONFIRMED",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  return { filename: "", mimeType: "text/calendar", content: lines.join("\r\n") };
+}
+
 const when = (time: number) =>
   new Date(time).toLocaleString("en-US", {
     weekday: "short",
@@ -1262,6 +1338,18 @@ export const DEMO_OUTLOOK_ACCOUNT: OutlookSeedAccount = {
   ],
   messages: (seededAt) => {
     const reviewStart = slot(seededAt, 2, 15);
+    const sprintReview = (start: number, sequence: number) =>
+      exchangeIcs({
+        method: "REQUEST",
+        uid: "sprint-review-demo@acme.example",
+        summary: "Sprint review: reader redesign",
+        start,
+        minutes: 45,
+        location: "Video call",
+        sequence,
+        organizer: priya,
+        attendees: [samPark, jordan].map((person) => ({ person, partstat: "NEEDS-ACTION" })),
+      });
     return [
       {
         folder: "inbox",
@@ -1335,26 +1423,29 @@ export const DEMO_OUTLOOK_ACCOUNT: OutlookSeedAccount = {
           },
         ],
       },
+      // Exchange moves an invitation to Deleted Items when its update arrives.
+      {
+        folder: "deleteditems",
+        conversation: "invite",
+        subject: "Sprint review: reader redesign",
+        from: priya,
+        to: [jordan, samPark],
+        hoursAgo: 20,
+        text: "",
+        html: "<html><body><div><p>&nbsp;</p></div><br></body></html>",
+        attachments: [sprintReview(reviewStart + 3_600_000, 0)],
+      },
       {
         folder: "inbox",
         conversation: "invite",
-        subject: `Sprint review: reader redesign @ ${when(reviewStart)}`,
+        subject: "Sprint review: reader redesign",
         from: priya,
         to: [jordan, samPark],
         hoursAgo: 14,
         unread: true,
-        text: `Priya Natarajan has invited you to a meeting.\n\nSprint review: reader redesign\nWhen: ${when(reviewStart)}\nWhere: Video call\n\nWalkthrough of the phase 1 screens with the Acme team.`,
-        attachments: [
-          invite({
-            uid: "sprint-review-demo@acme.example",
-            summary: "Sprint review: reader redesign",
-            start: reviewStart,
-            minutes: 45,
-            location: "Video call",
-            organizer: priya,
-            attendees: [priya, samPark, jordan],
-          }),
-        ],
+        text: "",
+        html: "<html><body><div><p>&nbsp;</p></div><br></body></html>",
+        attachments: [sprintReview(reviewStart, 1)],
       },
       {
         folder: "inbox",

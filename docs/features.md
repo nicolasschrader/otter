@@ -335,12 +335,13 @@ These are Otter actions, separate from Gmail's own scheduled and snoozed folders
 
 ## Calendar invitations
 
-| Feature                             | Mac                                                                                                             | Web | iPhone |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------- | --- | ------ |
-| Invitation card (what, when, where) | ✓                                                                                                               | ✓   | —      |
-| Yes / No / Maybe                    | When it's in the mailbox's Google or Outlook calendar (they tell the organizer)                                 | ✓   | —      |
-| Add to calendar                     | Anything else (bookings, tickets, invitations not in a calendar), to the default calendar; never an email reply | ✓   | —      |
-| Google's RSVP links in the body     | ✓ (answered in place)                                                                                           | ✓   | —      |
+| Feature                             | Mac                                                                                                                                            | Web | iPhone |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --- | ------ |
+| Invitation card (what, when, where) | ✓                                                                                                                                              | ✓   | —      |
+| Yes / No / Maybe                    | When it's in the mailbox's Google or Outlook calendar (they tell the organizer)                                                                | ✓   | —      |
+| Add to calendar                     | Anything else (bookings, tickets, invitations not in a calendar), to the default calendar; never an email reply                                | ✓   | —      |
+| Google's RSVP links in the body     | ✓ (answered in place)                                                                                                                          | ✓   | —      |
+| Answers and replaced invitations    | One line each in the conversation ("You accepted"); the current card says what moved; answering moves the invitation to Trash, as Outlook does | ✓   | —      |
 
 ## Calendar
 

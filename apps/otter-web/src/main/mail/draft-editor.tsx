@@ -90,6 +90,7 @@ export function DraftEditor({
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
     () => new Set(conversation.length > 0 ? [conversation[conversation.length - 1].id] : []),
   );
+  const [fullIds, setFullIds] = useState<ReadonlySet<string>>(new Set());
   const toggleExpanded = (id: string) => {
     setExpandedIds((prev) => {
       const next = new Set(prev);
@@ -438,6 +439,7 @@ export function DraftEditor({
                     <ExpandedRow
                       accountId={accountId}
                       summary={m}
+                      full={fullIds.has(m.id)}
                       onCollapse={() => toggleExpanded(m.id)}
                       onDownload={handleDownloadAttachment}
                     />
@@ -445,7 +447,10 @@ export function DraftEditor({
                     <CollapsedRow
                       accountId={accountId}
                       summary={m}
-                      onExpand={() => toggleExpanded(m.id)}
+                      onExpand={(full) => {
+                        if (full) setFullIds((ids) => new Set(ids).add(m.id));
+                        toggleExpanded(m.id);
+                      }}
                     />
                   )}
                 </div>

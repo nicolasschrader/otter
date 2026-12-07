@@ -14,7 +14,7 @@ export { agentApi } from "@otter/client/agents/api";
 export type { ProviderSnapshot, ProvidersState, RuntimeMode } from "@otter/client/agents/api";
 export { useCapabilities } from "@otter/client/mail/capabilities";
 export { useDefaultCalendar } from "../calendar/calendars";
-export type { MessageDetail } from "@otter/client/mail/types";
+export type { MessageDetail, MessageSummary } from "@otter/client/mail/types";
 export { searchableSetting } from "../settings/settings-search";
 export { PictureError, mailboxPicture } from "../settings/mailbox-picture-image";
 
@@ -26,6 +26,6 @@ export {
   type LocalAgentRuntime,
 } from "../settings/agent-settings-kit";
 export { osNames } from "../os-names";
-export { htmlToText } from "../mail/text";
+export { decodeEntities, htmlToText } from "../mail/text";
 export { AgentIcon } from "../agent/agent-icon";
 export { useSetProvidersState } from "@otter/client/agents/agent-providers";
