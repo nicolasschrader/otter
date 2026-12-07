@@ -36,6 +36,8 @@ export function openDialog(next: DialogState | null): void {
   for (const listener of listeners) listener();
 }
 
+export const close = () => openDialog(null);
+
 export const useDialog = () =>
   useSyncExternalStore(
     (listener) => {

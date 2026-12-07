@@ -12,7 +12,10 @@ workspace the user is in, seen only by that workspace's members.
   categories, entries, changes, imports, exports).
 - `packages/ledger` (`@otter/ledger`): the ledger over any SQLite, and a workspace's routes over
   it. Statement lines are facts that are never rewritten; what's decided about them is a layer;
-  every change is a batch in an append-only log, which Undo reverses. `forecast.ts` is what
+  every change is a batch in an append-only log, which Undo reverses. `store.ts` is the rows
+  and that log, `core.ts` the ledger over it, and each part has its file (`proofs.ts`,
+  `transfers.ts`, `tabs.ts`, `feed-store.ts`, `recurring.ts`, `export.ts`), put together in
+  `ledger.ts`. `forecast.ts` is what
   recurs in the booked lines and where it takes each account: a pure function of them, kept
   nowhere, but for the series the user turned off.
 - `apps/otter-accounting-server`: the Worker (its README): a directory in D1, a ledger per
@@ -42,9 +45,12 @@ workspace the user is in, seen only by that workspace's members.
     (TanStack Query), `filters.ts` (places, periods, the category tree), `money.ts`, and
     `import/`: reading a statement (`table.ts`: delimited text and workbooks; `coda.ts`: Belgian
     CODA; `mapping.ts`: which column is which, guessed then corrected).
-  - `ui/`: the workspace (`workspace.tsx`: the sidebar's workspace picker and accounts, the
-    ledger with its filters, selection and totals; `entry.tsx`: an entry beside it), the dialogs
-    (`dialogs.tsx`: an entry, an account, a workspace, categories, history; `import-dialog.tsx`),
+  - `ui/`: the workspace (`sidebar.tsx`: the workspace picker, accounts and money owed;
+    `workspace.tsx`: the main area and its title bar; `ledger-view.tsx`: the ledger with its
+    filters, selection and totals; `forecast.tsx`; `entry.tsx`: an entry beside it; `place.ts`:
+    where the workspace is), the dialogs (`dialogs.tsx`: which is open, an entry, transfers,
+    history; `workspace-dialogs.tsx`: an account, someone owed, a workspace, categories;
+    `proof-dialogs.tsx`, `bank-dialogs.tsx`, `rule-dialogs.tsx`, `import-dialog.tsx`),
     ⌘K's results and commands (`search.ts`), Settings → Accounting (`settings.tsx`) and the
     glyph (`glyph.tsx`, standing in until the Otterware kit has an Accounting symbol).
   - `fake/`: the made-up Accounting for `pnpm dev:fake`: the same ledger in the app's own

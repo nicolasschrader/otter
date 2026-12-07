@@ -3,11 +3,13 @@ import type { UiExtension } from "@otter/otter-web/extension-kit";
 import { manifest } from "../manifest";
 import { ReceiptTextIcon } from "lucide-react";
 
-import { OtterAccountingDialogs, sendToAccounting } from "./dialogs";
+import { OtterAccountingDialogs } from "./dialogs";
+import { sendToAccounting } from "./proof-dialogs";
 import { AccountingGlyph, OtterAccountingIcon } from "./glyph";
 import { commands, paletteSearch } from "./search";
 import { OtterAccountingSettingsPane } from "./settings";
-import { AccountingMain, AccountingSidebar, HOME } from "./workspace";
+import { AccountingSidebar } from "./sidebar";
+import { AccountingMain, HOME } from "./workspace";
 
 export default {
   manifest,

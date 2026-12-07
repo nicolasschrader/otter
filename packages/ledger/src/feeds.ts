@@ -21,7 +21,8 @@ import { z } from "zod";
 
 import type { LedgerRequest, LedgerResponse } from "./api.ts";
 import { minorDigits } from "./csv.ts";
-import { LedgerError, type Ledger } from "./ledger.ts";
+import type { Ledger } from "./ledger.ts";
+import { LedgerError } from "./store.ts";
 
 export type RemoteAccount = {
   /** The provider's name for the account within this consent. */

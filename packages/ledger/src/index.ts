@@ -18,6 +18,8 @@ export type {
   RemoteAccount,
   StoredBankApplication,
 } from "./feeds.ts";
-export { LedgerError, fingerprint, openLedger } from "./ledger.ts";
-export type { Changed, FeedAccess, Ledger, LedgerOptions } from "./ledger.ts";
+export { openLedger } from "./ledger.ts";
+export type { Ledger } from "./ledger.ts";
+export { LedgerError, fingerprint } from "./store.ts";
+export type { Changed, FeedAccess, LedgerOptions } from "./store.ts";
 export type { Sql, SqlRow, SqlValue } from "./sql.ts";

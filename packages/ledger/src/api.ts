@@ -36,7 +36,8 @@ import {
 } from "@otter/contracts/accounting";
 import { z } from "zod";
 
-import { LedgerError, type Changed, type Ledger } from "./ledger.ts";
+import type { Ledger } from "./ledger.ts";
+import { LedgerError, type Changed } from "./store.ts";
 
 export type LedgerRequest = {
   method: string;
