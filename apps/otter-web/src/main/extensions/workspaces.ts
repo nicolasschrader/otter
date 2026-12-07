@@ -5,20 +5,12 @@
  */
 
 import { useNavigate } from "@tanstack/react-router";
-import { getAccountEntitlements, getLab } from "@otter/client/flags";
 import { placeHref, workspaceSpace } from "@otter/client/places";
 import type { LabFlagId } from "@otter/contracts/flags";
-import { BUILTIN_MODULE_MANIFESTS, type ModuleManifest } from "@otter/contracts/modules";
-import { useCallback, useMemo } from "react";
+import type { ModuleManifest } from "@otter/contracts/modules";
+import { useCallback } from "react";
 
-import { features } from "../features";
-import {
-  APP_PLATFORM,
-  availableExtensions,
-  extensionEnabled,
-  hasCategory,
-  useDisabledExtensions,
-} from "./registry";
+import { availableExtensions, extensionEnabled } from "./registry";
 import type { WorkspaceContribution, WorkspaceLocation } from "./types";
 
 export type Workspace = WorkspaceContribution & {
@@ -66,31 +58,6 @@ export function workspaceAsModule(workspace: Workspace): ModuleManifest {
   };
 }
 
-const BUILTIN_MODULE_IDS = new Set<string>(BUILTIN_MODULE_MANIFESTS.map((m) => m.id));
-
-function isModuleUnlocked(manifest: Pick<ModuleManifest, "lab" | "entitlement">): boolean {
-  if (manifest.entitlement !== undefined && !getAccountEntitlements().has(manifest.entitlement))
-    return false;
-  if (manifest.lab !== undefined && getLab(manifest.lab) !== true) return false;
-  return true;
-}
-
-/** All modules available on this platform and unlocked for the current account and labs. */
-export function availableModules(): readonly ModuleManifest[] {
-  const builtinManifests: readonly ModuleManifest[] = BUILTIN_MODULE_MANIFESTS;
-  const builtins = builtinManifests.filter((m) => {
-    if (m.platforms && !m.platforms.includes(APP_PLATFORM)) return false;
-    if (m.id === "browser" && !features.browser) return false;
-    if (m.id === "drive" && !hasCategory("drive")) return false;
-    return isModuleUnlocked(m);
-  });
-  const extras: ModuleManifest[] = allWorkspaces()
-    .filter((w) => !BUILTIN_MODULE_IDS.has(w.id))
-    .map(workspaceAsModule)
-    .filter(isModuleUnlocked);
-  return [...builtins, ...extras];
-}
-
 export function workspaceOf(spaceId: string | null): Workspace | undefined {
   const id = spaceId ? SPACE.exec(spaceId)?.[1] : undefined;
   const workspace = id ? allWorkspaces().find((w) => w.id === id) : undefined;
@@ -99,11 +66,6 @@ export function workspaceOf(spaceId: string | null): Workspace | undefined {
 
 export const isWorkspaceSegment = (segment: string) =>
   allWorkspaces().some((w) => w.id === segment);
-
-export function useWorkspaces(): readonly Workspace[] {
-  const disabled = useDisabledExtensions();
-  return useMemo(() => allWorkspaces().filter((w) => !disabled.has(w.extensionId)), [disabled]);
-}
 
 export function useOpenWorkspace(): (
   id: string,

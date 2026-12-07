@@ -1,12 +1,8 @@
-import { useAccountEntitlements, useVisibleLabs } from "@otter/client/flags";
-import { isModuleEnabled, useModuleOverrides } from "@otter/client/modules";
 import { useLatest } from "@otter/client/use-latest";
-import { BUILTIN_MODULE_MANIFESTS, type ModuleManifest } from "@otter/contracts/modules";
 import {
   Fragment,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ComponentType,
@@ -18,7 +14,6 @@ import {
   CircleHelpIcon,
   CircleUserRoundIcon,
   FlaskConicalIcon,
-  GlobeIcon,
   KeyboardIcon,
   LayoutGridIcon,
   MailCheckIcon,
@@ -29,22 +24,14 @@ import {
   Settings2Icon,
   XIcon,
 } from "lucide-react";
-import { AgentIcon } from "../agent/agent-icon";
-import { CalendarOutlineIcon, MailOutlineIcon } from "../mail/app-icons";
-import { WorkspaceIcon } from "../extensions/workspace-icon";
 import { changelogUrl } from "@otter/shared/changelog";
 import { openLink } from "@otter/browser/ui/store";
 import { ScrollArea } from "@otter/ui/components/scroll-area";
 import { features } from "../features";
 import { useCommandHandlers } from "../keybindings/dispatch";
-import {
-  MODULE_PANES,
-  searchSettings,
-  SETTINGS_SECTION_LABELS,
-  type SettingsSearchItem,
-} from "./settings-search";
+import { searchSettings, settingsPaneLabel, type SettingsSearchItem } from "./settings-search";
 import { requestProblemReport } from "../support/report-problem";
-import { hasCategory } from "../extensions/registry";
+import { settingsPaneModule, useEnabledAppModules } from "../modules/registry";
 import { PLACE } from "../place-menu";
 import {
   DropdownMenu,
@@ -55,36 +42,28 @@ import {
 import { HintTooltip } from "@otter/ui/components/tooltip";
 import { IconButton } from "@otter/ui/components/button";
 import { cn } from "@otter/ui/lib/utils";
-import { appApi, type SettingsPane } from "../app-api";
+import { appApi, type AppSettingsPane, type SettingsPane } from "../app-api";
 
-const SETTINGS_SECTION_ICONS: Readonly<
-  Record<SettingsPane, ComponentType<{ className?: string }>>
-> = {
+const APP_PANE_ICONS: Readonly<Record<AppSettingsPane, ComponentType>> = {
   general: Settings2Icon,
   accounts: CircleUserRoundIcon,
   appearance: PaletteIcon,
   keybindings: KeyboardIcon,
   modules: LayoutGridIcon,
-  mail: MailOutlineIcon,
-  calendar: CalendarOutlineIcon,
-  drive: (props) => <WorkspaceIcon id="drive" {...props} />,
-  browser: GlobeIcon,
-  agents: AgentIcon,
   labs: FlaskConicalIcon,
 };
 
-const APP_PANES: readonly SettingsPane[] = ["general", "accounts", "appearance", "keybindings"];
-const BUILTIN_MODULE_BY_ID: Readonly<Record<string, ModuleManifest>> = Object.fromEntries(
-  BUILTIN_MODULE_MANIFESTS.map((m) => [m.id, m]),
-);
-const DYNAMIC_MODULE_PANES: readonly SettingsPane[] = [
-  "mail",
-  "calendar",
-  "drive",
-  "browser",
-  "agents",
-];
-const UTILITY_PANES: readonly SettingsPane[] = ["labs"];
+/** A pane's icon: its own, or its module's, as an outline. */
+function PaneGlyph({ pane }: { pane: SettingsPane }) {
+  if (Object.hasOwn(APP_PANE_ICONS, pane)) {
+    const Icon = APP_PANE_ICONS[pane as AppSettingsPane];
+    return <Icon />;
+  }
+  const Icon = settingsPaneModule(pane)?.Icon;
+  return Icon ? <Icon selected={false} /> : null;
+}
+
+const APP_PANES: readonly AppSettingsPane[] = ["general", "accounts", "appearance", "keybindings"];
 
 const ROW =
   "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-(--sidebar-row-content-inset) text-left text-body font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring active:bg-sidebar-row-active [&>svg]:size-3.5 [&>svg]:mx-px [&>svg]:shrink-0";
@@ -104,23 +83,11 @@ export function SettingsNav({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
-  useModuleOverrides();
-  useVisibleLabs();
-  useAccountEntitlements();
-  const enabledModulePanes = DYNAMIC_MODULE_PANES.filter((id) => {
-    if (id === "browser" && !features.browser) return false;
-    if (id === "drive" && !hasCategory("drive")) return false;
-    const manifest = BUILTIN_MODULE_BY_ID[id];
-    return manifest ? isModuleEnabled(manifest) : true;
-  });
-  const sections = [...APP_PANES, "modules" as const, ...enabledModulePanes, ...UTILITY_PANES].map(
-    (id) => ({
-      id,
-      label: SETTINGS_SECTION_LABELS[id],
-      icon: SETTINGS_SECTION_ICONS[id],
-    }),
-  );
-  const results = useMemo(() => searchSettings(query), [query]);
+  const modules = useEnabledAppModules();
+  const modulePanes = modules.flatMap((m) => (m.settingsPane ? [m.settingsPane] : []));
+  const sections: SettingsPane[] = [...APP_PANES, "modules", ...modulePanes, "labs"];
+  // Each render: as modules come and go, their panes' settings come and go with them.
+  const results = searchSettings(query);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
 
@@ -131,13 +98,13 @@ export function SettingsNav({
     },
   });
 
+  const activeResultId = results[activeResultIndex]?.id;
   useEffect(() => {
-    const result = results[activeResultIndex];
-    if (!result) return;
+    if (!activeResultId) return;
     document
-      .getElementById(`settings-search-result-${result.id}`)
+      .getElementById(`settings-search-result-${activeResultId}`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [activeResultIndex, results]);
+  }, [activeResultId]);
 
   const clearSearch = useCallback(() => {
     setQuery("");
@@ -228,7 +195,6 @@ export function SettingsNav({
               className="flex flex-col gap-0.5"
             >
               {results.map((item, index) => {
-                const Icon = SETTINGS_SECTION_ICONS[item.pane];
                 const active = index === activeResultIndex;
                 return (
                   <button
@@ -249,11 +215,11 @@ export function SettingsNav({
                         : ROW_IDLE,
                     )}
                   >
-                    <Icon />
+                    <PaneGlyph pane={item.pane} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{item.title}</span>
                       <span className="block truncate text-xs text-sidebar-muted-foreground">
-                        {SETTINGS_SECTION_LABELS[item.pane]}
+                        {settingsPaneLabel(item.pane)}
                       </span>
                     </span>
                   </button>
@@ -270,21 +236,20 @@ export function SettingsNav({
           )
         ) : (
           sections.map((section) => {
-            const Icon = section.icon;
-            const active = section.id === pane;
+            const active = section === pane;
             const heading =
-              section.id === MODULE_PANES[0] ? (
+              section === "modules" ? (
                 <div className="mt-4 flex h-7 items-center px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground">
                   Modules
                 </div>
               ) : null;
-            const utilitySpacer = section.id === UTILITY_PANES[0] ? "mt-4" : undefined;
+            const utilitySpacer = section === "labs" ? "mt-4" : undefined;
             return (
-              <Fragment key={section.id}>
+              <Fragment key={section}>
                 {heading}
                 <button
                   type="button"
-                  onClick={() => onSelect(section.id)}
+                  onClick={() => onSelect(section)}
                   {...PLACE}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -295,8 +260,8 @@ export function SettingsNav({
                       : ROW_IDLE,
                   )}
                 >
-                  <Icon />
-                  <span className="truncate">{section.label}</span>
+                  <PaneGlyph pane={section} />
+                  <span className="truncate">{settingsPaneLabel(section)}</span>
                 </button>
               </Fragment>
             );

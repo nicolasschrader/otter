@@ -1,48 +1,22 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useAccountEntitlements, useVisibleLabs } from "@otter/client/flags";
-import { isModuleEnabled, setModuleEnabled, useModuleOverrides } from "@otter/client/modules";
-import type { ModuleManifest } from "@otter/contracts/modules";
+import { isModuleEnabled, setModuleEnabled } from "@otter/client/modules";
 import { Badge } from "@otter/ui/components/badge";
 import { IconButton } from "@otter/ui/components/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "@otter/ui/components/settings";
 import { Switch } from "@otter/ui/components/switch";
 import { toast } from "@otter/ui/components/toast";
 import { HintTooltip } from "@otter/ui/components/tooltip";
-import { ChevronRightIcon, GlobeIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 
-import { AgentIcon } from "../agent/agent-icon";
-import type { SettingsPane } from "../app-api";
-import { WorkspaceIcon } from "../extensions/workspace-icon";
-import { availableModules } from "../extensions/workspaces";
-import { CalendarOutlineIcon, MailOutlineIcon } from "../mail/app-icons";
+import { useAvailableAppModules } from "../modules/registry";
+import type { AppModule } from "../modules/types";
 import { moduleSearchAnchorId, searchableSetting } from "./settings-search";
 
-const MODULE_SETTINGS_PANES: Readonly<Record<string, SettingsPane>> = {
-  mail: "mail",
-  calendar: "calendar",
-  drive: "drive",
-  browser: "browser",
-  agents: "agents",
-};
-
-function ModuleGlyph({ id, className }: { id: string; className?: string }) {
-  if (id === "mail") return <MailOutlineIcon className={className} />;
-  if (id === "calendar") return <CalendarOutlineIcon className={className} />;
-  if (id === "browser") return <GlobeIcon className={className} />;
-  if (id === "agents") return <AgentIcon className={className} />;
-  return <WorkspaceIcon id={id} className={className} />;
-}
-
 export function ModulesPane() {
-  // Subscribe to overrides, labs and entitlements so changes re-render immediately.
-  useModuleOverrides();
-  useVisibleLabs();
-  useAccountEntitlements();
-
-  const modules = availableModules();
-  const enabledCount = modules.filter((mod) => isModuleEnabled(mod)).length;
-  const coreModules = modules.filter((mod) => mod.defaultEnabled !== false);
-  const optionalModules = modules.filter((mod) => mod.defaultEnabled === false);
+  const modules = useAvailableAppModules();
+  const enabledCount = modules.filter((mod) => isModuleEnabled(mod.manifest)).length;
+  const coreModules = modules.filter((mod) => mod.manifest.defaultEnabled !== false);
+  const optionalModules = modules.filter((mod) => mod.manifest.defaultEnabled === false);
 
   const handleToggle = (id: string, on: boolean) => {
     if (!on && enabledCount <= 1) {
@@ -63,7 +37,7 @@ export function ModulesPane() {
             {coreModules.map((mod) => (
               <ModuleRow
                 key={mod.id}
-                manifest={mod}
+                module={mod}
                 enabledCount={enabledCount}
                 onToggle={handleToggle}
               />
@@ -73,7 +47,7 @@ export function ModulesPane() {
             {optionalModules.map((mod) => (
               <ModuleRow
                 key={mod.id}
-                manifest={mod}
+                module={mod}
                 enabledCount={enabledCount}
                 onToggle={handleToggle}
               />
@@ -85,7 +59,7 @@ export function ModulesPane() {
           {modules.map((mod) => (
             <ModuleRow
               key={mod.id}
-              manifest={mod}
+              module={mod}
               enabledCount={enabledCount}
               onToggle={handleToggle}
             />
@@ -97,18 +71,17 @@ export function ModulesPane() {
 }
 
 function ModuleRow({
-  manifest,
+  module: { manifest, Icon, settingsPane },
   enabledCount,
   onToggle,
 }: {
-  manifest: ModuleManifest;
+  module: AppModule;
   enabledCount: number;
   onToggle: (id: string, on: boolean) => void;
 }) {
   const navigate = useNavigate();
   const enabled = isModuleEnabled(manifest);
   const isLastEnabled = enabled && enabledCount <= 1;
-  const settingsPane = MODULE_SETTINGS_PANES[manifest.id];
 
   return (
     <SettingsRow
@@ -116,7 +89,7 @@ function ModuleRow({
       title={
         <span className="flex items-center gap-2.5">
           <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.06] text-foreground">
-            <ModuleGlyph id={manifest.id} className="size-4" />
+            <Icon selected={false} className="size-4" />
           </span>
           <span>{manifest.title}</span>
           {manifest.defaultEnabled === false ? (

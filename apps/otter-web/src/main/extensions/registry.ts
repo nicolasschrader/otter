@@ -10,14 +10,13 @@ import translation from "@otter/extension-translation/ui";
 import varys from "@otter/extension-varys/ui";
 import { useMemo, useSyncExternalStore } from "react";
 
-import { runsOn, type AppPlatform, type ExtensionCategory } from "@otter/contracts/extensions";
+import { runsOn, type AppPlatform } from "@otter/contracts/extensions";
 import type { ModuleManifest } from "@otter/contracts/modules";
 
 import { subscribeLabs } from "@otter/client/flags";
 import { getModuleOverrides, isModuleEnabled, setModuleEnabled } from "@otter/client/modules";
 import { onSyncedPreferenceChange } from "@otter/client/preferences";
 import type { AgentContribution, UiExtension } from "./types";
-import type { SettingsPane } from "../app-api";
 
 export const EXTENSIONS: readonly UiExtension[] = [
   signInCodes,
@@ -32,14 +31,6 @@ export const EXTENSIONS: readonly UiExtension[] = [
   claude,
 ];
 
-export const CATEGORY_PANE: Record<ExtensionCategory, SettingsPane> = {
-  agent: "agents",
-  integration: "accounts",
-  connection: "accounts",
-  mail: "mail",
-  drive: "drive",
-};
-
 export const APP_PLATFORM: AppPlatform =
   window.desktopBridge.platform === "web"
     ? "web"
@@ -49,10 +40,6 @@ export const APP_PLATFORM: AppPlatform =
 
 export function availableExtensions(): readonly UiExtension[] {
   return EXTENSIONS.filter((e) => runsOn(e.manifest, APP_PLATFORM) && (e.available?.() ?? true));
-}
-
-export function hasCategory(category: ExtensionCategory): boolean {
-  return availableExtensions().some((e) => e.manifest.category === category);
 }
 
 /**
@@ -87,7 +74,8 @@ export function extensionEnabled(id: string): boolean {
   return getModuleOverrides()[extensionModuleId(id)] ?? true;
 }
 
-function subscribeExtensionState(listener: () => void): () => void {
+/** Hears any change to which modules and extensions are on: the user's choices, Labs, the account's. */
+export function subscribeModuleState(listener: () => void): () => void {
   const offLabs = subscribeLabs(listener);
   const offPrefs = onSyncedPreferenceChange((key) => {
     if (key === "otter:modules" || key === "otter:extensions:disabled") listener();
@@ -105,7 +93,7 @@ function readDisabledIds(): string {
 }
 
 export function useDisabledExtensions(): ReadonlySet<string> {
-  const key = useSyncExternalStore(subscribeExtensionState, readDisabledIds);
+  const key = useSyncExternalStore(subscribeModuleState, readDisabledIds);
   return useMemo(() => new Set(key ? key.split("\n") : []), [key]);
 }
 

@@ -1,6 +1,5 @@
 import { useLatest } from "@otter/client/use-latest";
 import { DEFAULT_SETTINGS } from "@otter/contracts";
-import { availableExtensions, hasCategory } from "../extensions/registry";
 import { useCallback, useEffect, useState } from "react";
 import { Switch } from "@otter/ui/components/switch";
 import { toast } from "@otter/ui/components/toast";
@@ -15,7 +14,9 @@ import { ModulesPane } from "./modules-pane";
 import { LabsPane } from "./labs-pane";
 import { BrowserSettingsPane } from "../browser/browser-settings";
 import { UpdatesSection } from "../updates";
-import { searchableSetting } from "./settings-search";
+import { searchableSetting, settingsPaneShown } from "./settings-search";
+import { settingsPaneModule } from "../modules/registry";
+import type { AppModule } from "../modules/types";
 import { features } from "../features";
 import { osNames } from "../os-names";
 import { requestTour, startSetup } from "../onboarding/onboarding";
@@ -214,15 +215,11 @@ export function SettingsPage({
   );
 }
 
-function DrivePane() {
-  const driveExtension = availableExtensions().find((ext) => ext.manifest.category === "drive");
-  const DriveSettings = driveExtension?.Settings;
+/** A module's page that its extension draws (Drive's). */
+function ModuleSettingsPane({ module: { manifest, Settings } }: { module: AppModule }) {
   return (
-    <SettingsPageContainer
-      title="Drive"
-      description="Your drives' documents in Drive, and the attachments you save from mail."
-    >
-      {DriveSettings ? <DriveSettings /> : null}
+    <SettingsPageContainer title={manifest.title} description={manifest.description}>
+      {Settings ? <Settings /> : null}
     </SettingsPageContainer>
   );
 }
@@ -232,11 +229,12 @@ function SettingsPane({ route }: { route: SettingsRoute }) {
   if (route.pane === "appearance") return <AppearancePane />;
   if (route.pane === "keybindings") return <KeybindingsPane />;
   if (route.pane === "modules") return <ModulesPane />;
+  if (route.pane === "labs") return <LabsPane />;
+  if (!settingsPaneShown(route.pane)) return <GeneralPane />;
   if (route.pane === "mail") return <MailPane item={route.item} />;
   if (route.pane === "calendar") return <CalendarPane />;
-  if (route.pane === "drive" && hasCategory("drive")) return <DrivePane />;
   if (route.pane === "agents") return <ProvidersPane item={route.item} />;
-  if (route.pane === "browser" && features.browser) return <BrowserSettingsPane />;
-  if (route.pane === "labs") return <LabsPane />;
-  return <GeneralPane />;
+  if (route.pane === "browser") return <BrowserSettingsPane />;
+  const module = settingsPaneModule(route.pane);
+  return module?.Settings ? <ModuleSettingsPane module={module} /> : <GeneralPane />;
 }

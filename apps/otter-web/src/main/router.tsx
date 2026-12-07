@@ -25,7 +25,8 @@ import { loadLastLocation } from "@otter/client/mail/last-location";
 import { SEARCH_MAILBOX } from "@otter/client/mail/gmail-query";
 import { firstLabelOf } from "./mail/spaces";
 import { isWorkspaceSegment } from "./extensions/workspaces";
-import type { SettingsPane } from "./app-api";
+import { APP_SETTINGS_PANES, type SettingsPane } from "./app-api";
+import { isModuleSettingsPaneOn } from "./modules/registry";
 
 const rootRoute = createRootRouteWithContext<{
   queryClient: QueryClient;
@@ -59,23 +60,12 @@ const indexRoute = createRoute({
   component: () => null,
 });
 
-const SETTINGS_PANES = new Set<string>([
-  "general",
-  "accounts",
-  "appearance",
-  "keybindings",
-  "modules",
-  "mail",
-  "calendar",
-  "drive",
-  "browser",
-  "agents",
-  "labs",
-]);
+const APP_PANES = new Set<string>(APP_SETTINGS_PANES);
 
+/** Settings' own panes, and each module's that's on (`/settings/drive`). */
 function parseSettingsPane(pane: string): SettingsPane {
   if (pane === "integrations") return "accounts";
-  return SETTINGS_PANES.has(pane) ? (pane as SettingsPane) : "general";
+  return APP_PANES.has(pane) || isModuleSettingsPaneOn(pane) ? pane : "general";
 }
 
 export type SettingsSearch = { target?: string };

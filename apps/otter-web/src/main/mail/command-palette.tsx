@@ -60,9 +60,8 @@ import { requestTour, startSetup } from "../onboarding/onboarding";
 import { updateNow, useUpdateState } from "../updates";
 import { requestProblemReport } from "../support/report-problem";
 import { isBlank, useChats } from "@otter/client/agents/chat-store";
-import { useWorkspaces } from "../extensions/workspaces";
-import { CALENDAR_SPACE, workspaceSpace } from "@otter/client/places";
-import { OtterCalendarIcon } from "./app-icons";
+import { useEnabledAppModules } from "../modules/registry";
+
 import { features } from "../features";
 import { shortcutText } from "../keybindings/keys";
 import { MenuShortcut } from "@otter/ui/components/dropdown-menu";
@@ -112,6 +111,11 @@ type PaletteItem = {
 type PaletteGroup = { id: string; label: string; items: PaletteItem[] };
 
 const ICON = "size-4";
+
+const MODULE_KEYWORDS: Readonly<Partial<Record<string, string>>> = {
+  calendar: "events meetings schedule week month day",
+  browser: "web pages tabs",
+};
 
 function formatResultDate(timestamp: number): string {
   const date = new Date(timestamp);
@@ -244,7 +248,7 @@ export function CommandPalette({
       }),
     [extensionSearches, extensionResults],
   );
-  const workspaces = useWorkspaces();
+  const modules = useEnabledAppModules();
   const groups: PaletteGroup[] = useMemo(() => {
     const sc = (command: KeybindingCommand) => shortcutLabelFor(keybindings, command) ?? undefined;
     const jump = (digit: number) => sc(`mailbox.jump.${digit}` as KeybindingCommand);
@@ -316,19 +320,20 @@ export function CommandPalette({
         run: onCompose,
       },
       { id: "sync", icon: <RotateCwIcon className={ICON} />, title: "Sync now", run: onSync },
-      {
-        id: "calendar",
-        icon: <OtterCalendarIcon className={ICON} />,
-        title: "Open calendar",
-        keywords: "events meetings schedule week month day",
-        run: () => onSelectAccount(CALENDAR_SPACE),
-      },
-      ...workspaces.map((w) => ({
-        id: `workspace:${w.id}`,
-        icon: <w.Icon className={ICON} />,
-        title: `Open ${w.title}`,
-        run: () => onSelectAccount(workspaceSpace(w.id)),
-      })),
+      // Agents opens from its own commands below.
+      ...modules.flatMap(({ id, mode, space, manifest, Icon }) =>
+        space && mode !== "agent"
+          ? [
+              {
+                id: `module:${id}`,
+                icon: <Icon selected={false} className={ICON} />,
+                title: `Open ${manifest.title}`,
+                keywords: MODULE_KEYWORDS[id],
+                run: () => onSelectAccount(space),
+              },
+            ]
+          : [],
+      ),
       {
         id: "chat",
         icon: <AgentIcon className={ICON} />,
@@ -526,7 +531,7 @@ export function CommandPalette({
       ? [searchGroup, ...strong, ...mailGroup, ...weak]
       : [...strong, searchGroup, ...mailGroup, ...weak];
   }, [
-    workspaces,
+    modules,
     extensionCommands,
     extensionGroups,
     keybindings,

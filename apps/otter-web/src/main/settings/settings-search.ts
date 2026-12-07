@@ -1,13 +1,18 @@
 import { isLabVisible } from "@otter/client/flags";
+import type { ExtensionCategory } from "@otter/contracts/extensions";
 import { LAB_FLAGS, type LabFlagId } from "@otter/contracts/flags";
 import { errorReportsAvailable } from "../error-reports";
 import { usageAvailable } from "../usage";
 import { features } from "../features";
-import { CATEGORY_PANE, availableExtensions, hasCategory } from "../extensions/registry";
-import { availableModules } from "../extensions/workspaces";
+import { availableExtensions } from "../extensions/registry";
+import {
+  availableAppModules,
+  isModuleSettingsPaneOn,
+  settingsPaneModule,
+} from "../modules/registry";
 import { osNames } from "../os-names";
 import { commandLabel, DEFAULT_KEYBINDINGS, KEYBINDING_COMMANDS } from "../keybindings/commands";
-import type { SettingsPane } from "../app-api";
+import type { AppSettingsPane, SettingsPane } from "../app-api";
 
 export interface SettingsSearchItem {
   readonly id: string;
@@ -24,29 +29,38 @@ export interface SettingsSearchItem {
   readonly available?: boolean;
 }
 
-export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPane, string>> = {
+const APP_PANE_LABELS: Readonly<Record<AppSettingsPane, string>> = {
   general: "General",
   accounts: "Accounts",
   appearance: "Appearance",
   keybindings: "Keybindings",
   modules: "Modules",
-  mail: "Mail",
-  calendar: "Calendar",
-  drive: "Drive",
-  browser: "Browser",
-  agents: "Agents",
   labs: "Labs",
 };
 
-/** The modules' panes, after the app's own: the nav sets them apart. */
-export const MODULE_PANES: readonly SettingsPane[] = [
-  "modules",
-  "mail",
-  "calendar",
-  "drive",
-  "browser",
-  "agents",
-];
+const isAppPane = (pane: SettingsPane): pane is AppSettingsPane =>
+  Object.hasOwn(APP_PANE_LABELS, pane);
+
+/** A pane's name: Settings' own, or its module's title. */
+export function settingsPaneLabel(pane: SettingsPane): string {
+  return isAppPane(pane)
+    ? APP_PANE_LABELS[pane]
+    : (settingsPaneModule(pane)?.manifest.title ?? pane);
+}
+
+/** Whether Settings has the pane now: its own always, a module's while the module is on. */
+export function settingsPaneShown(pane: SettingsPane): boolean {
+  return isAppPane(pane) || isModuleSettingsPaneOn(pane);
+}
+
+/** Where an extension's settings are found, by its category. */
+const CATEGORY_PANE: Readonly<Record<ExtensionCategory, SettingsPane>> = {
+  agent: "agents",
+  integration: "accounts",
+  connection: "accounts",
+  mail: "mail",
+  drive: "drive",
+};
 
 export function keybindingSearchAnchorId(command: string) {
   return `keybinding-${command}`;
@@ -85,7 +99,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "otter-drive",
     title: "Otter Drive",
     pane: "drive",
-    available: hasCategory("drive"),
     searchTerms: ["artifacts files documents attachments save sign in organization"],
   },
   {
@@ -661,11 +674,11 @@ function labSearchItems(): SettingsSearchItem[] {
 }
 
 function moduleSearchItems(): SettingsSearchItem[] {
-  return availableModules().map((mod) => ({
-    id: moduleSearchAnchorId(mod.id),
-    title: mod.title,
+  return availableAppModules().map(({ id, manifest }) => ({
+    id: moduleSearchAnchorId(id),
+    title: manifest.title,
     pane: "modules",
-    searchTerms: [mod.description, "module sidebar rail"],
+    searchTerms: [manifest.description, "module sidebar rail"],
   }));
 }
 
@@ -697,13 +710,13 @@ export function searchSettings(
 
   return items
     .flatMap((item, index) => {
+      if (item.available === false || !settingsPaneShown(item.pane)) return [];
       const title = normalizeSearchText(item.title);
       const fields = [
         title,
-        normalizeSearchText(SETTINGS_SECTION_LABELS[item.pane]),
+        normalizeSearchText(settingsPaneLabel(item.pane)),
         ...(item.searchTerms ?? []).map(normalizeSearchText),
       ];
-      if (item.available === false) return [];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
 
       const exactPhraseField = fields.findIndex((field) => field.includes(normalizedQuery));

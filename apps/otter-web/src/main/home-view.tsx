@@ -1,8 +1,9 @@
 import { useHandlers, useLatest } from "@otter/client/use-latest";
 import { count, countSpace, track } from "@otter/client/usage";
 import { ExtensionDialogs } from "./extensions/slots";
-import { useWorkspaces, workspaceOf } from "./extensions/workspaces";
-import { CALENDAR_SPACE, CHATS_SPACE, workspaceSpace } from "@otter/client/places";
+import { workspaceOf } from "./extensions/workspaces";
+import { BROWSER_SPACE, CALENDAR_SPACE, CHATS_SPACE, workspaceSpace } from "@otter/client/places";
+import { useEnabledAppModules } from "./modules/registry";
 import type { WorkspaceLocation } from "./extensions/types";
 import {
   Suspense,
@@ -38,6 +39,7 @@ import {
   closePageRef,
   type FullView,
 } from "./browser/browser-panel";
+import { BrowserMain } from "./browser/browser-workspace";
 import { OtterCalendarIcon, OtterMailIcon } from "./mail/app-icons";
 import { PageHost } from "@otter/browser/ui/page-host";
 import { AgentCorner } from "./agent/agent-corner";
@@ -539,12 +541,17 @@ function MailHome() {
   const initialized = ready && mailLoc !== null;
   const selectedAccountId = mailLoc?.mailbox ?? null;
   const selectedLabelId = mailLoc?.label ?? "INBOX";
-  // A workspace's item (a document) is its own, never a message the mail would load.
+  // A workspace's item (a document) and the Browser's (a tab) are their own, never a message
+  // the mail would load.
   const inWorkspace = workspaceOf(selectedAccountId) !== undefined;
+  const inBrowser = selectedAccountId === BROWSER_SPACE;
   // Agents' only item is a scheduled task (/agents/scheduled/<task>), never a message.
   const selectedMessageId =
-    inWorkspace || selectedAccountId === CHATS_SPACE ? null : (mailLoc?.messageId ?? null);
+    inWorkspace || inBrowser || selectedAccountId === CHATS_SPACE
+      ? null
+      : (mailLoc?.messageId ?? null);
   const workspaceItem = inWorkspace ? (mailLoc?.messageId ?? null) : null;
+  const browserItem = inBrowser ? (mailLoc?.messageId ?? null) : null;
   const readerAccountId = mailLoc?.account ?? null;
   const focusedMessageId = mailLoc?.focusId ?? null;
   const [autoFocusDraft, setAutoFocusDraft] = useState(true);
@@ -603,6 +610,7 @@ function MailHome() {
   }, [openSettingsRef]);
 
   const closeBrowserTabRef = useRef<(() => boolean) | null>(null);
+  const browserModuleCloseTabRef = useRef<(() => boolean) | null>(null);
   const closeWorkspaceTabRef = useRef<(() => boolean) | null>(null);
   const chatPanelRef = useRef<ChatPanelControl | null>(null);
   const [chatPanelOpen, setChatPanelOpen] = useState(false);
@@ -610,6 +618,7 @@ function MailHome() {
   useEffect(
     () =>
       window.desktopBridge.on("window:closeRequest", () => {
+        if (browserModuleCloseTabRef.current?.()) return;
         if (closeBrowserTabRef.current?.()) return;
         if (closeWorkspaceTabRef.current?.()) return;
         if (closeChatWindowRef.current()) return;
@@ -674,9 +683,11 @@ function MailHome() {
   const isChats = space?.kind === "chats";
   const isCalendar = space?.kind === "calendar";
   const workspace = space?.kind === "workspace" ? workspaceOf(space.id) : undefined;
-  // Turning one off re-reads where we are (spaceOf drops it).
-  const workspaces = useWorkspaces();
-  const ownsMain = isChats || isCalendar || workspace !== undefined;
+  const isBrowserModule = space?.kind === "browser";
+  // Turning one off re-reads where we are (spaceOf drops a workspace).
+  const enabledModules = useEnabledAppModules();
+  const browserModuleOn = enabledModules.some((m) => m.id === "browser");
+  const ownsMain = isChats || isCalendar || isBrowserModule || workspace !== undefined;
   const mailLayoutSetting = useMailLayout();
   const customSpace = space?.kind === "custom" ? space : null;
   const spansMailboxes = spanning(space);
@@ -795,7 +806,8 @@ function MailHome() {
   );
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings(settingsRoute ? "settings" : "mail");
-  const browserVisible = browserOpen && !settingsRoute && !isChats;
+  // The Browser module shows the pages itself: the panel beside steps aside, its tabs kept.
+  const browserVisible = browserOpen && !settingsRoute && !isChats && !isBrowserModule;
   useEffect(() => {
     if (browserVisible) track("browser_opened");
   }, [browserVisible]);
@@ -814,7 +826,9 @@ function MailHome() {
       ? "agents"
       : isCalendar
         ? "calendar"
-        : (workspace?.id ?? "mail");
+        : isBrowserModule
+          ? "browser"
+          : (workspace?.id ?? "mail");
   useEffect(() => countSpace(spaceUsed), [spaceUsed]);
   useEffect(() => {
     if (browserVisible) countSpace("browser", true);
@@ -891,7 +905,7 @@ function MailHome() {
     setFullView(false);
   };
   const toggleBrowser = () => {
-    if (!features.browser) return false;
+    if (!features.browser || isBrowserModule) return false;
     if (isChats) {
       if (!chatPanelRef.current) return false;
       chatPanelRef.current.toggle();
@@ -918,6 +932,27 @@ function MailHome() {
     const open = !calendarPanelVisible;
     localStorage.setItem("gmail:calendar-panel-open", open ? "1" : "0");
     setCalendarPanelOpen(open);
+  };
+  // Entering the Browser module leaves the panel's full view: the module is the full view.
+  const leaveFullView = useLatest(() => setFullView(false));
+  const browserModuleOverFull = isBrowserModule && browserFull;
+  useEffect(() => {
+    if (browserModuleOverFull) leaveFullView.current();
+  }, [browserModuleOverFull, leaveFullView]);
+  const openBrowserModule = () => {
+    const { activeId } = useBrowser.getState();
+    go({
+      mailbox: BROWSER_SPACE,
+      label: activeId ? "tab" : firstLabelOf(BROWSER_SPACE),
+      messageId: activeId,
+      account: null,
+      focusId: null,
+    });
+  };
+  // The panel's pages move to the module, open on the tab shown.
+  const openInBrowserModule = () => {
+    closeBrowser();
+    openBrowserModule();
   };
   const browserRevealed = useBrowser((s) => s.revealed);
   const openBrowserForEffect = useLatest(openBrowser);
@@ -1059,6 +1094,8 @@ function MailHome() {
         account: null,
         focusId: null,
       });
+    } else if (next === "browser") {
+      openBrowserModule();
     } else if (next.startsWith("workspace:")) {
       const id = next.slice("workspace:".length);
       const last = lastInWorkspace.current.get(id);
@@ -1251,13 +1288,7 @@ function MailHome() {
     });
   };
   const jumpToMode = (index: number) => {
-    const modes: { mode: AppMode }[] = [
-      { mode: "mail" },
-      { mode: "calendar" },
-      ...workspaces.map((w) => ({ mode: `workspace:${w.id}` as const })),
-      { mode: "agent" },
-    ];
-    const target = orderModes(modes, loadModeOrder())[index];
+    const target = orderModes(enabledModules, loadModeOrder())[index];
     if (!target) return false;
     switchMode(target.mode);
   };
@@ -1286,13 +1317,17 @@ function MailHome() {
     },
     "browser.toggle": () => toggleBrowser(),
     "browser.fullView": () => {
-      if (!features.browser || isChats) return false;
+      if (!features.browser || isChats || isBrowserModule) return false;
       if (!browserVisible) toggleBrowser();
       setFullView(!fullView);
     },
     "calendar.togglePanel": () => toggleCalendarPanel(),
     "browser.newTab": () => {
       if (!features.browser) return false;
+      if (isBrowserModule) {
+        goInWorkspace({ location: "tab", item: newTab() });
+        return;
+      }
       if (isChats) {
         if (!chatPanelRef.current) return false;
         chatPanelRef.current.newPage();
@@ -1398,7 +1433,7 @@ function MailHome() {
   /* oxlint-disable react/exhaustive-effect-dependencies -- Explicit DOM and reset triggers must re-run this lifecycle. */
   useEffect(() => {
     if (!initialized || selectedLabelId === SEARCH_MAILBOX) return;
-    if (isChats || workspace) return;
+    if (isChats || workspace || isBrowserModule) return;
     if (isCalendar) {
       if (!CALENDAR_MODES.some((m) => m.mode === selectedLabelId))
         correctForEffect.current({ label: "week" });
@@ -1413,6 +1448,7 @@ function MailHome() {
     effectiveAccountId,
     isChats,
     isCalendar,
+    isBrowserModule,
     workspace,
     customSpace,
     correctForEffect,
@@ -1468,6 +1504,20 @@ function MailHome() {
   }, [misplaced, goForAccountEffect]);
 
   const sidebarPeek = useSidebarPeek();
+  // The module shown, turned off (in Settings, on another device): the rail's first one opens.
+  const shownModuleOff =
+    initialized &&
+    !settingsRoute &&
+    !composeOpen &&
+    enabledModules.length > 0 &&
+    !enabledModules.some((m) => m.mode === mode);
+  const leaveModuleOff = useLatest(() => {
+    const first = orderModes(enabledModules, loadModeOrder())[0];
+    if (first) switchMode(first.mode);
+  });
+  useEffect(() => {
+    if (shownModuleOff) leaveModuleOff.current();
+  }, [shownModuleOff, leaveModuleOff]);
   const showEvent = useLatest(
     (event: { accountId: string; calendarId: string; id: string; startMs: number }) => {
       if (!isCalendar || composeOpen || settingsRoute) switchMode("calendar");
@@ -1546,8 +1596,9 @@ function MailHome() {
 
   const searchActive = selectedLabelId === SEARCH_MAILBOX;
   const searchReturnRef = useRef<string>("INBOX");
-  // Mail search from a workspace searches mail, from the first mailbox.
-  const searchMailbox = (workspace ? firstRealAccountId : selectedAccountId) ?? "";
+  // Mail search from a workspace or the Browser searches mail, from the first mailbox.
+  const searchLeavesSpace = workspace !== undefined || isBrowserModule;
+  const searchMailbox = (searchLeavesSpace ? firstRealAccountId : selectedAccountId) ?? "";
   const topSearchId = searchTabId(searchMailbox, null);
   const activeSearch = searchActive
     ? (searchTabs.find((t) => t.id === activeSearchId) ?? null)
@@ -1571,10 +1622,10 @@ function MailHome() {
       input?.setSelectionRange(input.value.length, input.value.length);
     }, 0);
   const showSearch = (id: string) => {
-    if (!searchActive) searchReturnRef.current = workspace ? "INBOX" : selectedLabelId;
+    if (!searchActive) searchReturnRef.current = searchLeavesSpace ? "INBOX" : selectedLabelId;
     setActiveSearchId(id);
     go({
-      ...(workspace ? { mailbox: searchMailbox, account: null, focusId: null } : {}),
+      ...(searchLeavesSpace ? { mailbox: searchMailbox, account: null, focusId: null } : {}),
       label: SEARCH_MAILBOX,
       messageId: null,
     });
@@ -1759,7 +1810,7 @@ function MailHome() {
     ? 0
     : isChats
       ? Number(features.browser)
-      : Number(features.browser) + Number(hasCalendars);
+      : Number(features.browser && !isBrowserModule) + Number(hasCalendars);
   const browserToggleRoom =
     panelControls > 0 && (isChats || (!browserVisible && !calendarPanelVisible));
   const titleTrailing = <TitleTrailing showPanelToggle={browserToggleRoom} />;
@@ -1868,6 +1919,9 @@ function MailHome() {
         workspace
           ? { workspace, location: selectedLabelId, item: workspaceItem, go: goInWorkspace }
           : null
+      }
+      browser={
+        isBrowserModule ? { location: selectedLabelId, item: browserItem, go: goInWorkspace } : null
       }
       composing={composeOpen}
       onGo={h.goToSpace}
@@ -2123,6 +2177,15 @@ function MailHome() {
                             titleLeading={sidebarOpen ? null : titlebarInset}
                             titleTrailing={titleTrailing}
                           />
+                        ) : isBrowserModule ? (
+                          <BrowserMain
+                            location={selectedLabelId}
+                            item={browserItem}
+                            go={goInWorkspace}
+                            titleLeading={sidebarOpen ? null : titlebarInset}
+                            titleTrailing={titleTrailing}
+                            closeTabRef={browserModuleCloseTabRef}
+                          />
                         ) : isCalendar ? (
                           <CalendarView
                             mode={selectedLabelId as CalendarMode}
@@ -2186,7 +2249,7 @@ function MailHome() {
                 </div>
               </div>
             </div>
-            {browserPresent ? (
+            {browserPresent && !isBrowserModule ? (
               <>
                 {browserVisible && !fullView ? <PaneResizer onPointerDown={browserStart} /> : null}
                 <div
@@ -2213,6 +2276,7 @@ function MailHome() {
                       full={full}
                       onFullView={setFullView}
                       agentChat={agentChat}
+                      onOpenInBrowser={browserModuleOn ? openInBrowserModule : undefined}
                     />
                   </div>
                 </div>
@@ -2297,7 +2361,7 @@ function MailHome() {
               : undefined
           }
           browser={
-            features.browser && !isChats
+            features.browser && !isChats && !isBrowserModule
               ? { open: browserVisible, onToggle: toggleBrowser }
               : undefined
           }

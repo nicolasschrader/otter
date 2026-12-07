@@ -1,32 +1,23 @@
-import { type ExtensionCategory } from "@otter/contracts/extensions";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, ChevronRightIcon, PuzzleIcon, ShieldIcon } from "lucide-react";
-import type { ReactNode } from "react";
 import { Switch } from "@otter/ui/components/switch";
 
-import { SETTINGS_SECTION_LABELS } from "../settings/settings-search";
-import {
-  CATEGORY_PANE,
-  availableExtensions,
-  setExtensionEnabled,
-  useDisabledExtensions,
-} from "./registry";
+import { availableExtensions, setExtensionEnabled, useDisabledExtensions } from "./registry";
 import type { UiExtension } from "./types";
 import { Button } from "@otter/ui/components/button";
 import { cn } from "@otter/ui/lib/utils";
-import { SettingsPageContainer, SettingsSection } from "@otter/ui/components/settings";
+import { SettingsPageContainer } from "@otter/ui/components/settings";
 
 type Entry = { extension: UiExtension; enabled: boolean };
 
-const hasPage = ({ extension }: Entry) => Boolean(extension.Settings);
-
-/** The extensions besides the agents' (each agent you add has its own page in Agents). */
+/** The connections (Todoist…): each has its page in Accounts. */
 function useEntries(): { entries: Entry[]; setEnabled: (entry: Entry, on: boolean) => void } {
   const disabled = useDisabledExtensions();
-  const entries = availableExtensions()
-    .filter((extension) => !extension.agent)
-    .map((extension) => ({ extension, enabled: !disabled.has(extension.manifest.id) }));
+  const entries = connectionExtensions().map((extension) => ({
+    extension,
+    enabled: !disabled.has(extension.manifest.id),
+  }));
   const setEnabled = (entry: Entry, on: boolean) => {
     const { id } = entry.extension.manifest;
     console.log("[Settings:setExtensionEnabled]", { id, on });
@@ -66,129 +57,6 @@ function EnabledSwitch({
   );
 }
 
-export function ExtensionCategoryPane({
-  category,
-  item,
-  title,
-  description,
-  action,
-  inline,
-  children,
-}: {
-  category: ExtensionCategory;
-  item?: string;
-  title: string;
-  description: string;
-  action?: ReactNode;
-  /** The module is its plugins: their settings are on this page, not a page each. */
-  inline?: boolean;
-  children?: ReactNode;
-}) {
-  const { entries, setEnabled } = useEntries();
-  const plugins = entries.filter((e) => e.extension.manifest.category === category);
-  const entry = item ? entries.find((e) => e.extension.manifest.id === item) : undefined;
-  if (entry && hasPage(entry) && !inline)
-    return <ExtensionPage key={item} entry={entry} setEnabled={setEnabled} />;
-  return (
-    <SettingsPageContainer title={title} description={description} action={action}>
-      {children}
-      {inline
-        ? plugins
-            .filter((e) => e.enabled)
-            .map((e) => <ExtensionSettings key={e.extension.manifest.id} entry={e} />)
-        : null}
-      <ExtensionListSection entries={plugins} setEnabled={setEnabled} linked={!inline} />
-    </SettingsPageContainer>
-  );
-}
-
-function ExtensionListSection({
-  entries,
-  setEnabled,
-  linked,
-}: {
-  entries: Entry[];
-  setEnabled: (entry: Entry, on: boolean) => void;
-  linked: boolean;
-}) {
-  const navigate = useNavigate();
-  return (
-    <SettingsSection title="Plugins">
-      {entries.map((e) => {
-        const { id, category } = e.extension.manifest;
-        return (
-          <ExtensionListRow
-            key={id}
-            entry={e}
-            setEnabled={setEnabled}
-            onOpen={
-              linked && hasPage(e)
-                ? () =>
-                    void navigate({
-                      to: "/settings/$pane/$item",
-                      params: { pane: CATEGORY_PANE[category], item: id },
-                    })
-                : undefined
-            }
-          />
-        );
-      })}
-    </SettingsSection>
-  );
-}
-
-function ExtensionListRow({
-  entry,
-  setEnabled,
-  onOpen,
-}: {
-  entry: Entry;
-  setEnabled: (entry: Entry, on: boolean) => void;
-  onOpen?: () => void;
-}) {
-  const { manifest } = entry.extension;
-  return (
-    <div
-      data-slot="settings-row"
-      className={cn(
-        "group relative flex items-center gap-3 px-4 py-3",
-        onOpen && "hover:bg-foreground/[0.03]",
-      )}
-    >
-      {onOpen ? (
-        <button
-          type="button"
-          onClick={onOpen}
-          aria-label={`Set up ${manifest.name}`}
-          className="absolute inset-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset"
-        />
-      ) : null}
-      <span
-        className={cn(
-          "pointer-events-none flex min-w-0 flex-1 items-center gap-3",
-          !entry.enabled && "opacity-60",
-        )}
-      >
-        <ExtensionIcon extension={entry.extension} size="sm" />
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm text-foreground">{manifest.name}</span>
-          </span>
-          <span className="mt-0.5 flex items-center gap-1.5 text-body leading-[18px] text-muted-foreground">
-            <span className="line-clamp-1">{manifest.description}</span>
-          </span>
-        </span>
-      </span>
-      <span className="relative flex shrink-0 items-center gap-3">
-        <EnabledSwitch entry={entry} setEnabled={setEnabled} />
-        {onOpen ? (
-          <ChevronRightIcon className="pointer-events-none size-4 text-muted-foreground" />
-        ) : null}
-      </span>
-    </div>
-  );
-}
-
 function ExtensionPage({
   entry,
   setEnabled,
@@ -199,7 +67,6 @@ function ExtensionPage({
   const navigate = useNavigate();
   const { extension } = entry;
   const { manifest } = extension;
-  const pane = CATEGORY_PANE[manifest.category];
 
   return (
     <SettingsPageContainer className="space-y-8">
@@ -208,10 +75,10 @@ function ExtensionPage({
           size="sm"
           variant="ghost-muted"
           className="-ml-2.5"
-          onClick={() => void navigate({ to: "/settings/$pane", params: { pane } })}
+          onClick={() => void navigate({ to: "/settings/$pane", params: { pane: "accounts" } })}
         >
           <ArrowLeftIcon />
-          {SETTINGS_SECTION_LABELS[pane]}
+          Accounts
         </Button>
         <header className="flex items-center gap-4">
           <ExtensionIcon extension={extension} size="lg" />
@@ -248,7 +115,7 @@ export function connectionExtensions(): readonly UiExtension[] {
 export function ConnectionExtensionPage({ id }: { id: string }) {
   const { entries, setEnabled } = useEntries();
   const entry = entries.find((e) => e.extension.manifest.id === id);
-  if (!entry || !hasPage(entry)) return null;
+  if (!entry?.extension.Settings) return null;
   return <ExtensionPage key={id} entry={entry} setEnabled={setEnabled} />;
 }
 
@@ -257,9 +124,7 @@ export function ConnectedServiceRows() {
   const { entries } = useEntries();
   const navigate = useNavigate();
   return entries
-    .filter(
-      (e) => e.enabled && e.extension.manifest.category === "connection" && e.extension.connection,
-    )
+    .filter((e) => e.enabled)
     .map((entry) => (
       <ConnectedServiceRow
         key={entry.extension.manifest.id}
