@@ -14,13 +14,15 @@ import {
 import {
   ArrowLeftRightIcon,
   ChevronDownIcon,
+  PaperclipIcon,
   PlusIcon,
   SplitIcon,
   WalletIcon,
   WandSparklesIcon,
   XIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { toast } from "@otter/ui/components/toast";
+import { useRef, useState, type ReactNode } from "react";
 
 import {
   accountingApi,
@@ -31,7 +33,7 @@ import {
   type Workspace,
 } from "../shared/api";
 import { categoryLabel, longDay, shortDay } from "../shared/filters";
-import { errorText, useEntry, useRules, useTransfers } from "../shared/hooks";
+import { errorText, useEntry, useProofs, useRules, useTransfers } from "../shared/hooks";
 import { editableMoney, formatMoney, parseMoney } from "../shared/money";
 import { openDialog, useChange } from "./actions";
 import { CategoryPicker } from "./category-picker";
@@ -224,6 +226,8 @@ function Detail({
         </Labeled>
       </div>
 
+      <ProofSection workspace={workspace} entry={entry} writable={writable} />
+
       <Section title={manual ? "Entered by hand" : "From the bank"}>
         <Fact label="Description">{entry.description}</Fact>
         <Fact label="Counterparty">{entry.counterparty}</Fact>
@@ -283,6 +287,169 @@ function Detail({
         </Section>
       ) : null}
     </div>
+  );
+}
+
+const size = (bytes: number) =>
+  bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () =>
+      resolve(String(reader.result).replace(/^data:[^,]*,/, "")),
+    );
+    reader.addEventListener("error", () => reject(new Error(`Couldn't read ${file.name}.`)));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** An entry's proof: its files, the way to add one, and what's said when there is none. */
+function ProofSection({
+  workspace,
+  entry,
+  writable,
+}: {
+  workspace: Workspace;
+  entry: EntryDetail;
+  writable: boolean;
+}) {
+  const change = useChange(workspace.id);
+  const input = useRef<HTMLInputElement>(null);
+  const all = useProofs(workspace.id).data ?? [];
+  const mine = entry.proofIds.flatMap((id) => all.filter((p) => p.id === id));
+  const waiting = all.filter((p) => p.entries === 0);
+  const set = (patch: LayerPatch, done: string) =>
+    void change(() => accountingApi.annotate(workspace.id, [entry.id], patch), done);
+  const add = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) return void toast.error(`${file.name} is over 25 MB.`);
+    await change(
+      async () =>
+        accountingApi.addProof(
+          workspace.id,
+          { name: file.name, type: file.type, base64: await readBase64(file) },
+          entry.id,
+        ),
+      `Attached ${file.name}`,
+    );
+  };
+  return (
+    <Section title="Proof">
+      {mine.map((proof) => (
+        <div key={proof.id} className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            className="min-w-0 flex-1 justify-start"
+            onClick={() =>
+              void accountingApi
+                .openProof(workspace.id, proof.id, proof.name)
+                .catch((error) => toast.error(errorText(error)))
+            }
+          >
+            <PaperclipIcon />
+            <span className="truncate">{proof.name}</span>
+            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+              {size(proof.size)}
+            </span>
+          </Button>
+          {writable ? (
+            <HintTooltip label="Detach">
+              <IconButton
+                label="Detach"
+                onClick={() =>
+                  set(
+                    { proofIds: entry.proofIds.filter((id) => id !== proof.id) },
+                    `Detached ${proof.name}`,
+                  )
+                }
+              >
+                <XIcon />
+              </IconButton>
+            </HintTooltip>
+          ) : null}
+        </div>
+      ))}
+      {mine.length === 0 && entry.proofMark ? (
+        <span className="text-body text-muted-foreground">
+          {entry.proofMark === "missing" ? "Its proof is still missing." : "It needs no proof."}
+        </span>
+      ) : null}
+      {writable ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            ref={input}
+            type="file"
+            className="hidden"
+            onChange={(e) => {
+              void add(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          <Button size="xs" onClick={() => input.current?.click()}>
+            <PlusIcon />
+            Add a file
+          </Button>
+          {waiting.length ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
+                Waiting receipts
+                <ChevronDownIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-64">
+                {waiting.slice(0, 20).map((proof) => (
+                  <DropdownMenuItem
+                    key={proof.id}
+                    icon={<PaperclipIcon />}
+                    onClick={() =>
+                      set({ proofIds: [...entry.proofIds, proof.id] }, `Attached ${proof.name}`)
+                    }
+                  >
+                    {proof.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {mine.length === 0 ? (
+            <>
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                aria-pressed={entry.proofMark === "missing"}
+                onClick={() =>
+                  set(
+                    { proofMark: entry.proofMark === "missing" ? null : "missing" },
+                    entry.proofMark === "missing"
+                      ? "No longer marked missing"
+                      : "Marked as missing proof",
+                  )
+                }
+              >
+                {entry.proofMark === "missing" ? "Not missing" : "Still missing"}
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                aria-pressed={entry.proofMark === "not_required"}
+                onClick={() =>
+                  set(
+                    { proofMark: entry.proofMark === "not_required" ? null : "not_required" },
+                    entry.proofMark === "not_required"
+                      ? "Proof may be needed again"
+                      : "Marked as needing no proof",
+                  )
+                }
+              >
+                {entry.proofMark === "not_required" ? "May need proof" : "None needed"}
+              </Button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </Section>
   );
 }
 
@@ -451,6 +618,15 @@ function describe(step: EntryDetail["history"][number], categories: Category[]):
   const after = (step.after ?? {}) as LayerPatch & { pairedWith?: string | null };
   const parts: string[] = [];
   if ("pairedWith" in after) parts.push(after.pairedWith ? "paired as a transfer" : "unpaired");
+  if ("proofIds" in after) parts.push(after.proofIds?.length ? "proof attached" : "proof detached");
+  else if ("proofMark" in after)
+    parts.push(
+      after.proofMark === "missing"
+        ? "proof marked missing"
+        : after.proofMark === "not_required"
+          ? "marked as needing no proof"
+          : "proof mark cleared",
+    );
   if (after.splits?.length) parts.push(`split in ${after.splits.length}`);
   else if ("categoryId" in after)
     parts.push(

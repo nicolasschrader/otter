@@ -1,7 +1,9 @@
 import type { UiExtension } from "@otter/otter-web/extension-kit";
 
 import { manifest } from "../manifest";
-import { OtterAccountingDialogs } from "./dialogs";
+import { ReceiptTextIcon } from "lucide-react";
+
+import { OtterAccountingDialogs, sendToAccounting } from "./dialogs";
 import { AccountingGlyph, OtterAccountingIcon } from "./glyph";
 import { commands, paletteSearch } from "./search";
 import { OtterAccountingSettingsPane } from "./settings";
@@ -19,6 +21,15 @@ export default {
       home: HOME,
       Sidebar: AccountingSidebar,
       Main: AccountingMain,
+    },
+  ],
+  messageActions: [
+    {
+      id: "otter-accounting:send",
+      label: "Send to Accounting",
+      menuLabel: "Send to Accounting…",
+      Icon: ReceiptTextIcon,
+      run: sendToAccounting,
     },
   ],
   commands,

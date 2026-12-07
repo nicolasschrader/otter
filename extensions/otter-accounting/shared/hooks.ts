@@ -160,6 +160,17 @@ export function useFeeds(workspace: string | undefined, watching = false) {
   });
 }
 
+/** A workspace's proofs: every one, or those attached to no entry yet. */
+export function useProofs(workspace: string | undefined, unmatched = false) {
+  return useQuery({
+    queryKey: [KEY, "proofs", workspace, unmatched],
+    queryFn: () => accountingApi.proofs(workspace!, unmatched),
+    enabled: Boolean(workspace),
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
 export function useRules(workspace: string | undefined) {
   return useQuery({
     queryKey: [KEY, "rules", workspace],

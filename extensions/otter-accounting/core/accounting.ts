@@ -8,6 +8,7 @@
 import {
   API_VERSION,
   DEFAULT_API_URL,
+  MAX_PROOF_BYTES,
   type Account,
   type ApiChanged,
   type ApiError,
@@ -24,6 +25,7 @@ import {
   type Import,
   type ImportPreview,
   type Overview,
+  type Proof,
   type Rule,
   type RulePreview,
   type TransferSuggestion,
@@ -32,7 +34,10 @@ import {
 import type { AccountingSessionResponse } from "@otter/contracts/relay";
 import {
   broadcast,
+  fromBase64,
+  getAttachmentData,
   getOtterUser,
+  mailStore,
   platform,
   relayRequest,
   utf8Encode,
@@ -98,7 +103,12 @@ export async function accountChanged(): Promise<void> {
   broadcast("otterAccounting:account", null);
 }
 
-async function call(path: string, init: RequestInit, renewed = false): Promise<Response> {
+/** `type`: what a body that isn't JSON is (a proof's file). */
+async function call(
+  path: string,
+  init: RequestInit & { type?: string },
+  renewed = false,
+): Promise<Response> {
   const auth = await session();
   let response: Response;
   try {
@@ -107,7 +117,7 @@ async function call(path: string, init: RequestInit, renewed = false): Promise<R
       headers: {
         accept: "application/json",
         authorization: `Bearer ${auth.token}`,
-        ...(init.body ? { "content-type": "application/json" } : {}),
+        ...(init.body ? { "content-type": init.type ?? "application/json" } : {}),
       },
       credentials: "omit",
       redirect: "error",
@@ -222,6 +232,93 @@ export const previewImport = (workspace: string, input: unknown) =>
   data(change<ApiSuccess<ImportPreview>>("POST", within(workspace, "imports/preview"), input));
 export const importLines = (workspace: string, input: unknown) =>
   change<ApiChanged<Import>>("POST", within(workspace, "imports"), input);
+
+type ProofFile = { name: string; type: string; bytes: Uint8Array };
+
+/** Keeps a file as proof, attached to `entryId` or waiting to be matched. The same file again is the same proof. */
+export async function addProof(
+  workspace: string,
+  file: ProofFile,
+  more: { entryId?: string; source?: Proof["source"]; origin?: Record<string, string> } = {},
+): Promise<ApiChanged<Proof>> {
+  if (file.bytes.length > MAX_PROOF_BYTES) throw new Error(`${file.name} is over 25 MB.`);
+  const response = await call(
+    within(
+      workspace,
+      `proofs${search({
+        name: file.name,
+        entry: more.entryId,
+        source: more.source,
+        origin: more.origin && JSON.stringify(more.origin),
+      })}`,
+    ),
+    {
+      method: "POST",
+      body: file.bytes as BodyInit,
+      type: file.type || "application/octet-stream",
+    },
+  );
+  return (await response.json()) as ApiChanged<Proof>;
+}
+
+const escaped = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * An email's attachment, or the email itself as a page, as proof. Only that leaves the mailbox,
+ * with where it came from, so the message can be found again.
+ */
+export async function proofFromMessage(
+  workspace: string,
+  from: { accountId: string; messageId: string; attachmentId?: string },
+  entryId?: string,
+): Promise<ApiChanged<Proof>> {
+  const message = mailStore.getMessageDetail(from.accountId, from.messageId);
+  if (!message) throw new Error("Open the email again and retry.");
+  const origin = { accountId: from.accountId, messageId: from.messageId, subject: message.subject };
+  if (!from.attachmentId)
+    return addProof(
+      workspace,
+      {
+        name: `${
+          message.subject
+            .replace(/[\\/:*?"<>|]+/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 150) || "Email"
+        }.html`,
+        type: "text/html",
+        bytes: utf8Encode(
+          `<!doctype html><meta charset="utf-8"><title>${escaped(message.subject)}</title>${
+            message.bodyHtml ?? `<pre>${escaped(message.bodyText ?? "")}</pre>`
+          }`,
+        ),
+      },
+      { entryId, source: "mail", origin },
+    );
+  const part = message.attachments.find((a) => a.id === from.attachmentId);
+  if (!part) throw new Error("That attachment isn't on this email.");
+  const { base64 } = await getAttachmentData(from.accountId, from.messageId, part.id);
+  return addProof(
+    workspace,
+    {
+      name: part.filename || "attachment",
+      type: part.mimeType || "application/octet-stream",
+      bytes: fromBase64(base64),
+    },
+    { entryId, source: "mail", origin },
+  );
+}
+
+export const proofs = (workspace: string, unmatched = false) =>
+  data(read<ApiSuccess<Proof[]>>(within(workspace, `proofs${unmatched ? "?unmatched=1" : ""}`)));
+export const removeProof = (workspace: string, id: string) =>
+  change<ApiChanged<null>>("DELETE", within(workspace, `proofs/${id}`));
+
+/** Opens a proof's file, as the app opens an attachment. */
+export async function openProof(workspace: string, id: string, name: string): Promise<void> {
+  const response = await call(within(workspace, `proofs/${id}/content`), {});
+  await platform().userFiles.open(name, new Uint8Array(await response.arrayBuffer()));
+}
 
 export const banks = (workspace: string, country: string) =>
   data(read<ApiSuccess<Bank[]>>(within(workspace, `banks?country=${country}`)));

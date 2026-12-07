@@ -20,6 +20,8 @@ import type {
   ImportPreview,
   Overview,
   PendingLine,
+  Proof,
+  ProofMark,
   Rule,
   RuleMatch,
   RulePreview,
@@ -33,6 +35,7 @@ import type {
   createAccountSchema,
   createCategorySchema,
   createEntrySchema,
+  createProofSchema,
   createRuleSchema,
   entryFilterSchema,
   entryQuerySchema,
@@ -84,8 +87,18 @@ type LineState = Pick<
 >;
 type LayerState = Pick<
   Entry,
-  "merchant" | "categoryId" | "splits" | "note" | "tags" | "pairedWith" | "ruleId"
+  | "merchant"
+  | "categoryId"
+  | "splits"
+  | "note"
+  | "tags"
+  | "pairedWith"
+  | "ruleId"
+  | "proofIds"
+  | "proofMark"
 >;
+type ProofState = Pick<Proof, "name" | "contentType" | "size" | "sha256" | "source" | "origin">;
+type NewProof = z.infer<typeof createProofSchema>;
 type RuleState = Omit<Rule, "id">;
 type NewRule = z.infer<typeof createRuleSchema>;
 type ImportState = { name: string; added: number };
@@ -141,7 +154,9 @@ const SORTS = {
 } as const;
 
 const ENTRY_COLUMNS =
-  "l.seq, l.id, l.account_id, l.booked_on, l.value_on, l.amount_minor, l.currency, l.description, l.counterparty, l.counterparty_account, l.reference, l.source, l.import_id, y.merchant, y.category_id, y.note, y.tags, (SELECT p.id FROM ledger_lines p WHERE p.id = y.paired_with AND p.voided = 0) AS paired_with, (SELECT r.id FROM ledger_rules r WHERE r.id = y.rule_id AND r.removed = 0) AS rule_id";
+  "l.seq, l.id, l.account_id, l.booked_on, l.value_on, l.amount_minor, l.currency, l.description, l.counterparty, l.counterparty_account, l.reference, l.source, l.import_id, y.merchant, y.category_id, y.note, y.tags, (SELECT p.id FROM ledger_lines p WHERE p.id = y.paired_with AND p.voided = 0) AS paired_with, (SELECT r.id FROM ledger_rules r WHERE r.id = y.rule_id AND r.removed = 0) AS rule_id, y.proof_mark";
+const PROVEN =
+  "EXISTS (SELECT 1 FROM ledger_proof_links k JOIN ledger_proofs f ON f.id = k.proof_id AND f.removed = 0 WHERE k.line_id = l.id)";
 const ENTRIES = "ledger_lines l JOIN ledger_layer y ON y.line_id = l.id";
 const NO_SPLITS = "NOT EXISTS (SELECT 1 FROM ledger_splits s WHERE s.line_id = l.id)";
 // A transfer while its other side is there: an undone import takes its pairs apart, and back.
@@ -351,8 +366,27 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
           tags: JSON.parse(String(row.tags)) as string[],
           pairedWith: text(row.paired_with),
           ruleId: text(row.rule_id),
+          proofIds: proofsOf([id]).get(id) ?? [],
+          proofMark: text(row.proof_mark) as ProofMark | null,
         }
       : null;
+  }
+
+  /** Each line's proofs that are still there, oldest first. */
+  function proofsOf(ids: readonly string[]): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    for (const some of chunks(ids, 90))
+      for (const row of sql.all(
+        `SELECT k.line_id, k.proof_id FROM ledger_proof_links k
+         JOIN ledger_proofs f ON f.id = k.proof_id AND f.removed = 0
+         WHERE k.line_id IN (${some.map(() => "?").join(", ")}) ORDER BY f.added_at, f.rowid`,
+        ...some,
+      ))
+        out.set(String(row.line_id), [
+          ...(out.get(String(row.line_id)) ?? []),
+          String(row.proof_id),
+        ]);
+    return out;
   }
 
   function applyLayer(id: string, patch: Partial<LayerState>): void {
@@ -360,15 +394,25 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     if (!current) throw conflict("The entry is gone.");
     const next = { ...current, ...patch };
     sql.run(
-      "UPDATE ledger_layer SET merchant = ?, category_id = ?, note = ?, tags = ?, paired_with = ?, rule_id = ? WHERE line_id = ?",
+      "UPDATE ledger_layer SET merchant = ?, category_id = ?, note = ?, tags = ?, paired_with = ?, rule_id = ?, proof_mark = ? WHERE line_id = ?",
       next.merchant,
       next.categoryId,
       next.note,
       JSON.stringify(next.tags),
       next.pairedWith,
       next.ruleId,
+      next.proofMark,
       id,
     );
+    if (patch.proofIds) {
+      sql.run("DELETE FROM ledger_proof_links WHERE line_id = ?", id);
+      for (const proof of patch.proofIds)
+        sql.run(
+          "INSERT OR IGNORE INTO ledger_proof_links (line_id, proof_id) VALUES (?, ?)",
+          id,
+          proof,
+        );
+    }
     if (patch.splits) {
       sql.run("DELETE FROM ledger_splits WHERE line_id = ?", id);
       patch.splits.forEach((split, position) =>
@@ -428,6 +472,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     if (kind === "line") return lineState(target);
     if (kind === "import") return importState(target);
     if (kind === "rule") return ruleState(target);
+    if (kind === "proof") return proofState(target);
     const layer = layerState(target) as { [key: string]: unknown } | null;
     return layer && Object.fromEntries((keys ?? Object.keys(layer)).map((k) => [k, layer[k]]));
   }
@@ -438,6 +483,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     else if (kind === "line") applyLine(target, state as LineState | null);
     else if (kind === "import") applyImport(target, state as ImportState | null);
     else if (kind === "rule") applyRule(target, state as RuleState | null);
+    else if (kind === "proof") applyProof(target, state as ProofState | null);
     else applyLayer(target, state as Partial<LayerState>);
   }
 
@@ -642,6 +688,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
 
   function toEntries(rows: readonly SqlRow[]): Entry[] {
     const splits = splitsOf(rows.map((row) => String(row.id)));
+    const proofs = proofsOf(rows.map((row) => String(row.id)));
     return rows.map((row) => ({
       id: String(row.id),
       accountId: String(row.account_id),
@@ -662,6 +709,8 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
       tags: JSON.parse(String(row.tags)) as string[],
       pairedWith: text(row.paired_with),
       ruleId: text(row.rule_id),
+      proofIds: proofs.get(String(row.id)) ?? [],
+      proofMark: text(row.proof_mark) as ProofMark | null,
     }));
   }
 
@@ -696,6 +745,9 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     }
     if (filter.category === "none") where.push(UNCATEGORIZED);
     if (filter.transfers) where.push(`${filter.transfers === "hide" ? "NOT " : ""}${PAIRED}`);
+    if (filter.proof === "attached") where.push(PROVEN);
+    if (filter.proof === "missing") where.push(`y.proof_mark = 'missing' AND NOT ${PROVEN}`);
+    if (filter.proof === "none") where.push(`y.proof_mark IS NULL AND NOT ${PROVEN}`);
     const add = (condition: string, ...values: SqlValue[]) => {
       where.push(condition);
       params.push(...values);
@@ -925,6 +977,140 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
         if (other) setPair(record, id, null, other, null);
         applyLine(id, null);
         record("line", id, before, null);
+        return null;
+      },
+    );
+  }
+
+  function proofState(id: string): ProofState | null {
+    const row = sql.all("SELECT * FROM ledger_proofs WHERE id = ? AND removed = 0", id)[0];
+    return row
+      ? {
+          name: String(row.name),
+          contentType: String(row.content_type),
+          size: int(row.size),
+          sha256: String(row.sha256),
+          source: row.source as Proof["source"],
+          origin: row.origin === null ? null : (JSON.parse(String(row.origin)) as Proof["origin"]),
+        }
+      : null;
+  }
+
+  function applyProof(id: string, state: ProofState | null): void {
+    sql.run("UPDATE ledger_proofs SET removed = ? WHERE id = ?", state ? 0 : 1, id);
+  }
+
+  const PROOFS = `SELECT f.*, (SELECT COUNT(*) FROM ledger_proof_links k JOIN ledger_lines l ON l.id = k.line_id AND l.voided = 0
+    WHERE k.proof_id = f.id) AS entries FROM ledger_proofs f WHERE f.removed = 0`;
+
+  function toProof(row: SqlRow): Proof {
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      contentType: String(row.content_type),
+      size: int(row.size),
+      sha256: String(row.sha256),
+      addedAt: new Date(int(row.added_at)).toISOString(),
+      addedBy: { id: String(row.actor_id), name: String(row.actor_name) },
+      source: row.source as Proof["source"],
+      origin: row.origin === null ? null : (JSON.parse(String(row.origin)) as Proof["origin"]),
+      entries: int(row.entries),
+    };
+  }
+
+  /** The workspace's proofs, newest first. `unmatched`: those attached to no entry yet. */
+  function proofs(unmatched = false): Proof[] {
+    return sql
+      .all(`${PROOFS} ORDER BY f.added_at DESC, f.rowid DESC LIMIT 500`)
+      .map(toProof)
+      .filter((proof) => !unmatched || proof.entries === 0);
+  }
+
+  function proof(id: string): Proof {
+    const row = sql.all(`${PROOFS} AND f.id = ?`, id)[0];
+    if (!row) throw notFound("The proof");
+    return toProof(row);
+  }
+
+  function attach(record: Recorder, entryId: string, proofId: string): void {
+    entryRow(entryId);
+    const before = read("layer", entryId, ["proofIds", "proofMark"]) as Pick<
+      LayerState,
+      "proofIds" | "proofMark"
+    >;
+    if (before.proofIds.includes(proofId)) return;
+    const after = { proofIds: [...before.proofIds, proofId], proofMark: null };
+    applyLayer(entryId, after);
+    record("layer", entryId, before, after);
+  }
+
+  /**
+   * Keeps a proof whose bytes are already kept. The same bytes again are the same proof: nothing
+   * is added, and it is only attached where it's asked to be.
+   */
+  function addProof(actor: Actor, input: NewProof): Changed<Proof> {
+    const known = sql.all(
+      "SELECT id, removed FROM ledger_proofs WHERE sha256 = ?",
+      input.sha256,
+    )[0];
+    const id = known ? String(known.id) : newId();
+    const state: ProofState = {
+      name: input.name,
+      contentType: input.contentType,
+      size: input.size,
+      sha256: input.sha256,
+      source: input.source,
+      origin: input.origin,
+    };
+    return change(
+      actor,
+      () => `Added the proof ${input.name}`,
+      (record) => {
+        if (!known)
+          sql.run(
+            `INSERT INTO ledger_proofs (id, name, content_type, size, sha256, added_at, actor_id, actor_name, source, origin)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id,
+            state.name,
+            state.contentType,
+            state.size,
+            state.sha256,
+            now(),
+            actor.id,
+            actor.name,
+            state.source,
+            state.origin ? JSON.stringify(state.origin) : null,
+          );
+        if (!known || known.removed === 1) {
+          applyProof(id, state);
+          record("proof", id, null, proofState(id));
+        }
+        if (input.entryId) attach(record, input.entryId, id);
+        return proof(id);
+      },
+    );
+  }
+
+  /** The proof goes from the workspace and from every entry it was on. Its bytes stay until then purged. */
+  function removeProof(actor: Actor, id: string): Changed<null> {
+    const before = proofState(id);
+    if (!before) throw notFound("The proof");
+    return change(
+      actor,
+      () => `Removed the proof ${before.name}`,
+      (record) => {
+        for (const row of sql.all(
+          "SELECT line_id FROM ledger_proof_links WHERE proof_id = ?",
+          id,
+        )) {
+          const line = String(row.line_id);
+          const was = read("layer", line, ["proofIds"]) as Pick<LayerState, "proofIds">;
+          const left = { proofIds: was.proofIds.filter((p) => p !== id) };
+          applyLayer(line, left);
+          record("layer", line, was, left);
+        }
+        applyProof(id, null);
+        record("proof", id, before, null);
         return null;
       },
     );
@@ -1305,6 +1491,9 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     if (patch.categoryId) category(patch.categoryId);
     for (const split of patch.splits ?? []) if (split.categoryId) category(split.categoryId);
     if (patch.tags) patch.tags = [...new Set(patch.tags)];
+    for (const proof of patch.proofIds ?? []) if (!proofState(proof)) throw notFound("The proof");
+    // With proof, it is neither owed one nor in no need of one.
+    if (patch.proofIds?.length) patch.proofMark = null;
     // Decided by hand, it is no longer the rule's.
     if (patch.categoryId !== undefined || patch.splits) patch.ruleId = null;
     if (patch.splits?.length) {
@@ -1507,6 +1696,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
           ?.n,
       ),
       transfersToPair: transferSuggestions().length,
+      proofsToMatch: proofs(true).length,
     };
   }
 
@@ -1627,6 +1817,10 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     history,
     changes,
     undo,
+    proofs,
+    proof,
+    addProof,
+    removeProof,
     feeds,
     feedAccess,
     saveFeed,

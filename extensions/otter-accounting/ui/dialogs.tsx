@@ -1,4 +1,9 @@
-import { openLink, useOpenWorkspace } from "@otter/otter-web/extension-kit";
+import {
+  mailApi,
+  openLink,
+  useOpenWorkspace,
+  type MessageTarget,
+} from "@otter/otter-web/extension-kit";
 import { Button, IconButton } from "@otter/ui/components/button";
 import { Dialog } from "@otter/ui/components/dialog";
 import { Field } from "@otter/ui/components/field";
@@ -31,11 +36,14 @@ import {
   errorText,
   useCategories,
   useFeeds,
+  useAccountingStatus,
   useHistory,
   useOverview,
+  useProofs,
   useRefresh,
   useRules,
   useTransfers,
+  useWorkspaces,
 } from "../shared/hooks";
 import { editableMoney, formatMoney, parseMoney } from "../shared/money";
 import { openDialog, useChange, useDialog } from "./actions";
@@ -45,13 +53,27 @@ import { setAccountingOpener } from "./search";
 
 const close = () => openDialog(null);
 
+const EMAIL = "__email__";
+const senders = new Set<(email: MessageTarget) => void>();
+
+/** A message's "Send to Accounting": asks what of it to keep as proof, and where. */
+export function sendToAccounting(email: MessageTarget): void {
+  for (const send of senders) send(email);
+}
+
 export function OtterAccountingDialogs() {
   const dialog = useDialog();
+  const [email, setEmail] = useState<MessageTarget | null>(null);
   const openWorkspace = useOpenWorkspace();
   useEffect(() => {
     setAccountingOpener((location, item) => openWorkspace("accounting", { location, item }));
     return () => setAccountingOpener(null);
   }, [openWorkspace]);
+  useEffect(() => {
+    senders.add(setEmail);
+    return () => void senders.delete(setEmail);
+  }, []);
+  if (email) return <SendToAccounting email={email} onClose={() => setEmail(null)} />;
   if (!dialog) return null;
   if (dialog.type === "entry") return <EntryDialog {...dialog} />;
   if (dialog.type === "account") return <AccountDialog {...dialog} />;
@@ -60,6 +82,7 @@ export function OtterAccountingDialogs() {
   if (dialog.type === "history") return <HistoryDialog {...dialog} />;
   if (dialog.type === "transfers") return <TransfersDialog {...dialog} />;
   if (dialog.type === "rules") return <RulesDialog {...dialog} />;
+  if (dialog.type === "proofs") return <ProofsDialog {...dialog} />;
   if (dialog.type === "connect") return <ConnectBankDialog {...dialog} />;
   if (dialog.type === "rule") return <RuleDialog {...dialog} />;
   if (dialog.type === "workspace") return <WorkspaceDialog {...dialog} />;
@@ -582,6 +605,185 @@ function CategoriesDialog({ workspace }: { workspace: Workspace }) {
           New category
         </Button>
       ) : null}
+    </Dialog>
+  );
+}
+
+/**
+ * Keeps an email's attachment, or the email itself, as proof in a workspace. Only what's chosen
+ * leaves the mailbox, with where it came from; it waits there to be put on an entry.
+ */
+function SendToAccounting({ email, onClose }: { email: MessageTarget; onClose: () => void }) {
+  const status = useAccountingStatus();
+  const connected = status.data?.connected === true;
+  const workspaces = (useWorkspaces(connected).data ?? []).filter((w) => w.role !== "viewer");
+  const message = useQuery({
+    queryKey: ["otter-accounting", "message", email.accountId, email.messageId],
+    queryFn: () => mailApi.getMessage(email.accountId, email.messageId),
+  });
+  const files = (message.data?.attachments ?? []).filter((a) => !a.contentId);
+  const [choice, setChoice] = useState<string | null>(null);
+  const picked = choice ?? files[0]?.id ?? EMAIL;
+  const [where, setWhere] = useState<string | null>(null);
+  const workspace =
+    workspaces.find((w) => w.id === where) ??
+    workspaces.find((w) => w.kind === "personal") ??
+    workspaces[0];
+  const [pending, setPending] = useState(false);
+  const openWorkspace = useOpenWorkspace();
+  const refresh = useRefresh();
+  const send = async () => {
+    if (!workspace) return;
+    setPending(true);
+    try {
+      const kept = await accountingApi.proofFromMessage(workspace.id, {
+        accountId: email.accountId,
+        messageId: email.messageId,
+        ...(picked === EMAIL ? {} : { attachmentId: picked }),
+      });
+      onClose();
+      void refresh(workspace.id);
+      toast.success(
+        kept.batch
+          ? `Sent “${kept.data.name}” to Accounting`
+          : `Accounting already has “${kept.data.name}”`,
+        {
+          action: {
+            label: "Open",
+            onClick: () => openWorkspace("accounting", { location: workspace.id }),
+          },
+        },
+      );
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      title="Send to Accounting"
+      description="Keeps it as proof in the workspace you choose, with a way back to this email. It waits there until you put it on an entry."
+      onOpenChange={(open) => !open && !pending && onClose()}
+      confirmLabel={pending ? "Sending…" : "Send"}
+      confirmDisabled={!connected || !workspace || !message.data || pending}
+      onConfirm={send}
+    >
+      {status.data && !connected ? (
+        <p className="text-sm text-muted-foreground">Sign in to Otter to use Accounting.</p>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <Field label="What to send">
+            <Select
+              value={picked}
+              items={[
+                ...files.map((f) => ({ value: f.id, label: f.filename })),
+                { value: EMAIL, label: "The email itself" },
+              ]}
+              onValueChange={setChoice}
+            >
+              <SelectTrigger aria-label="What to send">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {files.map((f) => (
+                  <SelectItem key={f.id} value={f.id}>
+                    {f.filename}
+                  </SelectItem>
+                ))}
+                <SelectItem value={EMAIL}>The email itself</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+          {workspaces.length > 1 ? (
+            <Field label="Workspace">
+              <Select
+                value={workspace?.id ?? null}
+                items={workspaces.map((w) => ({ value: w.id, label: w.name }))}
+                onValueChange={setWhere}
+              >
+                <SelectTrigger aria-label="Workspace">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {workspaces.map((w) => (
+                    <SelectItem key={w.id} value={w.id}>
+                      {w.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** The proofs that are on no entry yet: sent from mail, or added without one. */
+function ProofsDialog({ workspace }: { workspace: Workspace }) {
+  const proofs = useProofs(workspace.id, true);
+  const change = useChange(workspace.id);
+  const writable = workspace.role !== "viewer";
+  return (
+    <Dialog
+      open
+      size="large"
+      title="Receipts to match"
+      description="Proof that isn't on an entry yet. To attach one, open its entry and choose Waiting receipts."
+      onOpenChange={(open) => !open && close()}
+    >
+      <div className="flex max-h-[26rem] flex-col overflow-y-auto">
+        {proofs.data?.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">Nothing is waiting.</p>
+        ) : null}
+        {proofs.error ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            {errorText(proofs.error)}
+          </p>
+        ) : null}
+        {(proofs.data ?? []).map((proof) => (
+          <div
+            key={proof.id}
+            className="flex min-h-11 items-center gap-3 border-b border-border/40 py-1.5 last:border-b-0"
+          >
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm text-foreground">{proof.name}</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {proof.origin?.subject ? `From “${proof.origin.subject}” · ` : ""}
+                {new Date(proof.addedAt).toLocaleDateString(undefined, { dateStyle: "medium" })}
+              </span>
+            </div>
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={() =>
+                void accountingApi
+                  .openProof(workspace.id, proof.id, proof.name)
+                  .catch((error) => toast.error(errorText(error)))
+              }
+            >
+              Open
+            </Button>
+            {writable ? (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                onClick={() =>
+                  void change(
+                    () => accountingApi.removeProof(workspace.id, proof.id),
+                    `Removed ${proof.name}`,
+                  )
+                }
+              >
+                Remove
+              </Button>
+            ) : null}
+          </div>
+        ))}
+      </div>
     </Dialog>
   );
 }

@@ -414,6 +414,63 @@ function seedHolding(ledger: Ledger, now: number): void {
   ]);
 }
 
+const proofFile = (workspace: Listed, sha256: string) =>
+  `demo-accounting-proof/${workspace.n}-${sha256}`;
+
+/** A proof's bytes, kept in the app's own files as the server keeps them in its bucket. */
+async function proofBytes(
+  workspace: Listed,
+  method: string,
+  path: string[],
+  url: URL,
+  headers: Headers,
+  sent: unknown,
+): Promise<Response | null> {
+  const ledger = ledgerOf(workspace.n);
+  const actor = { id: getOtterUser()!.id, name: getOtterUser()!.name ?? "" };
+  const ask = (asked: { method: string; path: string[]; body?: unknown }) =>
+    handleLedgerRequest(ledger, {
+      query: new URLSearchParams(),
+      body: undefined,
+      ...asked,
+      actor,
+      role: "owner",
+      workspace,
+    });
+  if (method === "POST" && path.length === 1 && sent instanceof Uint8Array) {
+    const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", sent as BufferSource))]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    await platform.files.write(proofFile(workspace, sha256), sent);
+    const origin = url.searchParams.get("origin");
+    const answered = ask({
+      method,
+      path,
+      body: {
+        name: url.searchParams.get("name"),
+        contentType: headers.get("content-type") ?? "application/octet-stream",
+        size: sent.length,
+        sha256,
+        source: url.searchParams.get("source") ?? undefined,
+        origin: origin ? (JSON.parse(origin) as unknown) : null,
+        entryId: url.searchParams.get("entry") ?? undefined,
+      },
+    });
+    return "file" in answered ? null : json(answered.body, answered.status);
+  }
+  if (method === "GET" && path[2] === "content") {
+    const answered = ask({ method, path: path.slice(0, 2) });
+    if ("file" in answered || answered.status !== 200)
+      return fail(404, "not_found", "No such proof.");
+    const proof = (answered.body as { data: { sha256: string; contentType: string } }).data;
+    const bytes = await platform.files.read(proofFile(workspace, proof.sha256));
+    return bytes
+      ? new Response(bytes as BodyInit, { headers: { "content-type": proof.contentType } })
+      : fail(404, "not_found", "That proof's file is gone.");
+  }
+  return null;
+}
+
 const BANKS: Record<string, readonly string[]> = {
   BE: ["Belfius", "KBC", "BNP Paribas Fortis", "ING Belgium", "Argenta"],
   DE: ["N26", "Deutsche Bank", "Commerzbank", "ING Germany"],
@@ -487,8 +544,9 @@ async function answer(
   url: URL,
   method: string,
   headers: Headers,
-  body: unknown,
+  sent: unknown,
 ): Promise<Response> {
+  const body = typeof sent === "string" ? (JSON.parse(sent) as unknown) : undefined;
   const user = getOtterUser();
   if (!user || !headers.get("authorization")) return fail(401, "unauthorized", "Not signed in.");
   const actor = { id: user.id, name: user.name ?? user.email };
@@ -541,6 +599,10 @@ async function answer(
     return fail(404, "not_found", "No such route.");
   }
 
+  if (path[0] === "proofs") {
+    const kept = await proofBytes(workspace, method, path, url, headers, sent);
+    if (kept) return kept;
+  }
   const asked = {
     method,
     path: path.map(decodeURIComponent),
@@ -578,7 +640,7 @@ export function installFakeAccounting(appPlatform: Platform): void {
       url,
       (init?.method ?? request?.method ?? "GET").toUpperCase(),
       new Headers(init?.headers ?? request?.headers),
-      typeof sent === "string" ? (JSON.parse(sent) as unknown) : undefined,
+      sent,
     );
     await new Promise((resolve) => setTimeout(resolve, LATENCY_MS));
     return response;

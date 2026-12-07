@@ -11,6 +11,7 @@ import {
   createAccountSchema,
   createCategorySchema,
   createEntrySchema,
+  createProofSchema,
   createRuleSchema,
   entryFilterSchema,
   entryQuerySchema,
@@ -120,6 +121,14 @@ function route(ledger: Ledger, request: LedgerRequest): LedgerResponse {
           z.coerce.number().int().min(1).max(1000).default(500).parse(query.limit),
         ),
       );
+    case "GET proofs":
+      return ok(ledger.proofs(query.unmatched === "1"));
+    case "POST proofs":
+      return changed(ledger.addProof(actor, createProofSchema.parse(body)), 201);
+    case "GET proofs/:id":
+      return ok(ledger.proof(id!));
+    case "DELETE proofs/:id":
+      return changed(ledger.removeProof(actor, id!));
     case "GET rules":
       return ok(ledger.rules());
     case "POST rules":

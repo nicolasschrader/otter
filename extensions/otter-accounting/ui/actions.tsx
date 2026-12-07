@@ -12,6 +12,7 @@ export type DialogState =
   | { type: "history"; workspace: Workspace }
   | { type: "transfers"; workspace: Workspace }
   | { type: "rules"; workspace: Workspace }
+  | { type: "proofs"; workspace: Workspace }
   | { type: "connect"; workspace: Workspace; accountId?: string; bank?: Feed["bank"] }
   | { type: "rule"; workspace: Workspace; entry: Entry }
   | { type: "workspace"; workspace?: Workspace; onCreated?: (id: string) => void }

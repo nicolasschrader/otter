@@ -35,6 +35,8 @@ export type Filters = {
   /** A category's id, "none" for what has none yet, or null for any. */
   category: string | null;
   direction: "in" | "out" | null;
+  /** Only entries with no proof, and nothing said about it. */
+  unproven: boolean;
   sort: NonNullable<EntryFilter["sort"]>;
 };
 
@@ -43,6 +45,7 @@ export const NO_FILTERS: Filters = {
   period: "all",
   category: null,
   direction: null,
+  unproven: false,
   sort: "newest",
 };
 
@@ -71,7 +74,7 @@ function range(period: Period, now: Date): { from?: string; to?: string } {
 }
 
 export const filtered = (f: Filters) =>
-  f.q !== "" || f.period !== "all" || f.category !== null || f.direction !== null;
+  f.q !== "" || f.period !== "all" || f.category !== null || f.direction !== null || f.unproven;
 
 /** What Accounting is asked for a place and its filters. */
 export function entryFilter(account: string | null, f: Filters, now = new Date()): EntryFilter {
@@ -80,6 +83,7 @@ export function entryFilter(account: string | null, f: Filters, now = new Date()
     ...range(f.period, now),
     ...(f.category ? { category: f.category } : {}),
     ...(f.direction ? { direction: f.direction } : {}),
+    ...(f.unproven ? { proof: "none" as const } : {}),
     ...(f.q.trim() ? { q: f.q.trim() } : {}),
     sort: f.sort,
   };

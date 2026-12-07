@@ -16,6 +16,9 @@
       "migrations_dir": "migrations",
     },
   ],
+  // Proof files (receipts, invoices), kept once per workspace by their content.
+  // Made with `wrangler r2 bucket create otter-accounting-proof`.
+  "r2_buckets": [{ "binding": "PROOF", "bucket_name": "otter-accounting-proof" }],
   // A ledger per workspace, each in its own object's SQLite.
   "durable_objects": {
     "bindings": [{ "name": "WORKSPACE", "class_name": "WorkspaceLedger" }],
