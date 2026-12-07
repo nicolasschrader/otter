@@ -467,6 +467,7 @@ export function ChatWorkspace({
                   sessionId={liveSession}
                   agentName={agentName}
                   activity={browserSteps + browserDone}
+                  browsing={Boolean(run) && browserSteps > browserDone}
                   onPage={setLivePage}
                 />
               ) : null}

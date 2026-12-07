@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   browserTabOf,
   forkEntry,
+  nodeBrowserTabOf,
   normalizeOpenClawUrl,
   parseOpenClawSetupCode,
   transcript,
@@ -24,6 +25,8 @@ describe("OpenClaw", () => {
     });
     expect(browserTabOf([tab("a"), tab("b", "node")])?.targetId).toBe("a");
     expect(browserTabOf([{ role: "user" }])).toBeUndefined();
+    expect(nodeBrowserTabOf([tab("b", "node")])).toEqual({ url: "https://b" });
+    expect(nodeBrowserTabOf([tab("a", "host")])).toBeUndefined();
   });
 
   it("names OpenClaw's tools the same over MCP", () => {

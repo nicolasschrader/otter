@@ -317,6 +317,15 @@ function pluginOutdated(error: unknown): never {
     : error;
 }
 
+const NODE_BROWSER_UNSUPPORTED =
+  "This chat used a browser on a connected device, not OpenClaw's gateway browser, so it can't be watched live here.";
+
+const isOpenClawBrowserTool = (name: unknown) =>
+  typeof name === "string" &&
+  /^(?:(?:mcp__)?openclaw(?:[-_]browser)?__)?(?:openclaw[._:-])?browser(?:[.:/][\w-]+)?$/i.test(
+    name,
+  );
+
 /** The tab the session's agent browsed in last, as its browser tool reported it. */
 export function browserTabOf(
   rows: Record<string, unknown>[],
@@ -330,6 +339,24 @@ export function browserTabOf(
         profile: typeof tab.profile === "string" ? tab.profile : undefined,
         url: typeof tab.url === "string" ? tab.url : undefined,
       };
+  }
+}
+
+/** The latest paired-node / attached desktop browser target in a session's history. */
+export function nodeBrowserTabOf(rows: Record<string, unknown>[]): { url?: string } | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    const tab = (row.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
+    if (tab?.target === "node") return { url: typeof tab.url === "string" ? tab.url : undefined };
+    if (row.role === "assistant" && Array.isArray(row.content)) {
+      const parts = row.content as Record<string, unknown>[];
+      for (let j = parts.length - 1; j >= 0; j--) {
+        const part = parts[j];
+        const args = part.arguments as Record<string, unknown> | undefined;
+        if (part.type === "toolCall" && isOpenClawBrowserTool(part.name) && args?.target === "node")
+          return { url: typeof args.targetUrl === "string" ? args.targetUrl : undefined };
+      }
+    }
   }
 }
 
@@ -2714,7 +2741,18 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         { sessionKey: sessionId, limit: 200 },
       );
       // Without a tab in its history (runtimes that keep no tool results): the browser's current one.
+      // When the session only targeted a paired node / attached desktop browser, say so instead of
+      // falling back to an unrelated gateway tab.
       const tab = browserTabOf(messages);
+      if (!tab) {
+        const nodeTab = nodeBrowserTabOf(messages);
+        if (nodeTab)
+          return {
+            url: null,
+            page: nodeTab.url,
+            unsupported: NODE_BROWSER_UNSUPPORTED,
+          } satisfies BrowserView;
+      }
       if (tab && tab.targetId === except) return { targetId: tab.targetId, url: null };
       const view = await g.client
         .request<{ wsPath: string; targetId?: string; url?: string }>("browser.request", {

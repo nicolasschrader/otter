@@ -256,14 +256,24 @@ export type ForkPoint = { requestId?: string; fromEnd: number };
 
 /**
  * A live view of the tab a session's agent browses in: `url` is a WebSocket of JPEG frames
- * (OpenClaw's screencast), null when that tab is still `except`.
+ * (OpenClaw's screencast), null when that tab is still `except`, or when `unsupported` explains
+ * why the session's browser can't be watched live here.
  */
-export type BrowserView = {
-  targetId: string;
-  url: string | null;
-  page?: string;
-  profile?: string;
-};
+export type BrowserView =
+  | {
+      targetId: string;
+      url: string | null;
+      page?: string;
+      profile?: string;
+      unsupported?: undefined;
+    }
+  | {
+      targetId?: undefined;
+      url: null;
+      page?: string;
+      profile?: string;
+      unsupported: string;
+    };
 
 /**
  * Your input to the agent's tab, once you've taken control (`take`; false hands it back):

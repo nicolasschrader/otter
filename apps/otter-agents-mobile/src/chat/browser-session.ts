@@ -1,16 +1,17 @@
 import {
   chooseBrowserFiles,
+  createBrowserViewController,
   followBrowser,
   holdBrowser,
-  screencastClosed,
   screencastFrame,
   screencastPage,
-  viewRetryMs,
   type BrowserEvent,
   type BrowserTab,
+  type BrowserViewStatus,
   type PageDialog,
 } from "@otter/client/agents/agent-browser";
-import { agentApi, type ProviderKind } from "@otter/client/agents/api";
+import type { ProviderKind } from "@otter/client/agents/api";
+import { useLatest } from "@otter/client/use-latest";
 import { showNotice } from "@otter/mobile/notices";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -22,7 +23,6 @@ import type {
   BrowserWheel,
 } from "./browser-page.tsx";
 
-type Status = "connecting" | "live" | "closed" | "failed";
 const DEMO_TAB = { targetId: "demo" };
 const DEMO_PAGE = "https://otterware.app/mail/changelog";
 const detail = (error: unknown, fallback: string) =>
@@ -83,13 +83,14 @@ export function useBrowserSession(
   provider: ProviderKind | null,
   sessionId: string | null | undefined,
   activity: number,
+  browsing: boolean,
   active: boolean,
   demo: boolean,
   canvas: RefObject<BrowserPageHandle | null>,
 ) {
   const [tab, setTab] = useState<BrowserTab | null>(null);
   const current = useRef<BrowserTab | null>(null);
-  const [status, setStatus] = useState<Status>("connecting");
+  const [status, setStatus] = useState<BrowserViewStatus>("connecting");
   const [problem, setProblem] = useState("");
   const [page, setPage] = useState<string>();
   const [pointer, setPointer] = useState<BrowserPointer | null>(null);
@@ -100,19 +101,19 @@ export function useBrowserSession(
   const [control, setControl] = useState<"taking" | "held" | null>(null);
   const held = useRef<ReturnType<typeof controlInput> | null>(null);
   const releasing = useRef<Promise<void> | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const controller = useRef<ReturnType<typeof createBrowserViewController> | null>(null);
+  const activeRef = useLatest(active);
+  const browsingRef = useLatest(browsing);
+  const activityRef = useLatest(activity);
   const previousActivity = useRef(activity);
 
   useEffect(() => {
-    let stopped = false;
-    let socket: WebSocket | null = null;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let failures = 0;
-    let unfollow: (() => void) | undefined;
-
     const show = (next: BrowserTab | null) => {
-      unfollow?.();
-      unfollow = undefined;
+      if (
+        current.current?.targetId === next?.targetId &&
+        current.current?.profile === next?.profile
+      )
+        return;
       current.current = next;
       setTab(next);
       setPointer(null);
@@ -157,46 +158,41 @@ export function useBrowserSession(
       }
     };
 
-    const connect = async () => {
-      show(null);
-      setPage(undefined);
-      setProblem("");
-      if (!active) return;
-      if (demo) {
-        show(DEMO_TAB);
-        setPage(DEMO_PAGE);
-        setStatus("live");
-        return;
-      }
-      if (!provider || !sessionId) {
-        setStatus("closed");
-        return;
-      }
-      setStatus("connecting");
-      try {
-        const view = await agentApi.browserView(provider, sessionId, { width: 2000, height: 2000 });
-        if (stopped) return;
-        if (!view?.url) {
-          setStatus("closed");
-          return;
-        }
+    previousActivity.current = activityRef.current;
+
+    if (demo || !provider || !sessionId) {
+      current.current = null;
+      return;
+    }
+
+    const next = createBrowserViewController({
+      provider,
+      sessionId,
+      active: activeRef.current,
+      browsing: browsingRef.current,
+      size: () => ({ width: 2000, height: 2000 }),
+      onState(state) {
+        show(state.tab);
+        setStatus(state.status);
+        setProblem(state.problem);
+        setPage(state.page);
+      },
+      openStream(view, handlers) {
         const opened = new WebSocket(view.url.replace(/^http/i, "ws"));
         opened.binaryType = "arraybuffer";
-        socket = opened;
         const target = { targetId: view.targetId, profile: view.profile };
-        show(target);
-        setPage(view.page);
-        unfollow = followBrowser(provider, target, { onEvent, onDialog: setDialog });
-
+        const unfollow = followBrowser(provider, target, { onEvent, onDialog: setDialog });
+        let closed = false;
         let size: { cssWidth: number; cssHeight: number } | null = null;
         let decoding = false;
         let shown = false;
         let waiting: Uint8Array<ArrayBuffer> | null = null;
+
         const draw = async () => {
           decoding = true;
           try {
             while (waiting) {
-              if (stopped || socket !== opened) return;
+              if (closed) return;
               const jpeg = waiting;
               waiting = null;
               const rendered = await canvas.current?.drawFrame(
@@ -204,30 +200,28 @@ export function useBrowserSession(
                 size?.cssWidth ?? 0,
                 size?.cssHeight ?? 0,
               );
-              if (rendered && socket === opened && !stopped && !shown) {
+              if (rendered && !closed && !shown) {
                 shown = true;
-                failures = 0;
-                setStatus("live");
+                handlers.onLive();
               }
             }
           } catch (error) {
-            if (stopped || socket !== opened || !canvas.current) return;
-            socket = null;
+            if (closed || !canvas.current) return;
+            closed = true;
             opened.close();
-            show(null);
-            setProblem(detail(error, "Couldn't display the browser page."));
-            setStatus("failed");
+            unfollow();
+            handlers.onFailed(detail(error, "Couldn't display the browser page."));
           } finally {
             decoding = false;
           }
         };
 
         opened.addEventListener("message", ({ data }) => {
-          if (stopped || socket !== opened) return;
+          if (closed) return;
           if (typeof data === "string") {
             try {
               const url = screencastPage(data);
-              if (url) setPage(url);
+              if (url) handlers.onPage(url);
             } catch {
               // The next valid message can still be shown.
             }
@@ -240,65 +234,42 @@ export function useBrowserSession(
           }
         });
         opened.addEventListener("close", ({ code }) => {
-          if (stopped || socket !== opened) return;
-          socket = null;
-          show(null);
-          const closed = screencastClosed(code, ++failures);
-          if ("failed" in closed) {
-            setProblem(closed.failed);
-            setStatus("failed");
-          } else {
-            setStatus("connecting");
-            retry = setTimeout(() => void connect(), closed.retryMs);
-          }
+          if (closed) return;
+          closed = true;
+          unfollow();
+          handlers.onClosed(code);
         });
-      } catch (error) {
-        if (stopped) return;
-        setProblem(detail(error, "Couldn't open the live view."));
-        setStatus("failed");
-        retry = setTimeout(() => void connect(), viewRetryMs(++failures));
-      }
-    };
-    void connect();
+        return () => {
+          closed = true;
+          opened.close();
+          unfollow();
+        };
+      },
+    });
+    controller.current = next;
+
     return () => {
-      stopped = true;
-      clearTimeout(retry);
-      socket?.close();
-      unfollow?.();
+      controller.current = null;
+      next.dispose();
       current.current = null;
       if (held.current) releasing.current = held.current.release();
       held.current = null;
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- An explicit reconnect starts a fresh stream.
-  }, [active, attempt, canvas, demo, provider, sessionId]);
+  }, [activeRef, activityRef, browsingRef, canvas, demo, provider, sessionId]);
+
+  useEffect(() => {
+    controller.current?.setActive(active);
+  }, [active]);
+
+  useEffect(() => {
+    controller.current?.setBrowsing(browsing);
+  }, [browsing]);
 
   useEffect(() => {
     const changed = previousActivity.current !== activity;
     previousActivity.current = activity;
-    if (!changed || !active || demo || !provider || !sessionId) return;
-    const tab = current.current;
-    if (!tab) {
-      setAttempt((n) => n + 1);
-      return;
-    }
-    let cancelled = false;
-    void agentApi
-      .browserView(provider, sessionId, {
-        width: 320,
-        height: 320,
-        except: tab.targetId,
-      })
-      .then(
-        (view) => {
-          if (!cancelled && current.current === tab && view?.targetId !== tab.targetId)
-            setAttempt((n) => n + 1);
-        },
-        () => {},
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [active, activity, demo, provider, sessionId]);
+    if (changed) controller.current?.onActivity();
+  }, [activity]);
 
   function release() {
     if (held.current) releasing.current = held.current.release();
@@ -308,13 +279,12 @@ export function useBrowserSession(
   }
 
   async function take() {
-    const target = current.current;
-    if (!target || control) return;
     if (demo) {
-      setControl("held");
+      if (active && !control) setControl("held");
       return;
     }
-    if (!provider) return;
+    const target = current.current;
+    if (!target || control || !provider) return;
     setControl("taking");
     await releasing.current;
     if (current.current !== target || held.current) return;
@@ -334,20 +304,33 @@ export function useBrowserSession(
     if (held.current === input) setControl("held");
   }
 
+  const hasSource = Boolean(provider && sessionId);
+  const shownTab = demo ? (active ? DEMO_TAB : null) : hasSource ? tab : null;
+  const shownStatus: BrowserViewStatus = demo
+    ? active
+      ? "live"
+      : "connecting"
+    : hasSource
+      ? status
+      : "closed";
+  const shownProblem = demo || !hasSource ? "" : problem;
+  const shownPage = demo ? (active ? DEMO_PAGE : undefined) : hasSource ? page : undefined;
+  const shownControl = demo && !active ? null : control;
+
   return {
-    tab,
-    status,
-    problem,
-    page,
-    pointer,
-    typing,
-    field,
-    dialog,
-    chooser,
-    control,
+    tab: shownTab,
+    status: shownStatus,
+    problem: shownProblem,
+    page: shownPage,
+    pointer: demo || !hasSource ? null : pointer,
+    typing: demo || !hasSource ? null : typing,
+    field: demo || !hasSource ? false : field,
+    dialog: demo || !hasSource ? null : dialog,
+    chooser: demo || !hasSource ? null : chooser,
+    control: shownControl,
     take,
     release,
-    reconnect: () => setAttempt((n) => n + 1),
+    reconnect: () => controller.current?.reconnect(),
     send: (events: unknown[]) => held.current?.send(events),
     wheel: (event: BrowserWheel) => held.current?.wheel(event),
     go(event: unknown) {

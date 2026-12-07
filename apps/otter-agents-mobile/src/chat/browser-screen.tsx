@@ -34,14 +34,14 @@ export function BrowserScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { provider, sessionId, activity, demo, label } = useBrowserSource(id);
+  const { provider, sessionId, activity, browsing, demo, label } = useBrowserSource(id);
   const visible = useBrowserVisible();
   const [address, setAddress] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<{ dialog: PageDialog; text: string } | null>(null);
   const [choosing, setChoosing] = useState(false);
   const addressInput = useRef<ComponentRef<typeof TextInput>>(null);
   const canvas = useRef<BrowserPageHandle>(null);
-  const session = useBrowserSession(provider, sessionId, activity, visible, demo, canvas);
+  const session = useBrowserSession(provider, sessionId, activity, browsing, visible, demo, canvas);
   const working = useChats((s) => Boolean(s.runs[id]));
   const loaded = useChats((s) => s.conversations.find((c) => c.id === id)?.loaded);
   const controlling = session.control === "held" && visible;

@@ -515,4 +515,126 @@ describe("an OpenClaw chat's browser", () => {
       "Can't reach the gateway.",
     );
   });
+
+  it("reports an unsupported status for a node-only browser target without probing another session's tab", async () => {
+    const requests: string[] = [];
+    gateway((method) => {
+      requests.push(method);
+      if (method === "chat.history")
+        return {
+          messages: [
+            {
+              role: "toolResult",
+              toolName: "browser",
+              details: {
+                browserTab: {
+                  targetId: "node-tab",
+                  profile: "chrome",
+                  target: "node",
+                  url: "https://desktop.example",
+                },
+              },
+            },
+          ],
+        };
+      if (method === "browser.request")
+        throw new Error("should not request screencast on an unrelated gateway tab");
+    });
+    const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
+    expect(view).toEqual({
+      url: null,
+      page: "https://desktop.example",
+      unsupported: expect.stringMatching(/connected device/i),
+    });
+    expect(requests).toEqual(["chat.history"]);
+  });
+
+  it("reports an unsupported status when the browser tool call targeted a node before its result arrived", async () => {
+    const requests: string[] = [];
+    gateway((method) => {
+      requests.push(method);
+      if (method === "chat.history")
+        return {
+          messages: [
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "toolCall",
+                  name: "mcp__openclaw__browser",
+                  arguments: {
+                    action: "open",
+                    target: "node",
+                    targetUrl: "https://node.example",
+                  },
+                },
+              ],
+            },
+          ],
+        };
+      if (method === "browser.request")
+        throw new Error("should not request screencast on an unrelated gateway tab");
+    });
+    const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
+    expect(view).toEqual({
+      url: null,
+      page: "https://node.example",
+      unsupported: expect.stringMatching(/connected device/i),
+    });
+    expect(requests).toEqual(["chat.history"]);
+  });
+
+  it("keeps watching the session's gateway tab when a session used both gateway and node targets", async () => {
+    const browserCalls: unknown[] = [];
+    gateway((method, params) => {
+      if (method === "chat.history")
+        return {
+          messages: [
+            {
+              role: "toolResult",
+              toolName: "browser",
+              details: {
+                browserTab: {
+                  targetId: "host-tab",
+                  profile: "openclaw",
+                  target: "host",
+                  url: "https://host.example",
+                },
+              },
+            },
+            {
+              role: "toolResult",
+              toolName: "browser",
+              details: {
+                browserTab: {
+                  targetId: "node-tab",
+                  profile: "chrome",
+                  target: "node",
+                  url: "https://node.example",
+                },
+              },
+            },
+          ],
+        };
+      if (method === "browser.request") {
+        browserCalls.push(params);
+        return { wsPath: "/screencast/abc", targetId: "host-tab", url: "https://host.example" };
+      }
+    });
+    const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
+    expect(view).toEqual({
+      targetId: "host-tab",
+      url: "wss://gateway.test/screencast/abc",
+      page: "https://host.example",
+      profile: "openclaw",
+    });
+    expect(browserCalls).toEqual([
+      {
+        method: "POST",
+        path: "/screencast",
+        query: { profile: "openclaw" },
+        body: { targetId: "host-tab", maxWidth: 1280, maxHeight: 800, quality: 70 },
+      },
+    ]);
+  });
 });

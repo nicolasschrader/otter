@@ -19,6 +19,8 @@ import {
 import { faviconFor } from "@otter/browser/ui/browser-view";
 import { addressToUrl, hostOf } from "@otter/client/web-address";
 import {
+  browserStartRetryMs,
+  checkBrowserTabSwitch,
   chooseBrowserFiles,
   followBrowser,
   holdBrowser,
@@ -96,12 +98,14 @@ export function AgentBrowser({
   sessionId,
   agentName,
   activity,
+  browsing = false,
   onPage,
 }: {
   provider: ProviderKind;
   sessionId: string;
   agentName: string;
   activity: number;
+  browsing?: boolean;
   onPage: (url: string | undefined) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -121,6 +125,7 @@ export function AgentBrowser({
   const [state, setState] = useState<ViewState>({ status: "connecting" });
   const [connection, setConnection] = useState(0);
   const visible = usePageVisible();
+  const browsingRef = useLatest(browsing);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -174,9 +179,21 @@ export function AgentBrowser({
         .then(
           (view) => {
             if (stopped) return;
+            if (view?.unsupported) {
+              targetRef.current = null;
+              setTab(null);
+              setState({ status: "failed", message: view.unsupported });
+              return;
+            }
             if (!view?.url) {
               targetRef.current = null;
               setTab(null);
+              if (browsingRef.current) {
+                failures += 1;
+                setState({ status: "connecting" });
+                retry = setTimeout(connect, browserStartRetryMs(failures));
+                return;
+              }
               setState({ status: "closed" });
               return;
             }
@@ -232,7 +249,7 @@ export function AgentBrowser({
       socket?.close();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `connection` asks for a new stream.
-  }, [visible, provider, sessionId, connection]);
+  }, [visible, provider, sessionId, connection, browsingRef]);
 
   // The agent browsed again: reconnect only when it's on another tab, or the view had closed.
   useEffect(() => {
@@ -242,16 +259,7 @@ export function AgentBrowser({
       setConnection((n) => n + 1);
       return;
     }
-    let cancelled = false;
-    agentApi.browserView(provider, sessionId, { width: 320, height: 320, except: current }).then(
-      (view) => {
-        if (!cancelled && view?.targetId !== current) setConnection((n) => n + 1);
-      },
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
+    return checkBrowserTabSwitch(provider, sessionId, current, () => setConnection((n) => n + 1));
   }, [activity, provider, sessionId]);
 
   const live = state.status === "live";

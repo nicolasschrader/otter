@@ -71,7 +71,7 @@ export const WorkingControl = memo(function WorkingControl({ chatId }: { chatId:
             <Icon name="globe" size={20} />
             {!clock && queued === 0 ? (
               <Text size="body" weight="medium">
-                One tab open
+                View browser
               </Text>
             ) : null}
           </Pressable>

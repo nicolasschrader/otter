@@ -209,9 +209,12 @@ export function openClawStep(name: string, args: unknown): ToolStep {
   // Runtimes that call OpenClaw's tools over MCP (claude-cli) name them with its server's prefix.
   if (name.startsWith("mcp__openclaw__"))
     return openClawStep(name.slice("mcp__openclaw__".length), args);
+  if (/^mcp__openclaw[-_]browser__/i.test(name))
+    return openClawStep(name.replace(/^mcp__openclaw[-_]browser__/i, ""), args);
   const wrapped = args as { id?: unknown; args?: unknown } | null;
   if (name === "tool_call" && typeof wrapped?.id === "string")
     return openClawStep(wrapped.id, wrapped.args);
+  if (/^openclaw[._:-]browser$/i.test(name)) return genericStep("browser", args);
   const arg = (key: string) => {
     const value = (args as Record<string, unknown> | null)?.[key];
     return typeof value === "string" ? value : "";
