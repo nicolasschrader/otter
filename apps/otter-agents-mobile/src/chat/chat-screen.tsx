@@ -81,6 +81,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
 import { useAskMorph } from "../frame/ask-morph.tsx";
 import { KeyboardDock } from "../frame/keyboard-dock.tsx";
+import { onChatReopened } from "../frame/navigation.ts";
 import { useChatAgent } from "./chat-agent.ts";
 import { ChatHeader, leaveChat } from "./chat-header.tsx";
 import { FindBar } from "./find-bar.tsx";
@@ -215,6 +216,15 @@ function Chat({ chat }: { chat: Conversation }) {
   const followLatest = () => {
     if (following.current && !finding) list.current?.scrollToEnd({ animated: false });
   };
+  useEffect(
+    () =>
+      onChatReopened((reopened) => {
+        if (reopened !== id) return;
+        following.current = true;
+        list.current?.scrollToEnd({ animated: true });
+      }),
+    [id],
+  );
 
   const provider = agents?.providers.find((p) => p.id === chat.provider);
   const gatewayAgent = openClawAgentId(chat.sessionId);

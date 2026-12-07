@@ -39,26 +39,79 @@ export const pointerChat = (conversations: Conversation[], pointer: PushPointer)
 const PUSHED_CHAT_WAIT_MS = 15_000;
 
 /**
- * The chat a tapped push opens: the one it points at, or, for a session with no chat here yet,
- * the one the agent makes of it once asked to catch up (or the account brings). Null if none comes.
+ * What a tapped push opens: the chat it points at, or why there's none. `missing`: it points at no
+ * session; `timeout`: no chat for it came in time; `failed`: the agent couldn't be asked to catch up.
  */
-export async function pushedChat(pointer: PushPointer): Promise<Conversation | null> {
-  const find = () => pointerChat(useChats.getState().conversations, pointer) ?? null;
-  if (find() || !pointer.sessionKey) return find();
-  const chat = new Promise<Conversation | null>((resolve) => {
-    const done = (found: Conversation | null) => {
+export type PushFailure =
+  | { failure: "missing" | "timeout" }
+  | { failure: "failed"; error: unknown };
+export type PushedChat = { chat: Conversation } | PushFailure;
+
+/**
+ * The chat a tapped push opens: the one it points at, or, for a session with no chat here yet,
+ * the one the agent makes of it once asked to catch up (or the account brings). Never another.
+ */
+export async function pushedChat(pointer: PushPointer): Promise<PushedChat> {
+  const { sessionKey } = pointer;
+  if (!sessionKey) return { failure: "missing" };
+  const find = () => pointerChat(useChats.getState().conversations, pointer);
+  const here = find();
+  if (here) return { chat: here };
+  return new Promise<PushedChat>((resolve) => {
+    const done = (result: PushedChat) => {
       clearTimeout(timer);
       off();
-      resolve(found);
+      resolve(result);
     };
     const off = useChats.subscribe(() => {
-      const found = find();
-      if (found) done(found);
+      const chat = find();
+      if (chat) done({ chat });
     });
-    const timer = setTimeout(() => done(null), PUSHED_CHAT_WAIT_MS);
+    const timer = setTimeout(() => done({ failure: "timeout" }), PUSHED_CHAT_WAIT_MS);
+    Promise.resolve()
+      .then(() => agentApi.delivered(sessionKey))
+      .catch((error: unknown) => {
+        const chat = find();
+        done(chat ? { chat } : { failure: "failed", error });
+      });
   });
-  void agentApi.delivered(pointer.sessionKey).catch(() => {});
-  return chat;
+}
+
+/**
+ * Follows taps on notifications, by their id: each opens its chat once it's found, unless another
+ * tap came meanwhile. One opened isn't opened again (an app a tap launched hears it twice); one
+ * that failed says so, and can be tried or tapped again.
+ */
+export function followTaps({
+  open,
+  failed,
+}: {
+  open: (chatId: string) => void;
+  failed: (failure: PushFailure, retry: () => void) => void;
+}) {
+  let pending: string | undefined;
+  let opened: string | undefined;
+  let stopped = false;
+  function tap(id: string, chat: () => Promise<{ chat: { id: string } } | PushFailure>): void {
+    if (stopped || id === opened || id === pending) return;
+    pending = id;
+    void chat()
+      .catch((error: unknown): PushFailure => ({ failure: "failed", error }))
+      .then((result) => {
+        if (stopped || pending !== id) return;
+        pending = undefined;
+        if ("chat" in result) {
+          opened = id;
+          open(result.chat.id);
+        } else failed(result, () => tap(id, chat));
+      });
+  }
+  return {
+    tap,
+    stop() {
+      stopped = true;
+    },
+  };
 }
 
 /** Whether a push shows while the app is open: by the setting, and not for the chat on screen. */
