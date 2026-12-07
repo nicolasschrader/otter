@@ -44,25 +44,21 @@ function stripCumulativePrefix(prefix: string, text: string): string | null {
 function stripEmittedSegments(segments: string[], text: string): string {
   const nonEmpty = segments.filter(Boolean);
   if (nonEmpty.length === 0) return text;
-  let remaining = text;
-  let matched = false;
-  for (const seg of nonEmpty) {
-    const next = stripCumulativePrefix(seg, remaining);
-    if (next === null) {
-      matched = false;
-      break;
+  for (let start = 0; start < nonEmpty.length; start += 1) {
+    let remaining = text;
+    let matched = false;
+    for (let i = start; i < nonEmpty.length; i += 1) {
+      const next = stripCumulativePrefix(nonEmpty[i]!, remaining);
+      if (next === null) {
+        matched = false;
+        break;
+      }
+      remaining = next;
+      matched = true;
+      if (!remaining) return "";
     }
-    remaining = next;
-    matched = true;
-    if (!remaining) return "";
+    if (matched) return remaining;
   }
-  if (matched) return remaining;
-  const last = nonEmpty.at(-1);
-  if (last) {
-    const next = stripCumulativePrefix(last, text);
-    if (next !== null) return next;
-  }
-  if (nonEmpty.some((seg) => stripCumulativePrefix(seg, text) === "")) return "";
   return text;
 }
 
@@ -70,17 +66,18 @@ function isEmittedPrefix(segments: string[], text: string): boolean {
   const nonEmpty = segments.filter(Boolean);
   const candidate = text.trim();
   if (!candidate || nonEmpty.length === 0) return false;
-  let remaining = text;
-  for (const seg of nonEmpty) {
-    const trimmed = remaining.trimStart();
-    if (!trimmed) return true;
-    if (seg.startsWith(trimmed)) return true;
-    const next = stripCumulativePrefix(seg, remaining);
-    if (next === null) break;
-    remaining = next;
+  for (let start = 0; start < nonEmpty.length; start += 1) {
+    let remaining = text;
+    for (let i = start; i < nonEmpty.length; i += 1) {
+      const trimmed = remaining.trimStart();
+      if (!trimmed) return true;
+      if (nonEmpty[i]!.startsWith(trimmed)) return true;
+      const next = stripCumulativePrefix(nonEmpty[i]!, remaining);
+      if (next === null) break;
+      remaining = next;
+    }
   }
-  const last = nonEmpty.at(-1);
-  return Boolean(last && last.startsWith(candidate));
+  return false;
 }
 
 export class OpenClawText {
@@ -273,7 +270,7 @@ export class OpenClawText {
           id,
           data.replace ? delta : entry.text + delta,
           Boolean(data.replace),
-          false,
+          Boolean(data.replace),
         );
       }
       return;
@@ -282,24 +279,28 @@ export class OpenClawText {
       this.inChat && this.currentSegmentIndex !== undefined
         ? this.runSegments.slice(0, this.currentSegmentIndex)
         : [];
+    const directChatMatch =
+      this.inChat &&
+      Boolean(this.stream.text) &&
+      Boolean(text) &&
+      (text!.startsWith(this.stream.text) || this.stream.text.startsWith(text!));
     const strippedChatCandidate =
       this.inChat && this.stream.text && text !== undefined && chatPrior.length > 0
         ? stripEmittedSegments(chatPrior, text)
-        : text;
+        : undefined;
+    const strippedChatMatch =
+      Boolean(strippedChatCandidate) &&
+      (strippedChatCandidate!.startsWith(this.stream.text) ||
+        this.stream.text.startsWith(strippedChatCandidate!));
     const adoptChat =
       this.inChat &&
       this.stream.text &&
-      (text !== undefined
-        ? text.startsWith(this.stream.text) ||
-          this.stream.text.startsWith(text) ||
-          (strippedChatCandidate !== undefined &&
-            (strippedChatCandidate.startsWith(this.stream.text) ||
-              this.stream.text.startsWith(strippedChatCandidate)))
-        : !data.replace);
+      (text !== undefined ? directChatMatch || strippedChatMatch : !data.replace);
     if (adoptChat) {
       this.inChat = false;
       this.itemId = id;
       if (
+        strippedChatMatch &&
         text !== undefined &&
         strippedChatCandidate !== undefined &&
         strippedChatCandidate !== text
@@ -324,11 +325,13 @@ export class OpenClawText {
       this.itemId = id;
     }
     const raw = text ?? (data.replace ? delta : this.rawText + delta);
+    const effective =
+      this.stripPrefix && raw ? (stripCumulativePrefix(this.stripPrefix, raw) ?? raw) : raw;
     if (
       !data.replace &&
       text !== undefined &&
       this.stream.text &&
-      (this.stream.text.startsWith(raw) || this.rawText.startsWith(raw))
+      (this.stream.text.startsWith(effective) || this.rawText.startsWith(raw))
     )
       return;
     this.rawText = raw;
@@ -404,21 +407,50 @@ export class OpenClawText {
         this.currentSegmentIndex !== undefined
           ? this.runSegments.slice(0, this.currentSegmentIndex)
           : this.runSegments;
-      const reconciled = stripEmittedSegments(prior, next);
+      const content = (payload.message as { content?: unknown })?.content;
+      const priorImageMarkdown = Array.isArray(content)
+        ? content
+            .filter((p) => p?.type === "image")
+            .map((p) => openClawMessageText({ content: [p] }))
+            .filter((img) => {
+              const trimmed = img.trim();
+              return (
+                Boolean(trimmed) &&
+                !this.stream.text.includes(trimmed) &&
+                prior.some((seg) => seg.includes(trimmed))
+              );
+            })
+        : [];
+      const stripPriorImages = (value: string): string => {
+        if (priorImageMarkdown.length === 0) return value;
+        let out = value;
+        for (const img of priorImageMarkdown) {
+          out = out.replace(img, "").replace(img.trim(), "");
+        }
+        return out.trimEnd();
+      };
+      const reconciled = stripPriorImages(stripEmittedSegments(prior, next));
+      const cleanedNext = stripPriorImages(next);
       const extended = reconciled.startsWith(this.stream.text)
         ? reconciled
-        : next.startsWith(this.stream.text)
-          ? next
+        : cleanedNext.startsWith(this.stream.text)
+          ? cleanedNext
           : "";
       if (extended.length > this.stream.text.length) {
         this.write(extended);
       }
-      const content = (payload.message as { content?: unknown })?.content;
       if (Array.isArray(content)) {
         const missingImages = content
           .filter((p) => p?.type === "image")
           .map((p) => openClawMessageText({ content: [p] }))
-          .filter((img) => img && !this.stream.text.includes(img.trim()))
+          .filter((img) => {
+            const trimmed = img.trim();
+            return (
+              Boolean(trimmed) &&
+              !this.stream.text.includes(trimmed) &&
+              !this.runSegments.some((seg) => seg.includes(trimmed))
+            );
+          })
           .join("");
         if (missingImages) {
           this.stream.append(missingImages);

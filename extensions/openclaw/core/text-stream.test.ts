@@ -456,5 +456,71 @@ describe("OpenClaw text projections", () => {
     t8.boundary();
     t8.chat({ message: { content: "A\n\nB" } }, true);
     expect(transcript(n8)).toEqual(["A", "B", "C"]);
+
+    // N6 (replace: true delta on prior stripped item): strips prefix instead of duplicating it
+    const n6Replace: ChatEvent[] = [];
+    const t6Rep = new OpenClawText("n6-rep", (e) => n6Replace.push(e));
+    t6Rep.assistant({ itemId: "a1", text: "Step one." });
+    t6Rep.assistant({ itemId: "a2", text: "Step one.\n\nThe temporary answer." });
+    t6Rep.boundary();
+    t6Rep.assistant({
+      itemId: "a2",
+      delta: "Step one.\n\nThe corrected answer.",
+      replace: true,
+    });
+    expect(transcript(n6Replace)).toEqual(["Step one.", "The corrected answer."]);
+
+    // N9: adopting a non-cumulative assistant update whose text starts with an earlier preamble does not strip it
+    const n9: ChatEvent[] = [];
+    const t9 = new OpenClawText("n9", (e) => n9.push(e));
+    t9.preamble("p1", "Done.", true);
+    t9.chat({ message: { content: "Done.\n\nDone. More" } });
+    t9.assistant({ itemId: "a1", text: "Done. More details." });
+    expect(transcript(n9)).toEqual(["Done.", "Done. More details."]);
+
+    // N10: stale cumulative snapshot does not shorten already-visible stripped text
+    const n10: ChatEvent[] = [];
+    const t10 = new OpenClawText("n10", (e) => n10.push(e));
+    t10.preamble("p1", "Step one.", true);
+    t10.chat({ message: { content: "Step one.\n\nThe answer is ready." } });
+    t10.assistant({ itemId: "a1", text: "Step one.\n\nThe answer" });
+    expect(transcript(n10)).toEqual(["Step one.", "The answer is ready."]);
+
+    // N11: trailing multi-segment echo B\n\nC after A, B, C does not duplicate B\n\nC
+    const n11: ChatEvent[] = [];
+    const t11 = new OpenClawText("n11", (e) => n11.push(e));
+    t11.assistant({ itemId: "a1", text: "A" });
+    t11.boundary();
+    t11.assistant({ itemId: "a2", text: "B" });
+    t11.boundary();
+    t11.assistant({ itemId: "a3", text: "C" });
+    t11.boundary();
+    t11.chat({ message: { content: "B\n\nC" } }, true);
+    expect(transcript(n11)).toEqual(["A", "B", "C"]);
+
+    // N12: final message image already emitted in an earlier segment is not appended again
+    const n12: ChatEvent[] = [];
+    const t12 = new OpenClawText("n12", (e) => n12.push(e));
+    t12.assistant({
+      itemId: "a1",
+      text: "Chart ready.\n\n![Chart](<otter-artifact:art-1>)",
+    });
+    t12.boundary();
+    t12.assistant({ itemId: "a2", text: "Summary complete." });
+    t12.chat(
+      {
+        message: {
+          content: [
+            { type: "text", text: "Summary complete." },
+            { type: "image", artifactId: "art-1", alt: "Chart" },
+          ],
+        },
+      },
+      true,
+    );
+    expect(transcript(n12)).toEqual([
+      "Chart ready.\n\n![Chart](<otter-artifact:art-1>)",
+      "Summary complete.",
+    ]);
   });
 });
