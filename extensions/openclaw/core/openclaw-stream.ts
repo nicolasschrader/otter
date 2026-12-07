@@ -94,7 +94,10 @@ export class OpenClawText {
   private rawSaid = "";
   private held: string | undefined;
   private stripPrefix = "";
-  private items = new Map<string, { emittedId: string; text: string; segmentIndex: number }>();
+  private items = new Map<
+    string,
+    { emittedId: string; text: string; segmentIndex: number; stripPrefix: string }
+  >();
   private runSegments: string[] = [];
   private currentSegmentIndex: number | undefined;
 
@@ -125,6 +128,7 @@ export class OpenClawText {
           emittedId: this.stream.currentId,
           text: written,
           segmentIndex: this.currentSegmentIndex,
+          stripPrefix: this.stripPrefix,
         });
     } else if (this.currentSegmentIndex !== undefined) {
       this.runSegments[this.currentSegmentIndex] = "";
@@ -133,6 +137,7 @@ export class OpenClawText {
           emittedId: this.stream.currentId,
           text: "",
           segmentIndex: this.currentSegmentIndex,
+          stripPrefix: this.stripPrefix,
         });
     }
   }
@@ -151,11 +156,15 @@ export class OpenClawText {
 
   private updatePriorItem(id: string, text: string): void {
     const entry = this.items.get(id);
-    if (!entry || !text || entry.text.startsWith(text)) return;
-    if (text.startsWith(entry.text)) {
-      this.emit({ requestId: this.requestId, type: "text", id: entry.emittedId, text });
-      entry.text = text;
-      this.runSegments[entry.segmentIndex] = text;
+    if (!entry || !text) return;
+    const candidate = entry.stripPrefix
+      ? (stripCumulativePrefix(entry.stripPrefix, text) ?? text)
+      : text;
+    if (!candidate || entry.text.startsWith(candidate)) return;
+    if (candidate.startsWith(entry.text)) {
+      this.emit({ requestId: this.requestId, type: "text", id: entry.emittedId, text: candidate });
+      entry.text = candidate;
+      this.runSegments[entry.segmentIndex] = candidate;
     }
   }
 
@@ -194,14 +203,20 @@ export class OpenClawText {
           emittedId: this.stream.currentId,
           text: this.stream.text,
           segmentIndex: this.currentSegmentIndex,
+          stripPrefix: this.stripPrefix,
         });
     } else if (itemId ? itemId !== this.itemId : !this.inPreamble || this.itemEnded) {
       this.switchItem(itemId, false);
     }
     this.inPreamble = !ended;
-    if (text && !this.stream.text.startsWith(text) && !this.rawText.startsWith(text)) {
+    if (
+      text &&
+      (ended
+        ? text !== this.stream.text
+        : !this.stream.text.startsWith(text) && !this.rawText.startsWith(text))
+    ) {
       this.rawText = text;
-      this.show(text);
+      this.show(text, ended);
     }
     if (ended) {
       this.itemEnded = true;
@@ -235,8 +250,9 @@ export class OpenClawText {
     const adoptChat =
       this.inChat &&
       this.stream.text &&
-      text !== undefined &&
-      (text.startsWith(this.stream.text) || this.stream.text.startsWith(text));
+      (text !== undefined
+        ? text.startsWith(this.stream.text) || this.stream.text.startsWith(text)
+        : !data.replace);
     if (adoptChat) {
       this.inChat = false;
       this.itemId = id;
@@ -246,6 +262,7 @@ export class OpenClawText {
           emittedId: this.stream.currentId,
           text: this.stream.text,
           segmentIndex: this.currentSegmentIndex,
+          stripPrefix: this.stripPrefix,
         });
     } else if (id ? id !== this.itemId : this.itemEnded) {
       this.switchItem(id, true);
@@ -301,8 +318,9 @@ export class OpenClawText {
         this.inChat && this.currentSegmentIndex !== undefined
           ? this.runSegments.slice(0, this.currentSegmentIndex)
           : this.runSegments;
-      const shown = payload.replace ? next : stripEmittedSegments(prior, next);
-      if (!payload.replace && isEmittedPrefix(prior, next)) {
+      const replaceActive = Boolean(payload.replace && this.inChat);
+      const shown = replaceActive ? next : stripEmittedSegments(prior, next);
+      if (!replaceActive && isEmittedPrefix(prior, next)) {
         if (this.inChat && this.stream.text) this.write("");
       } else if (shown) {
         if (!this.inChat && (this.itemEnded || this.itemId !== undefined || this.stream.text)) {
@@ -334,18 +352,23 @@ export class OpenClawText {
           ? this.runSegments.slice(0, this.currentSegmentIndex)
           : this.runSegments;
       const reconciled = stripEmittedSegments(prior, next);
-      if (
-        reconciled &&
-        reconciled.startsWith(this.stream.text) &&
-        reconciled.length > this.stream.text.length
-      ) {
-        this.write(reconciled);
+      const extended = reconciled.startsWith(this.stream.text)
+        ? reconciled
+        : next.startsWith(this.stream.text)
+          ? next
+          : "";
+      if (extended.length > this.stream.text.length) {
+        this.write(extended);
       }
       const content = (payload.message as { content?: unknown })?.content;
       if (Array.isArray(content)) {
-        const images = openClawMessageText({ content: content.filter((p) => p?.type === "image") });
-        if (images && !this.stream.text.includes(images.trim())) {
-          this.stream.append(images);
+        const missingImages = content
+          .filter((p) => p?.type === "image")
+          .map((p) => openClawMessageText({ content: [p] }))
+          .filter((img) => img && !this.stream.text.includes(img.trim()))
+          .join("");
+        if (missingImages) {
+          this.stream.append(missingImages);
           if (this.currentSegmentIndex !== undefined)
             this.runSegments[this.currentSegmentIndex] = this.stream.text;
           if (this.itemId) {

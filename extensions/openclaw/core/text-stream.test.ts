@@ -310,4 +310,69 @@ describe("OpenClaw text projections", () => {
     text.assistant({ itemId: "a2", text: "First paragraph.", replace: true });
     expect(transcript(events)).toEqual(["First paragraph.", ""]);
   });
+
+  it("reconciles replace:true chat mirror, late cumulative item updates, repeated-prefix final, chat+delta adoption, terminal preamble retraction, and multi-image finals", () => {
+    // S1: replace:true chat mirror of a completed preamble
+    const s1: ChatEvent[] = [];
+    const t1 = new OpenClawText("s1", (e) => s1.push(e));
+    t1.preamble("p1", "Checking synthetic fixture.", true);
+    t1.chat({ deltaText: "Checking synthetic fixture.", replace: true }, true);
+    expect(transcript(s1)).toEqual(["Checking synthetic fixture."]);
+
+    // S2: late cumulative update on an item whose prefix was stripped
+    const s2: ChatEvent[] = [];
+    const t2 = new OpenClawText("s2", (e) => s2.push(e));
+    t2.assistant({ itemId: "a1", text: "First paragraph." });
+    t2.assistant({ itemId: "a2", text: "First paragraph.\n\nSecond paragraph." });
+    t2.boundary();
+    t2.assistant({
+      itemId: "a2",
+      text: "First paragraph.\n\nSecond paragraph. More detail.",
+    });
+    expect(transcript(s2)).toEqual(["First paragraph.", "Second paragraph. More detail."]);
+
+    // S5: final extends active item that legitimately repeats earlier text
+    const s5: ChatEvent[] = [];
+    const t5 = new OpenClawText("s5", (e) => s5.push(e));
+    t5.assistant({ itemId: "a1", text: "Checking the index." });
+    t5.boundary();
+    t5.assistant({ itemId: "a2", text: "Checking the index." });
+    t5.chat({ message: { content: "Checking the index. Done." } }, true);
+    expect(transcript(s5)).toEqual(["Checking the index.", "Checking the index. Done."]);
+
+    // N1: ID-less assistant delta after chat snapshot preserves prefix
+    const n1: ChatEvent[] = [];
+    const t3 = new OpenClawText("n1", (e) => n1.push(e));
+    t3.chat({ message: { content: "Checking" } });
+    t3.assistant({ delta: " the index." });
+    expect(transcript(n1)).toEqual(["Checking the index."]);
+
+    // N2: terminal preamble retraction replaces earlier text
+    const n2: ChatEvent[] = [];
+    const t4 = new OpenClawText("n2", (e) => n2.push(e));
+    t4.preamble("p1", "Checking every index.", false);
+    t4.preamble("p1", "Checking", true);
+    expect(transcript(n2)).toEqual(["Checking"]);
+
+    // N3: final snapshot with two images separated by text does not duplicate images
+    const n3: ChatEvent[] = [];
+    const t6 = new OpenClawText("n3", (e) => n3.push(e));
+    t6.assistant({ itemId: "a1", text: "Here are two charts:" });
+    t6.chat(
+      {
+        message: {
+          content: [
+            { type: "text", text: "Here are two charts:" },
+            { type: "image", url: "https://example.test/1.png", alt: "One" },
+            { type: "text", text: "Between them." },
+            { type: "image", url: "https://example.test/2.png", alt: "Two" },
+          ],
+        },
+      },
+      true,
+    );
+    const out = transcript(n3).join("\n");
+    expect(out.match(/1\.png/g)).toHaveLength(1);
+    expect(out.match(/2\.png/g)).toHaveLength(1);
+  });
 });

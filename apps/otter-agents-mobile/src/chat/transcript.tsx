@@ -607,7 +607,7 @@ export function AssistantTurn({
       ) : (
         replies
       )}
-      {live && !work.length ? <TypingBubble /> : null}
+      {row.working && !work.length ? <TypingBubble /> : null}
       {turn.error ? (
         <Failure error={turn.error} name={name} retry={row.retry} turnId={turn.id} />
       ) : null}
