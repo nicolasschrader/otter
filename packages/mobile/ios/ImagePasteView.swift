@@ -58,15 +58,34 @@ final class ImagePasteView: ExpoView, UITextPasteDelegate {
       return
     }
     item.setNoResult()
+    attach([provider])
+  }
+
+  // UITextView offers no Paste for a clipboard without text, whatever its paste configuration:
+  // the menu and ⌘V look further up the responder chain, and find it here.
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    if action == #selector(paste(_:)) {
+      return textView?.isFirstResponder == true && UIPasteboard.general.hasImages
+    }
+    return super.canPerformAction(action, withSender: sender)
+  }
+
+  override func paste(_ sender: Any?) {
+    attach(UIPasteboard.general.itemProviders.filter(ChatImages.isImage))
+  }
+
+  private func attach(_ providers: [NSItemProvider]) {
     Task { @MainActor [weak self] in
-      let file: [String: Any]
-      do {
-        file = try await ChatImages.file(from: provider)
-      } catch {
-        self?.onPasteFailed.callAsFunction(["message": error.localizedDescription])
-        return
+      for provider in providers {
+        let file: [String: Any]
+        do {
+          file = try await ChatImages.file(from: provider)
+        } catch {
+          self?.onPasteFailed.callAsFunction(["message": error.localizedDescription])
+          return
+        }
+        self?.onPasteImage.callAsFunction(file)
       }
-      self?.onPasteImage.callAsFunction(file)
     }
   }
 
