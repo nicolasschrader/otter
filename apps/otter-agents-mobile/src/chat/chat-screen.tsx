@@ -599,7 +599,7 @@ const unchanged = (a: ItemProps, b: ItemProps) => {
     a.canFork === b.canFork &&
     a.onFork === b.onFork &&
     (r.kind === "message" && s.kind === "message"
-      ? r.waiting === s.waiting && r.steered === s.steered
+      ? r.waiting === s.waiting && r.compaction === s.compaction && r.steered === s.steered
       : r.kind === "reply" &&
         s.kind === "reply" &&
         r.live === s.live &&

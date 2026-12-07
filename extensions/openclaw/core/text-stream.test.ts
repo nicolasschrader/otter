@@ -264,4 +264,50 @@ describe("OpenClaw text projections", () => {
       "All batches complete.",
     ]);
   });
+
+  it("buffers partial chat mirrors of a completed preamble without leaving fragments", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.preamble("p1", "Checking synthetic fixture.", true);
+    text.chat({ message: { content: "Checking" } });
+    text.chat({ message: { content: "Checking synthetic fixture." } }, true);
+    expect(transcript(events)).toEqual(["Checking synthetic fixture."]);
+  });
+
+  it("updates the adopted emitted id on late updates after preamble adopts chat text", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.chat({ message: { content: "Checking" } });
+    text.preamble("p1", "Checking synthetic", true);
+    text.boundary();
+    text.preamble("p1", "Checking synthetic fixture.", true);
+    expect(transcript(events)).toEqual(["Checking synthetic fixture."]);
+  });
+
+  it("keeps distinct completed preambles with identical text as separate items", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.preamble("p1", "Checking status.", true);
+    text.preamble("p2", "Checking status.", true);
+    expect(transcript(events)).toEqual(["Checking status.", "Checking status."]);
+  });
+
+  it("applies a final chat snapshot that extends the active assistant item", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.preamble("p1", "Checking the index.", true);
+    text.boundary();
+    text.assistant({ itemId: "a1", text: "The index" });
+    text.chat({ message: { content: "Checking the index.\n\nThe index is up to date." } }, true);
+    expect(transcript(events)).toEqual(["Checking the index.", "The index is up to date."]);
+  });
+
+  it("clears the current item when an explicit cumulative replace retracts the new suffix", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.assistant({ itemId: "a1", text: "First paragraph." });
+    text.assistant({ itemId: "a2", text: "First paragraph.\n\nTemporary suffix." });
+    text.assistant({ itemId: "a2", text: "First paragraph.", replace: true });
+    expect(transcript(events)).toEqual(["First paragraph.", ""]);
+  });
 });
