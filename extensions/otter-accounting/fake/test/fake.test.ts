@@ -135,7 +135,7 @@ describe("the made-up Otter Accounting", () => {
       "Enable Banking application first",
     );
     expect(
-      await accounting.setBankApplication(PERSONAL, {
+      await accounting.setBankApplication({
         appId: "made-up-application",
         privateKey: `-----BEGIN PRIVATE KEY-----${"k".repeat(300)}-----END PRIVATE KEY-----`,
       }),
@@ -155,7 +155,11 @@ describe("the made-up Otter Accounting", () => {
     expect(await after()).toBe(before.entryCount + 2);
     await accounting.syncFeeds(PERSONAL);
     expect(await after()).toBe(before.entryCount + 2);
-    expect(await accounting.disconnectBank(PERSONAL, made.feeds[0]!.id)).toEqual([]);
+    // Brought once, it serves every workspace the account owns; taken away, its connections end.
+    expect((await accounting.banks("ws-holding", "BE")).length).toBeGreaterThan(0);
+    expect(await accounting.removeBankApplication()).toMatchObject({ appId: null });
+    expect(await accounting.feeds(PERSONAL)).toEqual([]);
+    await expect(accounting.banks("ws-holding", "BE")).rejects.toThrow("application first");
   });
 
   it("keeps a proof once, on its entry, and opens its file", async () => {

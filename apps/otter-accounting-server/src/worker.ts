@@ -12,15 +12,23 @@ import {
   updateWorkspaceSchema,
   type Actor,
   type ApiError,
+  type BankApplication,
   type Proof,
   type Workspace,
 } from "@otter/contracts/accounting";
+import { LedgerError, acceptBankApplication, type StoredBankApplication } from "@otter/ledger";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
 
 import * as directory from "./directory.ts";
-import { CALLBACK_PATH, CONTEXT_HEADER, WorkspaceLedger, type LedgerContext } from "./workspace.ts";
+import {
+  CALLBACK_PATH,
+  CONTEXT_HEADER,
+  WorkspaceLedger,
+  bankHost,
+  type LedgerContext,
+} from "./workspace.ts";
 
 export { WorkspaceLedger };
 
@@ -134,6 +142,45 @@ api.use("*", async (c, next) => {
   if (!actor) throw error(401, "unauthorized", "Not signed in.");
   c.set("actor", actor);
   await next();
+});
+
+const applicationOf = (env: Env, kept: StoredBankApplication | null): BankApplication => ({
+  appId: kept?.appId ?? null,
+  redirectUrl: bankHost(env).redirectUrl,
+});
+
+/** The account's own Enable Banking application: one, for every workspace it owns. */
+api.get("/bank", async (c) =>
+  c.json({
+    data: applicationOf(c.env, await directory.bankApplication(c.env.DB, c.var.actor.id)),
+  }),
+);
+
+api.put("/bank", async (c) => {
+  const accepted = await acceptBankApplication(
+    bankHost(c.env),
+    c.var.actor.id,
+    await c.req.json().catch(() => null),
+  ).catch((failure: unknown) => {
+    if (failure instanceof LedgerError) throw error(failure.status, failure.code, failure.message);
+    if (failure instanceof ZodError) throw failure;
+    throw error(503, "unavailable", failure instanceof Error ? failure.message : "Try again.");
+  });
+  await directory.setBankApplication(c.env.DB, accepted);
+  return c.json({ data: applicationOf(c.env, accepted) });
+});
+
+/** Taking it away ends every connection made with it, in each workspace the account owns. */
+api.delete("/bank", async (c) => {
+  const kept = await directory.bankApplication(c.env.DB, c.var.actor.id);
+  if (kept) {
+    for (const id of await directory.ownedWithFeeds(c.env.DB, c.var.actor.id)) {
+      await ledgerOf(c.env, id).endFeeds(kept);
+      await directory.setFeeds(c.env.DB, id, false);
+    }
+    await directory.removeBankApplication(c.env.DB, c.var.actor.id);
+  }
+  return c.json({ data: applicationOf(c.env, null) });
 });
 
 api.get("/workspaces", async (c) =>
@@ -300,8 +347,9 @@ api.all("/workspaces/:id/*", async (c) => {
   const method = c.req.method;
   const body = method === "GET" || method === "DELETE" ? undefined : await c.req.text();
   const connections = path[0] === "feeds" && method !== "GET";
-  // Taking the application away ends every connection made with it.
-  const ended = path[0] === "bank" && method === "DELETE";
+  // What reaches a bank goes through the application of the account that owns the workspace.
+  if (path[0] === "feeds" || path[0] === "banks")
+    context.application = await directory.ownerApplication(c.env.DB, id);
   // Completing a consent is this server's own step, when the bank sends the user back.
   if (connections && path[1] === "complete") throw error(404, "not_found", "No such route.");
   if (connections && path.length === 1 && role !== "viewer") {
@@ -314,7 +362,6 @@ api.all("/workspaces/:id/*", async (c) => {
   }
   const answer = await askLedger(c.env, id, context, { method, body }, url.search);
   if (connections) await noteFeeds(c.env, id, answer);
-  if (ended && answer.ok) await directory.setFeeds(c.env.DB, id, false);
   return answer;
 });
 
@@ -353,6 +400,7 @@ app.get(CALLBACK_PATH, async (c) => {
       role: workspace.role,
       workspace,
       path: ["feeds", "complete"],
+      application: await directory.ownerApplication(c.env.DB, workspace.id),
     },
     { method: "POST", body: JSON.stringify({ ...(consent.request as object), code }) },
   );
@@ -377,7 +425,7 @@ export default {
       (async () => {
         for (const id of await directory.workspacesWithFeeds(env.DB))
           await ledgerOf(env, id)
-            .syncFeeds()
+            .syncFeeds(await directory.ownerApplication(env.DB, id))
             .catch((failure: unknown) => console.error("bank sync", id, failure));
       })(),
     );

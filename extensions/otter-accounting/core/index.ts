@@ -129,9 +129,9 @@ export default {
       ),
     );
     slow("removeProof", (p) => accounting.removeProof(workspace(p), ref(p?.id)));
-    slow("bankApplication", (p) => accounting.bankApplication(workspace(p)));
-    slow("setBankApplication", (p) => accounting.setBankApplication(workspace(p), p?.input));
-    slow("removeBankApplication", (p) => accounting.removeBankApplication(workspace(p)));
+    slow("bankApplication", () => accounting.bankApplication());
+    slow("setBankApplication", (p) => accounting.setBankApplication(p?.input));
+    slow("removeBankApplication", () => accounting.removeBankApplication());
     slow("banks", (p) => {
       if (typeof p?.country !== "string" || !/^[A-Z]{2}$/.test(p.country))
         throw new Error("Choose a country.");

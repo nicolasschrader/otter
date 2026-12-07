@@ -10,10 +10,13 @@ import {
 
 import {
   ConsentExpired,
+  acceptBankApplication,
+  endFeeds,
   handleFeedRequest,
   syncFeeds,
   type BankHost,
   type BankProvider,
+  type StoredBankApplication,
 } from "../feeds.ts";
 import { openLedger } from "../ledger.ts";
 import { memorySql } from "./sqlite.ts";
@@ -63,12 +66,17 @@ function scriptedBank(redirects = false) {
   };
   const host: BankHost = {
     redirectUrl: "https://accounting.example/api/feeds/callback",
-    seal: async (key) => `sealed(${key.length})`,
+    seal: async (owner, key) => `sealed(${owner}, ${key.length})`,
     provider: async () => provider,
   };
   return { bank, provider, host };
 }
 
+const APPLICATION: StoredBankApplication = {
+  appId: "app-robin",
+  sealedKey: "sealed",
+  owner: "robin",
+};
 const KEY = `-----BEGIN PRIVATE KEY-----\n${"k".repeat(300)}\n-----END PRIVATE KEY-----`;
 
 function setup(redirects = false, application = true) {
@@ -76,7 +84,7 @@ function setup(redirects = false, application = true) {
   let now = START;
   const ledger = openLedger(memorySql(), { id: () => `id-${++n}`, now: () => now });
   const scripted = scriptedBank(redirects);
-  if (application) ledger.setBankApplication({ appId: "app-robin", sealedKey: "sealed" });
+  const own: StoredBankApplication | null = application ? APPLICATION : null;
   const call = async <T>(
     method: string,
     path: string[],
@@ -93,6 +101,7 @@ function setup(redirects = false, application = true) {
       workspace: { name: "Personal", kind: "personal", currency: "EUR" },
       state: "state-1",
       now,
+      application: own,
     });
     return answer as { status: number; body: { data: T; error?: { message: string } } };
   };
@@ -184,13 +193,9 @@ describe("connecting a bank", () => {
   });
 });
 
-describe("the workspace's own application", () => {
-  it("is asked for before any bank can be connected", async () => {
+describe("the owner's own application", () => {
+  it("is asked for before any bank can be connected, of whoever can bring it", async () => {
     const { call, ledger, host, time } = setup(false, false);
-    expect((await call("GET", ["bank"])).body.data).toEqual({
-      appId: null,
-      redirectUrl: "https://accounting.example/api/feeds/callback",
-    });
     for (const [method, path] of [
       ["GET", ["banks"]],
       ["POST", ["feeds"]],
@@ -201,44 +206,40 @@ describe("the workspace's own application", () => {
         body: { error: { message: "Add your Enable Banking application first." } },
       });
     }
+    expect((await call("GET", ["banks"], undefined, "editor")).body.error?.message).toBe(
+      "This workspace's owner hasn't added their Enable Banking application yet.",
+    );
     // The schedule has nothing to sync, and says nothing.
-    await syncFeeds(ledger, host, robin, time());
+    await syncFeeds(ledger, host, null, robin, time());
   });
 
-  it("is kept once Enable Banking accepts it, its key sealed and never given back", async () => {
-    const { bank, call, ledger } = setup(false, false);
+  it("is accepted once Enable Banking takes it, its key sealed for the account that brings it", async () => {
+    const { bank, host } = setup(false, false);
     bank.refuses = true;
-    const refused = await call("PUT", ["bank"], { appId: "app-robin-1", privateKey: KEY });
-    expect(refused).toMatchObject({
-      status: 400,
-      body: {
-        error: { message: "Enable Banking didn't accept that application. Unknown application." },
-      },
-    });
-    expect(ledger.bankApplication()).toBeNull();
-
+    await expect(
+      acceptBankApplication(host, "robin", { appId: "app-robin-1", privateKey: KEY }),
+    ).rejects.toThrow("Enable Banking didn't accept that application. Unknown application.");
     bank.refuses = false;
-    const kept = await call("PUT", ["bank"], { appId: "app-robin-1", privateKey: KEY });
-    expect(kept.body.data).toMatchObject({ appId: "app-robin-1" });
-    expect(JSON.stringify(kept.body)).not.toContain("kkkk");
-    expect(ledger.bankApplication()).toEqual({
+    expect(
+      await acceptBankApplication(host, "robin", { appId: "app-robin-1", privateKey: KEY }),
+    ).toEqual({
       appId: "app-robin-1",
-      sealedKey: `sealed(${KEY.length})`,
+      sealedKey: `sealed(robin, ${KEY.length})`,
+      owner: "robin",
     });
-    expect((await call("GET", ["banks"])).status).toBe(200);
+    await expect(
+      acceptBankApplication(host, "robin", { appId: "x", privateKey: "" }),
+    ).rejects.toThrow();
   });
 
-  it("is the owner's to set, and taking it away ends every connection made with it", async () => {
-    const { bank, call, ledger, entries } = setup();
-    expect(
-      (await call("PUT", ["bank"], { appId: "app-other", privateKey: KEY }, "editor")).status,
-    ).toBe(403);
+  it("ends every connection made with it when it goes, and keeps their entries", async () => {
+    const { bank, call, ledger, host, entries } = setup();
     bank.booked = [
       { bookedOn: "2026-05-30", amountMinor: -42_10, description: "DELHAIZE", externalId: "r" },
     ];
     await call("POST", ["feeds"], { bank: { name: "N26", country: "DE" } });
     expect(ledger.feeds()).toHaveLength(1);
-    expect((await call("DELETE", ["bank"])).body.data).toMatchObject({ appId: null });
+    await endFeeds(ledger, host, APPLICATION);
     expect(bank.ended).toEqual(["session-1"]);
     expect(ledger.feeds()).toEqual([]);
     expect(entries()).toHaveLength(1);
@@ -257,8 +258,8 @@ describe("syncing", () => {
     const { bank, ledger, host, entries, later, time } = await connected();
     later(6 * 60 * 60_000);
     bank.booked.push(line("2026-06-01", -3_50, "Coffee", "ref-3"));
-    await syncFeeds(ledger, host, robin, time());
-    await syncFeeds(ledger, host, robin, time());
+    await syncFeeds(ledger, host, APPLICATION, robin, time());
+    await syncFeeds(ledger, host, APPLICATION, robin, time());
     expect(bank.asked.slice(1)).toEqual([
       { from: "2026-05-25", first: false },
       { from: "2026-05-25", first: false },
@@ -276,11 +277,11 @@ describe("syncing", () => {
       error: "The bank didn't answer.",
     });
     bank.failure = new ConsentExpired("N26 asks you to connect again.");
-    await syncFeeds(ledger, host, robin, time());
+    await syncFeeds(ledger, host, APPLICATION, robin, time());
     expect(ledger.feeds()[0]).toMatchObject({ status: "expired" });
     // An expired consent isn't tried again until it's given again.
     const asked = bank.asked.length;
-    await syncFeeds(ledger, host, robin, time());
+    await syncFeeds(ledger, host, APPLICATION, robin, time());
     expect(bank.asked).toHaveLength(asked);
 
     bank.failure = null;
@@ -310,6 +311,7 @@ describe("syncing", () => {
       workspace: { name: "Personal", kind: "personal" as const, currency: "EUR" },
       state: "s",
       now: START,
+      application: APPLICATION,
     };
     expect((await handleFeedRequest(ledger, host, request))?.status).toBe(403);
     expect(await handleFeedRequest(ledger, host, { ...request, path: ["entries"] })).toBeNull();

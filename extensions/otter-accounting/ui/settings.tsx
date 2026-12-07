@@ -6,7 +6,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { accountingApi, type Workspace } from "../shared/api";
 import { locationOf } from "../shared/filters";
-import { errorText, useAccountingStatus, useWorkspaces } from "../shared/hooks";
+import { errorText, useAccountingStatus, useBankApplication, useWorkspaces } from "../shared/hooks";
 import { openDialog } from "./actions";
 
 const KIND_TEXT: Record<Workspace["kind"], string> = {
@@ -23,6 +23,7 @@ export function OtterAccountingSettingsPane() {
   const status = useAccountingStatus();
   const connected = status.data?.connected === true;
   const workspaces = useWorkspaces(connected);
+  const application = useBankApplication(connected);
   const navigate = useNavigate();
   const openWorkspace = useOpenWorkspace();
 
@@ -56,62 +57,84 @@ export function OtterAccountingSettingsPane() {
     );
 
   return (
-    <SettingsSection
-      title="Workspaces"
-      description="Each has its own accounts, ledger, categories and exports. Nothing in one counts in another."
-    >
-      {(workspaces.data ?? []).map((workspace) => (
+    <>
+      <SettingsSection
+        title="Bank connections"
+        description="Banks are reached through Enable Banking, a licensed service, as an application that is yours: free for your own accounts. Set it up once, for every workspace you own."
+      >
         <SettingsRow
-          key={workspace.id}
-          title={workspace.name}
-          description={`${KIND_TEXT[workspace.kind]} · ${ROLE_TEXT[workspace.role]}`}
+          title="Your Enable Banking application"
+          description={
+            application.data?.appId
+              ? `Set: ${application.data.appId}`
+              : "Not set up yet. Connect bank asks for it too."
+          }
           control={
-            <div className="flex items-center gap-1.5">
-              <Button size="sm" variant="ghost-muted" onClick={() => save(workspace)}>
-                Export
-              </Button>
-              {workspace.role === "owner" ? (
-                <Button
-                  size="sm"
-                  variant="ghost-muted"
-                  onClick={() => openDialog({ type: "workspace", workspace })}
-                >
-                  Rename
-                </Button>
-              ) : null}
-              <Button
-                size="sm"
-                onClick={() => openWorkspace("accounting", { location: locationOf(workspace.id) })}
-              >
-                Open
-              </Button>
-            </div>
+            <Button size="sm" onClick={() => openDialog({ type: "bankApplication" })}>
+              {application.data?.appId ? "Change…" : "Set up…"}
+            </Button>
           }
         />
-      ))}
-      {workspaces.error && !workspaces.data ? (
-        <SettingsRow
-          title="Accounting can't be reached"
-          description={errorText(workspaces.error)}
-        />
-      ) : null}
-      <SettingsRow
-        title="New workspace"
-        description="For a company you hold, a flat you share, a project."
-        control={
-          <Button
-            size="sm"
-            onClick={() =>
-              openDialog({
-                type: "workspace",
-                onCreated: (id) => openWorkspace("accounting", { location: id }),
-              })
+      </SettingsSection>
+      <SettingsSection
+        title="Workspaces"
+        description="Each has its own accounts, ledger, categories and exports. Nothing in one counts in another."
+      >
+        {(workspaces.data ?? []).map((workspace) => (
+          <SettingsRow
+            key={workspace.id}
+            title={workspace.name}
+            description={`${KIND_TEXT[workspace.kind]} · ${ROLE_TEXT[workspace.role]}`}
+            control={
+              <div className="flex items-center gap-1.5">
+                <Button size="sm" variant="ghost-muted" onClick={() => save(workspace)}>
+                  Export
+                </Button>
+                {workspace.role === "owner" ? (
+                  <Button
+                    size="sm"
+                    variant="ghost-muted"
+                    onClick={() => openDialog({ type: "workspace", workspace })}
+                  >
+                    Rename
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    openWorkspace("accounting", { location: locationOf(workspace.id) })
+                  }
+                >
+                  Open
+                </Button>
+              </div>
             }
-          >
-            New workspace…
-          </Button>
-        }
-      />
-    </SettingsSection>
+          />
+        ))}
+        {workspaces.error && !workspaces.data ? (
+          <SettingsRow
+            title="Accounting can't be reached"
+            description={errorText(workspaces.error)}
+          />
+        ) : null}
+        <SettingsRow
+          title="New workspace"
+          description="For a company you hold, a flat you share, a project."
+          control={
+            <Button
+              size="sm"
+              onClick={() =>
+                openDialog({
+                  type: "workspace",
+                  onCreated: (id) => openWorkspace("accounting", { location: id }),
+                })
+              }
+            >
+              New workspace…
+            </Button>
+          }
+        />
+      </SettingsSection>
+    </>
   );
 }

@@ -18,11 +18,14 @@ import {
   type Workspace,
 } from "@otter/contracts/accounting";
 import {
+  acceptBankApplication,
+  endFeeds,
   handleFeedRequest,
   handleLedgerRequest,
   openLedger,
   type BankHost,
   type BankProvider,
+  type StoredBankApplication,
   type Ledger,
   type Sql,
   type SqlRow,
@@ -39,7 +42,8 @@ const ROBIN = { id: "demo-user", name: "Robin Otter" };
 
 /** `n` names the workspace's tables: every made-up ledger is in the one database. */
 type Listed = Omit<Workspace, "role"> & { n: number };
-type State = { version: number; next: number; workspaces: Listed[] };
+/** `application`: the made-up account's Enable Banking application, once it brings one. */
+type State = { version: number; next: number; workspaces: Listed[]; application?: string };
 
 let platform: Platform;
 let state: State | null = null;
@@ -533,6 +537,9 @@ const madeUpBank: BankProvider = {
   endConsent: async () => {},
 };
 
+const applicationOf = (s: State, owner: string): StoredBankApplication | null =>
+  s.application ? { appId: s.application, sealedKey: "made-up", owner } : null;
+
 /** Any application is accepted, and none is asked of Enable Banking: the bank is made up. */
 const madeUpHost: BankHost = {
   redirectUrl: `${DEFAULT_API_URL}/api/feeds/callback`,
@@ -558,6 +565,22 @@ async function answer(
   const user = getOtterUser();
   if (!user || !headers.get("authorization")) return fail(401, "unauthorized", "Not signed in.");
   const actor = { id: user.id, name: user.name ?? user.email };
+  if (url.pathname === `/api/${API_VERSION}/bank`) {
+    const s = await load();
+    if (method === "PUT")
+      try {
+        s.application = (await acceptBankApplication(madeUpHost, user.id, body)).appId;
+      } catch (error) {
+        return fail(400, "invalid", error instanceof Error ? error.message : "Invalid request.");
+      }
+    if (method === "DELETE") {
+      const kept = applicationOf(s, user.id);
+      if (kept) for (const w of s.workspaces) await endFeeds(ledgerOf(w.n), madeUpHost, kept);
+      delete s.application;
+    }
+    if (method !== "GET") await save();
+    return json({ data: { appId: s.application ?? null, redirectUrl: madeUpHost.redirectUrl } });
+  }
   const base = `/api/${API_VERSION}/workspaces`;
   if (!url.pathname.startsWith(base)) return fail(404, "not_found", "No such route.");
   const s = await load();
@@ -625,6 +648,7 @@ async function answer(
       ...asked,
       state: "made-up",
       now: Date.now(),
+      application: applicationOf(s, user.id),
     })) ?? handleLedgerRequest(ledgerOf(workspace.n), asked);
   if ("file" in answered)
     return new Response(answered.file.text, {

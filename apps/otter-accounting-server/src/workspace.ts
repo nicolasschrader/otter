@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  endFeeds,
   handleFeedRequest,
   handleLedgerRequest,
   openLedger,
@@ -8,6 +9,7 @@ import {
   type BankProvider,
   type LedgerRequest,
   type SqlRow,
+  type StoredBankApplication,
 } from "@otter/ledger";
 
 import { enableBanking } from "./enable-banking.ts";
@@ -20,6 +22,8 @@ import type { Env } from "./worker.ts";
  */
 export type LedgerContext = Pick<LedgerRequest, "actor" | "role" | "workspace" | "path"> & {
   state?: string;
+  /** The application of the account that owns the workspace, for what reaches a bank. */
+  application?: StoredBankApplication | null;
 };
 export const CONTEXT_HEADER = "x-otter-ledger";
 
@@ -31,17 +35,17 @@ export const CONTEXT_HEADER = "x-otter-ledger";
 export const CALLBACK_PATH = "/api/feeds/callback";
 
 /**
- * Bank connections as each workspace's own Enable Banking application: its owner brings it, its
- * key is sealed for this workspace alone, and no application of Otterware's stands in.
+ * Bank connections as an Otter account's own Enable Banking application: they bring it, its key
+ * is sealed for that account alone, and no application of Otterware's stands in.
  */
-function bankHost(env: Env, owner: string): BankHost {
+export function bankHost(env: Env): BankHost {
   let made: { sealedKey: string; provider: BankProvider } | null = null;
   const redirectUrl = `${env.PUBLIC_URL}${CALLBACK_PATH}`;
   return {
     redirectUrl,
-    seal: (privateKey) => seal(env.SECRETS_KEY, owner, privateKey),
+    seal: (owner, privateKey) => seal(env.SECRETS_KEY, owner, privateKey),
     // Kept while the key is the same: the provider signs a token it then reuses.
-    async provider({ appId, sealedKey }) {
+    async provider({ appId, sealedKey, owner }) {
       if (made?.sealedKey !== sealedKey)
         made = {
           sealedKey,
@@ -68,7 +72,7 @@ export class WorkspaceLedger extends DurableObject<Env> {
       run: (query, ...params) => void storage.sql.exec(query, ...params),
       atomic: (work) => storage.transactionSync(work),
     });
-    this.bank = bankHost(env, ctx.id.toString());
+    this.bank = bankHost(env);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -86,6 +90,7 @@ export class WorkspaceLedger extends DurableObject<Env> {
         ...asked,
         state: context.state ?? "",
         now: Date.now(),
+        application: context.application ?? null,
       })) ?? handleLedgerRequest(this.ledger, asked);
     if ("file" in answer)
       return new Response(answer.file.text, {
@@ -101,10 +106,20 @@ export class WorkspaceLedger extends DurableObject<Env> {
     });
   }
 
-  /** The schedule's sync of every connection here. Answers how many there are. */
-  async syncFeeds(): Promise<number> {
-    await syncFeeds(this.ledger, this.bank, { id: "bank-sync", name: "Bank sync" }, Date.now());
-    return this.ledger.feeds().length;
+  /** The schedule's sync of every connection here, through the owner's application. */
+  async syncFeeds(application: StoredBankApplication | null): Promise<void> {
+    await syncFeeds(
+      this.ledger,
+      this.bank,
+      application,
+      { id: "bank-sync", name: "Bank sync" },
+      Date.now(),
+    );
+  }
+
+  /** The owner's application is going: its connections here end with it. */
+  async endFeeds(application: StoredBankApplication): Promise<void> {
+    await endFeeds(this.ledger, this.bank, application);
   }
 
   /** The workspace was deleted: its ledger goes, all of it. */

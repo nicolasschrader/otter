@@ -281,15 +281,16 @@ no sign-in of its own (the relay trades the Otter session for Accounting's).
   must add up to the amount; what the bank said (counterparty, their account, reference, value
   date, the statement it came from and that statement's own row); and its history.
 - **Bank connections.** Banks are reached through Enable Banking, a licensed service, as an
-  application that is the workspace owner's own: free for their own accounts, and no application
-  of Otter's stands in. The first Connect bank asks for it: sign up there, add an application
-  with the redirect URL shown, add your own accounts to it, and bring its ID and private key
-  (pasted, or its .pem file). The key is checked with Enable Banking, kept sealed on the server
-  for that workspace (it syncs with nobody there), and never shown again; it can be replaced, or
-  removed, which ends every connection made with it. Then Connect bank (the sidebar, an
-  account's More menu) lists a country's
-  banks; picking one opens the bank itself, where you sign in and allow Otter to read the
-  account, and the dialog closes when it's done. Read only: balances and transactions, never
+  application that is your own: free for your own accounts, and no application of Otter's stands
+  in. It is set up once for your Otter account, in Settings → Accounting or at your first Connect
+  bank, and every workspace you own uses it: sign up there, add an application with the redirect
+  URL shown, add your own accounts to it, and bring its ID and private key (pasted, or its .pem
+  file). The key is checked with Enable Banking, kept sealed on the server (it syncs with nobody
+  there), and never shown again; it can be replaced, or removed, which ends every connection
+  made with it. A workspace someone shared with you connects through its owner's application,
+  and says so when they haven't set one up. Then Connect bank (the sidebar, an account's More
+  menu) lists a country's banks; picking one opens the bank itself, where you sign in and allow
+  Otter to read the account, and the dialog closes when it's done. Read only: balances and transactions, never
   payments, and the bank's sign-in is never Otter's to see. The bank account feeds the ledger
   account with its IBAN, or a new one, with as much history as the bank gives; after that it is
   synced four times a day, each sync asking again for the last week so nothing booked late is
