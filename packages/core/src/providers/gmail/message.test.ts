@@ -45,6 +45,26 @@ describe("Gmail getMessage", () => {
     reply = { status: 400, body: { error: { code: 400, message: "Invalid id value" } } };
     expect(errorKind(await failure())).toBeNull();
   });
+
+  it("stops reading an opened message at its deadline", async () => {
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) =>
+          init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
+        ),
+    );
+    const deadline = new AbortController();
+    const steps: string[] = [];
+    const opening = getMessage("me@example.com", "18f0", {
+      signal: deadline.signal,
+      mark: (step) => steps.push(step),
+    }).catch((err: unknown) => err);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    expect(errorKind(await opening)).toBe("network");
+    expect(steps).toEqual(["queued", "signedIn"]);
+  });
 });
 
 describe("Gmail mapMessageSummary", () => {

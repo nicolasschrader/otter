@@ -1,0 +1,93 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { setPlatform, type Platform } from "../../platform.ts";
+import { closeImap, withImap } from "./connection.ts";
+
+const clients: { isOpen: boolean; close: () => void }[] = [];
+
+vi.mock("../../protocols/index.ts", async (actual) => ({
+  ...(await actual<object>()),
+  connectImap: async () => {
+    const client = {
+      isOpen: true,
+      enable: async () => {},
+      logout: async () => client.close(),
+      close: () => void (client.isOpen = false),
+    };
+    clients.push(client);
+    return client;
+  },
+}));
+vi.mock("../../services/account-store.ts", () => ({
+  getAccount: async () => ({
+    email: "me@example.test",
+    imap: { username: "me", imap: { host: "imap.example.test" }, smtp: {} },
+  }),
+}));
+vi.mock("../../services/imap-passwords.ts", () => ({
+  getImapPassword: () => "password",
+  setAsideImapPassword: () => {},
+}));
+
+const ME = "imap:me@example.test";
+let resume: () => void;
+
+beforeEach(() => {
+  clients.length = 0;
+  setPlatform({
+    asyncContext: () => ({
+      run: (_value: unknown, fn: () => unknown) => fn(),
+      get: () => undefined,
+    }),
+    onResume: (listener: () => void) => {
+      resume = listener;
+      return () => {};
+    },
+  } as unknown as Platform);
+});
+
+afterEach(() => closeImap(ME));
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("an IMAP account's command connection", () => {
+  it("puts what the user opened first, when nothing tells sync from the user", async () => {
+    const order: string[] = [];
+    let finishFirst!: () => void;
+    const first = withImap(ME, () => new Promise<void>((done) => (finishFirst = done)));
+    await settle();
+    const queued = ["sync 1", "sync 2"].map((name) =>
+      withImap(ME, async () => void order.push(name)),
+    );
+    const opened = withImap(ME, async () => void order.push("opened"), {
+      opened: { signal: new AbortController().signal, mark: () => {} },
+    });
+    finishFirst();
+    await Promise.all([first, opened, ...queued]);
+    expect(order).toEqual(["opened", "sync 1", "sync 2"]);
+  });
+
+  it("starts over on a new connection once the app comes back", async () => {
+    await withImap(ME, async () => {});
+    expect(clients).toHaveLength(1);
+    resume();
+    expect(clients[0]!.isOpen).toBe(false);
+    await withImap(ME, async () => {});
+    expect(clients).toHaveLength(2);
+    expect(clients[1]!.isOpen).toBe(true);
+  });
+
+  it("gives up on an opened message whose deadline passed while it waited", async () => {
+    let finishFirst!: () => void;
+    const first = withImap(ME, () => new Promise<void>((done) => (finishFirst = done)));
+    await settle();
+    const deadline = new AbortController();
+    const read = vi.fn(async () => {});
+    const opened = withImap(ME, read, { opened: { signal: deadline.signal, mark: () => {} } });
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    finishFirst();
+    await first;
+    await expect(opened).rejects.toThrow("timed out");
+    expect(read).not.toHaveBeenCalled();
+  });
+});

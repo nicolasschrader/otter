@@ -7,15 +7,15 @@
  *
  * Graph limits each app to 4 requests in flight per mailbox (and 10,000 per
  * 10 minutes), answering 429 with Retry-After past them. Requests take turns
- * per mailbox like IMAP's commands do: what the user just did first, then
- * sync, backfill and offline downloads. Background work waits out a 429; the
- * user's own requests retry a few times, then fail.
+ * per mailbox like IMAP's commands do: the message the user opened first,
+ * then what they just did, sync, backfill and offline downloads. Background
+ * work waits out a 429; the user's own requests retry a few times, then fail.
  */
 
 import { OUTLOOK_SIGNED_OUT_MESSAGE } from "../../microsoft.ts";
 import { platform, type AsyncContext } from "../../platform.ts";
-import { requestTimeout } from "../../pool.ts";
-import type { ErrorKind, Lane } from "../provider.ts";
+import { requestTimeout, throwIfAborted } from "../../pool.ts";
+import type { ErrorKind, Lane, Opened } from "../provider.ts";
 
 export const GRAPH = "https://graph.microsoft.com/v1.0";
 export const GRAPH_BETA = "https://graph.microsoft.com/beta";
@@ -108,10 +108,10 @@ export function describeError(err: unknown): string {
 
 let tierContext: AsyncContext<Lane> | null = null;
 export const tier = (): AsyncContext<Lane> => (tierContext ??= platform().asyncContext<Lane>());
-const RANK = { user: 0, sync: 1, backfill: 2, prefetch: 3 } as const;
+const RANK = { opened: 0, user: 1, sync: 2, backfill: 3, prefetch: 4 } as const;
 
 // Background work leaves one slot free, so what the user opens (a calendar, a message) never waits on sync.
-const limitFor = (rank: number) => (rank === RANK.user ? MAX_IN_FLIGHT : MAX_IN_FLIGHT - 1);
+const limitFor = (rank: number) => (rank <= RANK.user ? MAX_IN_FLIGHT : MAX_IN_FLIGHT - 1);
 
 type Slots = { inFlight: number; waiting: { rank: number; start: () => void }[] };
 const slots = new Map<string, Slots>();
@@ -120,11 +120,11 @@ const cooldownUntil = new Map<string, number>();
 export const isCoolingDown = (accountId: string): boolean =>
   Date.now() < (cooldownUntil.get(accountId) ?? 0);
 
-async function takeSlot(accountId: string): Promise<() => void> {
+async function takeSlot(accountId: string, opened: boolean): Promise<() => void> {
   let s = slots.get(accountId);
   if (!s) slots.set(accountId, (s = { inFlight: 0, waiting: [] }));
   const lane = tier().get();
-  const rank = lane ? RANK[lane] : RANK.user;
+  const rank = opened ? RANK.opened : lane ? RANK[lane] : RANK.user;
   if (lane && isCoolingDown(accountId)) {
     await sleep((cooldownUntil.get(accountId) ?? 0) - Date.now());
   }
@@ -163,6 +163,7 @@ export type GraphInit = {
   headers?: Record<string, string>;
   /** Never repeated: a request that may have taken effect (a send). */
   once?: boolean;
+  opened?: Opened;
 };
 
 const IMMUTABLE_IDS = 'IdType="ImmutableId"';
@@ -178,8 +179,11 @@ async function request<T>(
   retry = 0,
   attempt: { tokenRefreshed?: boolean; transient?: number } = {},
 ): Promise<T> {
+  const { opened } = init;
+  throwIfAborted(opened?.signal);
   const background = tier().get() !== undefined;
-  const release = await takeSlot(accountId);
+  const release = await takeSlot(accountId, opened !== undefined);
+  opened?.mark("queued");
   let timeout: ReturnType<typeof requestTimeout> | undefined;
   try {
     let response: Response;
@@ -187,13 +191,15 @@ async function request<T>(
       const auth = platform().microsoft;
       if (!auth) throw new Error("This app can't sign in to Outlook.");
       const token = await auth.getAccessToken(accountId);
+      opened?.mark("signedIn");
+      throwIfAborted(opened?.signal);
       const body =
         init.body === undefined
           ? undefined
           : typeof init.body === "string"
             ? init.body
             : JSON.stringify(init.body);
-      timeout = requestTimeout(REQUEST_TIMEOUT_MS);
+      timeout = requestTimeout(REQUEST_TIMEOUT_MS, opened?.signal);
       response = await fetch(path.startsWith("https://") ? path : `${GRAPH}${path}`, {
         method: init.method ?? "GET",
         body,
@@ -215,6 +221,7 @@ async function request<T>(
       throw err;
     }
     release();
+    opened?.mark("answered");
     if (response.ok) return await read(response);
 
     const text = await response.text().catch(() => "");
@@ -257,11 +264,15 @@ export async function graph<T = unknown>(
   });
 }
 
-export async function graphBytes(accountId: string, path: string): Promise<Uint8Array> {
+export async function graphBytes(
+  accountId: string,
+  path: string,
+  init: GraphInit = {},
+): Promise<Uint8Array> {
   return request(
     accountId,
     path,
-    {},
+    init,
     async (response) => new Uint8Array(await response.arrayBuffer()),
   );
 }

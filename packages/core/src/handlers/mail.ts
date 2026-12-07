@@ -41,6 +41,7 @@ import {
   saveAttachment,
 } from "../services/attachment-cache.ts";
 import { proxyRemoteImage } from "../services/image-proxy.ts";
+import { openMessage } from "../services/open-message.ts";
 import { deleteImapPassword } from "../services/imap-passwords.ts";
 import { MAX_ATTACHMENT_TOTAL_BYTES, pickComposeAttachments } from "../services/outgoing.ts";
 import * as mailStore from "../services/mail-store.ts";
@@ -774,25 +775,18 @@ export function registerMailHandlers(): void {
     try {
       const accountId = assertString(p?.accountId, "accountId");
       const messageId = assertString(p?.messageId, "messageId");
-      const cached = mailStore.getMessageDetail(accountId, messageId);
-      if (cached) return cached;
-      const provider = providerFor(accountId);
-      // Deleted or moved elsewhere since the list was cached: gone, not a failure.
-      const detail = await provider.getMessage(accountId, messageId).catch((err: unknown) => {
-        if (provider.errorKind(err) !== "notFound") throw err;
-        return null;
-      });
-      if (!detail) {
-        console.log("[gmail:getMessage] gone", { accountId, messageId });
-        mailSync.forgetMessage(accountId, messageId);
-        return null;
-      }
-      mailStore.upsertMessageDetail(accountId, detail);
-      return detail;
+      return await openMessage(accountId, messageId);
     } catch (err) {
       console.log("[gmail:getMessage] error", { error: String(err) });
       throw err;
     }
+  });
+
+  handle("gmail:getCachedLabelIds", (params: unknown) => {
+    const p = params as Record<string, unknown>;
+    const accountId = assertString(p?.accountId, "accountId");
+    const messageId = assertString(p?.messageId, "messageId");
+    return mailStore.getMessageLabelIds(accountId, messageId);
   });
 
   handle("gmail:getWebLink", async (params: unknown) => {

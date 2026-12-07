@@ -336,6 +336,10 @@ export const mailApi = {
     threads: Array<{ accountId: string; threadId: string; messages: MessageSummary[] }>;
   }> => ipc("gmail:getCachedMessages", params),
 
+  /** Its labels in this device's cache, never asking the mailbox; null: not in the cache. */
+  getCachedLabelIds: (accountId: string, messageId: string): Promise<string[] | null> =>
+    ipc("gmail:getCachedLabelIds", { accountId, messageId }),
+
   /** null: the mailbox no longer has it. */
   getMessage: (accountId: string, messageId: string): Promise<MessageDetail | null> =>
     ipc("gmail:getMessage", { accountId, messageId }),

@@ -35,15 +35,20 @@ async function clearReadAlerts() {
         : entry.id === alerted.accountId,
     );
     if (!account || account.signedOut) continue;
-    const message = await mailApi.getMessage(account.id, alerted.messageId).catch(() => undefined);
-    if (message === undefined) continue;
-    if (
-      message === null ||
-      !message.unread ||
-      message.labelIds.some((label) => label === "TRASH" || label === "SPAM")
-    )
-      await dismissNotificationAsync(notification.request.identifier);
+    // From the cache only: downloading bodies here would hold up the one the user opens.
+    const labels = await mailApi.getCachedLabelIds(account.id, alerted.messageId);
+    const stale = labels
+      ? !labels.includes("UNREAD") || labels.some((label) => label === "TRASH" || label === "SPAM")
+      : await syncedSince(account.id, notification.date);
+    if (stale) await dismissNotificationAsync(notification.request.identifier);
   }
+}
+
+/** A sync that started after the alert came and didn't keep its message: it's gone. */
+async function syncedSince(accountId: string, date: number): Promise<boolean> {
+  const { lastSyncAt } = await mailApi.getSyncStatus(accountId);
+  // Expo gives iOS's in seconds.
+  return lastSyncAt !== null && lastSyncAt > (date < 1e12 ? date * 1000 : date);
 }
 
 /**

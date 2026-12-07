@@ -62,6 +62,43 @@ describe("Graph's requests in flight", () => {
     await Promise.all(sync);
   });
 
+  it("puts what the user opened first, when nothing tells sync from the user", async () => {
+    const opened = { signal: new AbortController().signal, mark: () => {} };
+    const sync = Array.from({ length: 6 }, (_, i) => graph(ME, `/sync/${i}`));
+    await settle();
+    expect(pending).toHaveLength(4);
+
+    const message = graph(ME, "/me/messages/m1", { opened });
+    await settle();
+    pending.shift()!.answer();
+    await settle();
+    expect(pending.at(-1)?.path).toBe("/v1.0/me/messages/m1");
+    pending.at(-1)!.answer();
+    await message;
+
+    while (pending.length) {
+      pending.shift()!.answer();
+      await settle();
+    }
+    await Promise.all(sync);
+  });
+
+  it("gives up on an opened message once its deadline passes", async () => {
+    const deadline = new AbortController();
+    const opened = { signal: deadline.signal, mark: () => {} };
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) =>
+          init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
+        ),
+    );
+    const message = graph(ME, "/me/messages/m1", { opened }).catch((error: unknown) => error);
+    await settle();
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    expect(errorKind(await message)).toBe("network");
+  });
+
   it("lets the user's requests use every slot", async () => {
     void Promise.all(Array.from({ length: 4 }, (_, i) => graph(ME, `/me/events/${i}`)));
     await settle();

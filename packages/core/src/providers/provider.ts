@@ -28,6 +28,17 @@ export interface SyncContext {
 
 export type Lane = "sync" | "backfill" | "prefetch";
 
+/**
+ * A read the user is waiting on: the message they opened. It goes ahead of all
+ * other work on the mailbox, lane or not (the phone and the web have no async
+ * context, so there sync looks like the user too), and gives up when `signal`
+ * aborts. `mark` notes when each step ended, for the log of a slow one.
+ */
+export type Opened = {
+  signal: AbortSignal;
+  mark(step: "queued" | "signedIn" | "answered"): void;
+};
+
 export class SyncCancelled extends Error {
   constructor(accountId: string) {
     super(`sync cancelled: ${accountId} was removed`);
@@ -179,7 +190,7 @@ export interface MailProvider {
 
   listLabels(accountId: string): Promise<MailLabel[]>;
   getSummaries(accountId: string, messageIds: string[]): Promise<MessageSummary[]>;
-  getMessage(accountId: string, messageId: string): Promise<MessageDetail>;
+  getMessage(accountId: string, messageId: string, opened?: Opened): Promise<MessageDetail>;
   getThread?(accountId: string, threadId: string): Promise<MessageDetail[]>;
   /** Where the conversation opens in the provider's own web app; absent: it has none (IMAP). */
   webLink?(accountId: string, threadId: string, messageId: string): Promise<string | null>;

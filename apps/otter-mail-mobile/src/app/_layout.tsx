@@ -5,11 +5,11 @@ import { Spinner } from "@otter/ui-native/components/spinner";
 import { useGlassStackOptions } from "@otter/ui-native/navigation";
 import { useTheme } from "@otter/ui-native/theme";
 import * as Sentry from "@sentry/react-native";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Suspense, use, useEffect } from "react";
-import { View } from "react-native";
+import { AppState, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { coreStarted } from "../core.ts";
@@ -26,6 +26,14 @@ export { ErrorBoundary } from "expo-router";
 export const unstable_settings = { anchor: "index" };
 
 const queries = new QueryClient();
+
+// In front is focused: what went stale refetches on return, and retries wait while the app is away.
+focusManager.setEventListener((setFocused) => {
+  const subscription = AppState.addEventListener("change", (state) =>
+    setFocused(state === "active"),
+  );
+  return () => subscription.remove();
+});
 
 // What was touched, as breadcrumbs for error reports.
 export default Sentry.wrap(RootLayout);

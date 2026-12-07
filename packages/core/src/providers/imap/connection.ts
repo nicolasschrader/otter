@@ -1,15 +1,17 @@
 /**
  * Reaching an account's IMAP and SMTP servers. Each account keeps one command
  * connection, opened when first needed, reused while there's work and logged
- * out after two idle minutes (IDLE has its own, watch.ts). The protocol
- * client runs one command at a time and the selected folder is connection
- * state, so whole operations (select, then fetch) take turns here: what the
- * user just did first, then sync, then offline downloads.
+ * out after two idle minutes or when the app comes back from sleep (IDLE has
+ * its own, watch.ts). The protocol client runs one command at a time and the
+ * selected folder is connection state, so whole operations (select, then
+ * fetch) take turns here: the message the user opened first, then what they
+ * just did, sync, and offline downloads.
  */
 
 import type { ImapSettings } from "@otter/contracts";
 
 import { platform, type AsyncContext } from "../../platform.ts";
+import { throwIfAborted } from "../../pool.ts";
 import {
   connectImap,
   ImapClient,
@@ -21,7 +23,7 @@ import {
 } from "../../protocols/index.ts";
 import { getAccount } from "../../services/account-store.ts";
 import { getImapPassword, setAsideImapPassword } from "../../services/imap-passwords.ts";
-import type { Lane } from "../provider.ts";
+import type { Lane, Opened } from "../provider.ts";
 import { NeedsPassword } from "./sign-in-failure.ts";
 
 const IDLE_CLOSE_MS = 2 * 60_000;
@@ -30,7 +32,7 @@ export type ImapAccess = { settings: ImapSettings; password: string };
 
 let tierContext: AsyncContext<Lane> | null = null;
 export const tier = (): AsyncContext<Lane> => (tierContext ??= platform().asyncContext<Lane>());
-const RANK = { user: 0, sync: 1, backfill: 2, prefetch: 3 } as const;
+const RANK = { opened: 0, user: 1, sync: 2, backfill: 3, prefetch: 4 } as const;
 
 type Connection = {
   client: ImapClient | null;
@@ -40,6 +42,7 @@ type Connection = {
 };
 
 const connections = new Map<string, Connection>();
+let watchingResume = false;
 
 export const failedServer = new WeakMap<object, { host: string; user: string }>();
 
@@ -88,7 +91,21 @@ export async function openImap(accountId: string): Promise<ImapClient> {
   }
 }
 
+/** After the device slept, a kept connection's socket is likely dead: the next command opens a new one. */
+function closeIdleConnections(): void {
+  for (const connection of connections.values()) {
+    if (connection.busy || !connection.client) continue;
+    clearTimeout(connection.idleTimer);
+    connection.client.close();
+    connection.client = null;
+  }
+}
+
 function connectionFor(accountId: string): Connection {
+  if (!watchingResume) {
+    watchingResume = true;
+    platform().onResume(closeIdleConnections);
+  }
   let connection = connections.get(accountId);
   if (!connection) {
     connection = { client: null, busy: false, waiting: [] };
@@ -97,12 +114,12 @@ function connectionFor(accountId: string): Connection {
   return connection;
 }
 
-async function acquire(connection: Connection): Promise<void> {
+async function acquire(connection: Connection, opened: boolean): Promise<void> {
   if (!connection.busy) {
     connection.busy = true;
     return;
   }
-  const rank = RANK[tier().get() ?? "user"];
+  const rank = RANK[opened ? "opened" : (tier().get() ?? "user")];
   await new Promise<void>((start) => {
     const at = connection.waiting.findIndex((w) => w.rank > rank);
     connection.waiting.splice(at < 0 ? connection.waiting.length : at, 0, { rank, start });
@@ -135,14 +152,19 @@ const isConnectionFailure = (err: unknown) =>
 export async function withImap<T>(
   accountId: string,
   fn: (client: ImapClient) => Promise<T>,
-  opts: { retry?: boolean } = {},
+  opts: { retry?: boolean; opened?: Opened } = {},
 ): Promise<T> {
+  const { opened } = opts;
+  throwIfAborted(opened?.signal);
   const connection = connectionFor(accountId);
-  await acquire(connection);
+  await acquire(connection, opened !== undefined);
   clearTimeout(connection.idleTimer);
   try {
+    opened?.mark("queued");
+    throwIfAborted(opened?.signal);
     const reused = connection.client?.isOpen === true;
     if (!reused) connection.client = await openImap(accountId);
+    opened?.mark("signedIn");
     try {
       return await fn(connection.client!);
     } catch (err) {
@@ -218,7 +240,7 @@ export function inFolder<T>(
   accountId: string,
   path: string,
   fn: (client: ImapClient, mailbox: SelectedMailbox) => Promise<T>,
-  opts: { uidValidity?: number; retry?: boolean } = {},
+  opts: { uidValidity?: number; retry?: boolean; opened?: Opened } = {},
 ): Promise<T> {
   return withImap(
     accountId,

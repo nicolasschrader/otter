@@ -2,6 +2,7 @@ import { parseMessage } from "../../protocols/index.ts";
 import { getMessageLabelIds } from "../../services/mail-store.ts";
 import type { MessageDetail, MessageSummary } from "../../types.ts";
 import { formatAddresses, snippetOf } from "../imap/messages.ts";
+import type { Opened } from "../provider.ts";
 import { labelsFor, stillInMailbox } from "./folders.ts";
 import {
   batchError,
@@ -190,16 +191,20 @@ export async function getWebLink(accountId: string, id: string): Promise<string 
 }
 
 /** Whole messages, by MIME source; the cache keeps no copy of it, so attachments re-read it. */
-async function source(accountId: string, id: string) {
-  return parseMessage(await graphBytes(accountId, `${messagePath(id)}/$value`));
+async function source(accountId: string, id: string, opened?: Opened) {
+  return parseMessage(await graphBytes(accountId, `${messagePath(id)}/$value`, { opened }));
 }
 
-export async function getMessage(accountId: string, id: string): Promise<MessageDetail> {
+export async function getMessage(
+  accountId: string,
+  id: string,
+  opened?: Opened,
+): Promise<MessageDetail> {
   const path = `${messagePath(id)}?$select=${SUMMARY_FIELDS},ccRecipients,bccRecipients,replyTo`;
   const knownDraft = getMessageLabelIds(accountId, id)?.includes("DRAFT");
   let [message, parsed] = await Promise.all([
-    graph<ApiMessage>(accountId, path),
-    knownDraft ? Promise.resolve(null) : source(accountId, id),
+    graph<ApiMessage>(accountId, path, { opened }),
+    knownDraft ? Promise.resolve(null) : source(accountId, id, opened),
   ]);
   // Graph still reads deleted mail by its immutable id, from Recoverable Items: it's gone.
   if (!(await stillInMailbox(accountId, message.parentFolderId))) {
@@ -210,8 +215,8 @@ export async function getMessage(accountId: string, id: string): Promise<Message
     // draft between the metadata and MIME reads; never claim the newer key
     // for an older body when the composer checks for conflicts.
     for (let attempt = 0; ; attempt++) {
-      parsed = await source(accountId, id);
-      const latest = await graph<ApiMessage>(accountId, path);
+      parsed = await source(accountId, id, opened);
+      const latest = await graph<ApiMessage>(accountId, path, { opened });
       if (latest.changeKey === message.changeKey) {
         message = latest;
         break;
@@ -220,7 +225,7 @@ export async function getMessage(accountId: string, id: string): Promise<Message
       message = latest;
     }
   }
-  if (!parsed) parsed = await source(accountId, id);
+  if (!parsed) parsed = await source(accountId, id, opened);
   const summary = toSummary(accountId, message);
   const attachments = parsed.attachments.map((a, i) => ({
     id: String(i),

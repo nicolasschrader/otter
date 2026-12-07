@@ -651,6 +651,8 @@ export function messageQuery(accountId: string, messageId: string) {
     },
     staleTime: STALE_TIME,
     gcTime: 2 * 60 * 1000,
+    // Core already gives it a deadline and retries what's worth it: past that, the reader offers Retry.
+    retry: false,
   };
 }
 

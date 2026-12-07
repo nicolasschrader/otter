@@ -15,7 +15,7 @@ import {
 } from "../../google.ts";
 import { logger } from "../../logger.ts";
 import { platform } from "../../platform.ts";
-import { mapPool, requestTimeout } from "../../pool.ts";
+import { mapPool, requestTimeout, throwIfAborted } from "../../pool.ts";
 import { getAccount } from "../../services/account-store.ts";
 import {
   buildMime,
@@ -24,7 +24,13 @@ import {
   senderOf,
 } from "../../services/outgoing.ts";
 import type { MailLabel, MessageSummary, MessageDetail } from "../../types.ts";
-import { SendUncertain, type DraftSave, type ErrorKind, type OutgoingMail } from "../provider.ts";
+import {
+  SendUncertain,
+  type DraftSave,
+  type ErrorKind,
+  type Opened,
+  type OutgoingMail,
+} from "../provider.ts";
 import {
   acquireQuota,
   budgetOf,
@@ -171,6 +177,7 @@ type GmailFetchInit = {
   method?: string;
   body?: string;
   headers?: Record<string, string>;
+  opened?: Opened;
 };
 
 async function gmailFetch(
@@ -180,19 +187,24 @@ async function gmailFetch(
   retryCount = 0,
   attempt: { tokenRefreshed?: boolean; transientRetries?: number } = {},
 ): Promise<unknown> {
+  const { opened, ...request } = init;
+  throwIfAborted(opened?.signal);
   const google = platform().google;
   if (!google.bypassGmailQuota?.(accountId)) {
-    await acquireQuota(accountId, quotaCost(init.method ?? "GET", path));
+    await acquireQuota(accountId, quotaCost(init.method ?? "GET", path), opened !== undefined);
   }
+  opened?.mark("queued");
   const token = await google.getAccessToken(accountId);
+  opened?.mark("signedIn");
+  throwIfAborted(opened?.signal);
   const background = isBackgroundWork();
 
-  const timeout = requestTimeout(REQUEST_TIMEOUT_MS);
+  const timeout = requestTimeout(REQUEST_TIMEOUT_MS, opened?.signal);
   try {
     let response: Response;
     try {
       response = await fetch(`${BASE_URL}${path}`, {
-        ...init,
+        ...request,
         headers: {
           ...init.headers,
           Authorization: `Bearer ${token}`,
@@ -211,6 +223,7 @@ async function gmailFetch(
       }
       throw err;
     }
+    opened?.mark("answered");
 
     if (!response.ok) {
       const body = await response.text().catch(() => "");
@@ -686,9 +699,15 @@ interface RawMessageFull extends RawMessageMetadata {
   };
 }
 
-export async function getMessage(accountId: string, messageId: string): Promise<MessageDetail> {
+export async function getMessage(
+  accountId: string,
+  messageId: string,
+  opened?: Opened,
+): Promise<MessageDetail> {
   return detailOf(
-    (await gmailFetch(accountId, `/messages/${messageId}?format=full`)) as RawMessageFull,
+    (await gmailFetch(accountId, `/messages/${messageId}?format=full`, {
+      opened,
+    })) as RawMessageFull,
   );
 }
 

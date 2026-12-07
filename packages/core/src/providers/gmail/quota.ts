@@ -91,11 +91,16 @@ export function isCoolingDown(accountId: string): boolean {
   return Date.now() < bucketFor(accountId).cooldownUntil;
 }
 
-export async function acquireQuota(accountId: string, units: number): Promise<void> {
+/** `opened`: the user waits on it, so it never waits here; it borrows from the next seconds. */
+export async function acquireQuota(
+  accountId: string,
+  units: number,
+  opened = false,
+): Promise<void> {
   const current = tier().get();
   if (current === undefined) {
     let bucket = bucketFor(accountId);
-    if (bucket.tokens >= units) {
+    if (opened || bucket.tokens >= units) {
       bucket.tokens -= units;
       record(accountId, units);
       return;
