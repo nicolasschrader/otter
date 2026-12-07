@@ -8,7 +8,7 @@
 
 import { utf8Encode } from "../../bytes.ts";
 import type { ByteStream } from "../../platform.ts";
-import { throwIfAborted, whenAborted } from "../../pool.ts";
+import { raceAbort, throwIfAborted } from "../../pool.ts";
 import {
   DEFAULT_TIMEOUT_MS,
   errorText,
@@ -171,33 +171,17 @@ export async function connectImap(options: ImapOptions, signal?: AbortSignal): P
     throw asImapError(err);
   }
   const client = new ImapClient(stream, options);
-  const onAbort = () => client.close();
   if (abortSignal?.aborted) {
     client.close();
     throwIfAborted(abortSignal);
   }
-  abortSignal?.addEventListener("abort", onAbort, { once: true });
   try {
-    const starting = client.start();
-    if (abortSignal) {
-      void starting.catch(() => {});
-      await Promise.race([
-        starting,
-        whenAborted(abortSignal).catch((err) => {
-          client.close();
-          throw err;
-        }),
-      ]);
-    } else {
-      await starting;
-    }
+    await raceAbort(client.start(), abortSignal, () => client.close());
     throwIfAborted(abortSignal);
   } catch (err) {
     client.close();
     if (abortSignal?.aborted) throw abortSignal.reason ?? err;
     throw err;
-  } finally {
-    abortSignal?.removeEventListener("abort", onAbort);
   }
   return client;
 }
@@ -315,22 +299,8 @@ export class ImapClient {
     throwIfAborted(signal);
     const wanted = extensions.filter((name) => this.has(name));
     if (wanted.length > 0 && this.has("ENABLE")) {
-      const onAbort = () => this.close();
-      signal?.addEventListener("abort", onAbort, { once: true });
       try {
-        const running = this.command(["ENABLE", ...wanted]);
-        if (signal) {
-          void running.catch(() => {});
-          await Promise.race([
-            running,
-            whenAborted(signal).catch((err) => {
-              this.close();
-              throw err;
-            }),
-          ]);
-        } else {
-          await running;
-        }
+        await raceAbort(this.command(["ENABLE", ...wanted]), signal, () => this.close());
         throwIfAborted(signal);
       } catch (err) {
         if (signal?.aborted) {
@@ -338,8 +308,6 @@ export class ImapClient {
           throw signal.reason ?? err;
         }
         throw err;
-      } finally {
-        signal?.removeEventListener("abort", onAbort);
       }
     }
     return this.enabled;

@@ -787,7 +787,15 @@ export function registerMailHandlers(): void {
     const accountId = assertString(p?.accountId, "accountId");
     const messageId = assertString(p?.messageId, "messageId");
     const current = findProvider(accountId)?.currentMessageId?.(accountId, messageId) ?? messageId;
-    return mailStore.getMessageLabelIds(accountId, current);
+    const labels = mailStore.getMessageLabelIds(accountId, current);
+    if (labels) return labels;
+    if (
+      mailStore.wasMessageDeleted(accountId, current) ||
+      (current !== messageId && mailStore.wasMessageDeleted(accountId, messageId))
+    ) {
+      return [];
+    }
+    return null;
   });
 
   handle("gmail:getWebLink", async (params: unknown) => {

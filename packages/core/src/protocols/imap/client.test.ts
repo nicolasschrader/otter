@@ -263,4 +263,25 @@ describe("ImapClient against a pretend server", () => {
     expect(stream.closed).toBe(true);
     expect(client.isOpen).toBe(false);
   });
+
+  it("does not close the socket when the setup signal aborts after connectImap and enable succeed", async () => {
+    const stream = new FakeStream(
+      "* PREAUTH [CAPABILITY IMAP4rev1 ENABLE CONDSTORE] hi\r\n",
+      (line) => {
+        const tag = line.split(" ")[0]!;
+        if (line.includes("ENABLE")) return `* ENABLED CONDSTORE\r\n${tag} OK enabled\r\n`;
+        if (line.includes("NOOP")) return `${tag} OK noop\r\n`;
+        return undefined;
+      },
+    );
+    const deadline = new AbortController();
+    const client = await connectImap(options(stream, { security: "tls" }), deadline.signal);
+    await client.enable(["CONDSTORE"], deadline.signal);
+
+    // Simulates openMessage's finally calling deadline.abort() after handing off the connection.
+    deadline.abort(new DOMException("The request was cancelled.", "AbortError"));
+    expect(stream.closed).toBe(false);
+    expect(client.isOpen).toBe(true);
+    await expect(client.noop()).resolves.toBeUndefined();
+  });
 });

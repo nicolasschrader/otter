@@ -1,7 +1,7 @@
 import { parseMessage, type FetchQuery, type FetchedMessage } from "../../protocols/index.ts";
 import type { MessageDetail, MessageSummary } from "../../types.ts";
 import type { Opened } from "../provider.ts";
-import { FolderGone, inFolder } from "./connection.ts";
+import { FolderGone, inFolder, selectFolder, withImap } from "./connection.ts";
 import { byFolder, foldersOf, parseMessageId, type Folder } from "./folders.ts";
 import { DETAIL_QUERY, SUMMARY_QUERY, toDetail, toSummary } from "./messages.ts";
 
@@ -15,9 +15,13 @@ export class MessageGone extends Error {
 const movedTo = new Map<string, Map<string, string>>();
 
 export function rememberMove(accountId: string, fromId: string, toId: string): void {
-  if (fromId === toId) return;
   let moves = movedTo.get(accountId);
+  if (fromId === toId) {
+    moves?.delete(fromId);
+    return;
+  }
   if (!moves) movedTo.set(accountId, (moves = new Map()));
+  moves.delete(toId);
   moves.set(fromId, toId);
 }
 
@@ -25,7 +29,13 @@ export function currentId(accountId: string, id: string): string {
   const moves = movedTo.get(accountId);
   if (!moves) return id;
   let current = id;
-  for (let hops = 0; moves.has(current) && hops < 10; hops++) current = moves.get(current)!;
+  const seen = new Set<string>([current]);
+  for (let hops = 0; moves.has(current) && hops < 10; hops++) {
+    const next = moves.get(current)!;
+    if (seen.has(next)) break;
+    seen.add(next);
+    current = next;
+  }
   return current;
 }
 
@@ -39,12 +49,12 @@ async function fetchOne(
   query: FetchQuery,
   opened?: Opened,
 ): Promise<{ folder: Folder; message: FetchedMessage; uidValidity: number }> {
-  const ref = parseMessageId(currentId(accountId, id));
   try {
-    return await inFolder(
+    return await withImap(
       accountId,
-      ref.path,
-      async (client, mailbox) => {
+      async (client) => {
+        const ref = parseMessageId(currentId(accountId, id));
+        const mailbox = await selectFolder(client, ref.path);
         const folder = (await foldersOf(accountId, client)).get(ref.path);
         if (mailbox.uidValidity !== ref.uidValidity || !folder) throw new MessageGone(id);
         const [message] = await client.fetch([ref.uid], query);

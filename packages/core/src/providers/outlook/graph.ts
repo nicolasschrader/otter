@@ -14,7 +14,7 @@
 
 import { OUTLOOK_SIGNED_OUT_MESSAGE } from "../../microsoft.ts";
 import { platform, type AsyncContext } from "../../platform.ts";
-import { requestTimeout, sleepAbortable, throwIfAborted, whenAborted } from "../../pool.ts";
+import { raceAbort, requestTimeout, sleepAbortable, throwIfAborted } from "../../pool.ts";
 import type { ErrorKind, Lane, Opened } from "../provider.ts";
 
 export const GRAPH = "https://graph.microsoft.com/v1.0";
@@ -200,16 +200,15 @@ async function request<T>(
   throwIfAborted(signal);
   const background = tier().get() !== undefined;
   const release = await takeSlot(accountId, opened !== undefined, signal);
-  opened?.mark("queued");
   let timeout: ReturnType<typeof requestTimeout> | undefined;
   try {
     let response: Response;
     try {
+      throwIfAborted(signal);
+      opened?.mark("queued");
       const auth = platform().microsoft;
       if (!auth) throw new Error("This app can't sign in to Outlook.");
-      const getting = auth.getAccessToken(accountId);
-      if (signal) void getting.catch(() => {});
-      const token = signal ? await Promise.race([getting, whenAborted(signal)]) : await getting;
+      const token = await raceAbort(auth.getAccessToken(accountId), signal);
       opened?.mark("signedIn");
       throwIfAborted(signal);
       const body =
@@ -254,9 +253,7 @@ async function request<T>(
     if (response.status === 401 && !attempt.tokenRefreshed) {
       const auth = platform().microsoft;
       if (auth) {
-        const refreshing = auth.getAccessToken(accountId, { forceRefresh: true });
-        if (signal) void refreshing.catch(() => {});
-        await (signal ? Promise.race([refreshing, whenAborted(signal)]) : refreshing);
+        await raceAbort(auth.getAccessToken(accountId, { forceRefresh: true }), signal);
       }
       throwIfAborted(signal);
       return request(accountId, path, init, read, retry, { ...attempt, tokenRefreshed: true });

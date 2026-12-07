@@ -173,6 +173,31 @@ describe("Gmail getMessage", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("does not call getAccessToken if aborted synchronously before quota acquisition resumes", async () => {
+    const getAccessToken = vi.fn(async () => "token");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    setPlatform({
+      google: { getAccessToken },
+      log: () => {},
+      asyncContext: () => ({
+        run: (_value: unknown, fn: () => unknown) => fn(),
+        get: () => undefined,
+      }),
+    } as unknown as Platform);
+
+    const deadline = new AbortController();
+    const opening = getMessage("me@example.com", "18f0", {
+      signal: deadline.signal,
+      mark: () => {},
+    });
+    // Abort synchronously before await acquireQuota resumes on the next microtask.
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(opening).rejects.toThrow("timed out");
+    expect(getAccessToken).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("Gmail mapMessageSummary", () => {

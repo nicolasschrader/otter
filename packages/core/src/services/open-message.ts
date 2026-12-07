@@ -1,7 +1,7 @@
 import { logger } from "../logger.ts";
-import { requestTimeout, whenAborted } from "../pool.ts";
+import { raceAbort, requestTimeout } from "../pool.ts";
 import { providerFor } from "../providers/index.ts";
-import type { Opened } from "../providers/provider.ts";
+import type { MailProvider, Opened } from "../providers/provider.ts";
 import type { MessageDetail } from "../types.ts";
 import * as mailStore from "./mail-store.ts";
 import { forgetMessage } from "./mail-sync.ts";
@@ -21,19 +21,24 @@ const opening = new Map<string, Promise<MessageDetail | null>>();
  * request. null: the mailbox no longer has it.
  */
 export function openMessage(accountId: string, messageId: string): Promise<MessageDetail | null> {
-  const cached = mailStore.getMessageDetail(accountId, messageId);
+  const provider = providerFor(accountId);
+  const resolvedId = provider.currentMessageId?.(accountId, messageId) ?? messageId;
+  const cached = mailStore.getMessageDetail(accountId, resolvedId);
   if (cached) return Promise.resolve(cached);
-  const key = `${accountId}\n${messageId}`;
+  const key = `${accountId}\n${resolvedId}`;
   let pending = opening.get(key);
   if (!pending) {
-    pending = download(accountId, messageId).finally(() => opening.delete(key));
+    pending = download(provider, accountId, resolvedId).finally(() => opening.delete(key));
     opening.set(key, pending);
   }
   return pending;
 }
 
-async function download(accountId: string, messageId: string): Promise<MessageDetail | null> {
-  const provider = providerFor(accountId);
+async function download(
+  provider: MailProvider,
+  accountId: string,
+  messageId: string,
+): Promise<MessageDetail | null> {
   const startedAt = Date.now();
   const steps: { [step in Parameters<Opened["mark"]>[0]]?: number } = {};
   const deadline = requestTimeout(OPEN_TIMEOUT_MS);
@@ -43,17 +48,17 @@ async function download(accountId: string, messageId: string): Promise<MessageDe
   };
   let outcome = "ok";
   try {
-    const detail = await Promise.race([
+    const detail = await raceAbort(
       provider.getMessage(accountId, messageId, opened),
-      whenAborted(deadline.signal),
-    ]);
+      deadline.signal,
+    );
     mailStore.upsertMessageDetail(accountId, detail);
     return detail;
   } catch (err) {
     // Deleted or moved elsewhere since the list was cached: gone, not a failure.
     if (provider.errorKind(err) === "notFound") {
       outcome = "gone";
-      forgetMessage(accountId, messageId);
+      forgetMessage(accountId, provider.currentMessageId?.(accountId, messageId) ?? messageId);
       return null;
     }
     outcome = deadline.signal.aborted ? "timedOut" : (provider.errorKind(err) ?? "failed");

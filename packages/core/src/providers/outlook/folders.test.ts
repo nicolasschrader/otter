@@ -93,4 +93,35 @@ describe("Outlook readMailbox cancellation", () => {
     });
     expect(result.categories).toEqual([]);
   });
+
+  it("does not suppress Recoverable Items retries for an hour when the batch is aborted", async () => {
+    const withoutRecoverable: Mailbox = {
+      ...existingMailbox,
+      wellKnown: { inbox: "inbox-id", archive: "archive-id" },
+    };
+    kv.set(`outlookMailbox:${ME}`, JSON.stringify(withoutRecoverable));
+    forgetFolders(ME);
+
+    const deadline = new AbortController();
+    graphBatch.mockImplementationOnce(async () => {
+      const reason = new DOMException("The request timed out.", "TimeoutError");
+      deadline.abort(reason);
+      throw reason;
+    });
+    await expect(readMailbox(ME, { signal: deadline.signal, mark: () => {} })).rejects.toThrow(
+      "timed out",
+    );
+    expect(graphBatch).toHaveBeenCalledTimes(1);
+
+    // Immediately retrying must still query Recoverable Items rather than waiting an hour.
+    graphBatch.mockResolvedValueOnce([
+      { status: 200, body: { id: "rec-del" } },
+      { status: 200, body: { id: "rec-purge" } },
+      { status: 200, body: { id: "rec-ver" } },
+    ]);
+    graph.mockResolvedValue({ value: [] });
+    const result = await readMailbox(ME);
+    expect(graphBatch).toHaveBeenCalledTimes(2);
+    expect(result.wellKnown.recoverableitemsdeletions).toBe("rec-del");
+  });
 });

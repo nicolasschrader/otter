@@ -150,7 +150,6 @@ export async function readMailbox(accountId: string, opened?: Opened): Promise<M
     }
     const missing = RECOVERABLE.filter((name) => !known[name]);
     if (missing.length > 0 && Date.now() >= (recoverableRetry.get(accountId) ?? 0)) {
-      recoverableRetry.set(accountId, Date.now() + 60 * 60_000);
       const answers = await graphBatch(
         accountId,
         missing.map((name) => ({ method: "GET", url: `/me/mailFolders/${name}?$select=id` })),
@@ -159,6 +158,8 @@ export async function readMailbox(accountId: string, opened?: Opened): Promise<M
         if (opened?.signal.aborted) throw err;
         return [];
       });
+      throwIfAborted(opened?.signal);
+      recoverableRetry.set(accountId, Date.now() + 60 * 60_000);
       missing.forEach((name, i) => {
         const id = ok(answers[i]) ? (answers[i]!.body as { id?: string }).id : undefined;
         if (id) wellKnown[name] = id;

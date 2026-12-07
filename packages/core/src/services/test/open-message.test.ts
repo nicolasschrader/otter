@@ -7,6 +7,7 @@ import { openMessage } from "../open-message.ts";
 
 const provider = {
   kind: "gmail",
+  currentMessageId: vi.fn<(accountId: string, id: string) => string>((_accountId, id) => id),
   getMessage: vi.fn<(accountId: string, id: string, opened?: Opened) => Promise<MessageDetail>>(),
   errorKind: (err: unknown) =>
     err instanceof Error && err.message === "gone" ? ("notFound" as const) : null,
@@ -28,6 +29,8 @@ beforeEach(() => {
   cached.clear();
   logged.length = 0;
   provider.getMessage.mockReset();
+  provider.currentMessageId.mockReset();
+  provider.currentMessageId.mockImplementation((_accountId, id) => id);
   setPlatform({
     log: (_level: string, _scope: string, message: string, data: unknown) =>
       logged.push({ message, data }),
@@ -87,5 +90,29 @@ describe("opening a message", () => {
     });
     expect(await openMessage(ME, "m4")).toBeNull();
     expect(signal?.aborted).toBe(true);
+  });
+
+  it("resolves moved message IDs before cache lookup and in-flight deduplication", async () => {
+    const preMoveId = "100:42:INBOX";
+    const currentId = "200:7:Archive";
+    provider.currentMessageId.mockImplementation((_accountId, id) =>
+      id === preMoveId ? currentId : id,
+    );
+
+    // Offline cache hit via pre-move ID when detail is stored under current ID.
+    cached.set(currentId, detail(currentId));
+    expect(await openMessage(ME, preMoveId)).toEqual(detail(currentId));
+    expect(provider.getMessage).not.toHaveBeenCalled();
+
+    // In-flight deduplication across pre-move and current IDs.
+    cached.clear();
+    let answer!: (d: MessageDetail) => void;
+    provider.getMessage.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const first = openMessage(ME, preMoveId);
+    const second = openMessage(ME, currentId);
+    answer(detail(currentId));
+    expect(await Promise.all([first, second])).toEqual([detail(currentId), detail(currentId)]);
+    expect(provider.getMessage).toHaveBeenCalledTimes(1);
+    expect(provider.getMessage).toHaveBeenCalledWith(ME, currentId, expect.anything());
   });
 });

@@ -144,7 +144,11 @@ export interface Platform {
    * `tls: true`, plain (to be upgraded with `startTls`) otherwise. Certificates
    * are verified against the system's (or a bundled) root store.
    */
-  connect(host: string, port: number, opts: { tls: boolean }): Promise<ByteStream>;
+  connect(
+    host: string,
+    port: number,
+    opts: { tls: boolean; signal?: AbortSignal },
+  ): Promise<ByteStream>;
   relayUrl: string;
   relaySession: "bearer" | "cookie";
   deviceName?: string;

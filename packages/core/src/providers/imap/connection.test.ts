@@ -171,4 +171,47 @@ describe("an IMAP account's command connection", () => {
     await expect(opening).rejects.toThrow("timed out");
     expect(clients[0]!.isOpen).toBe(false);
   });
+
+  it("keeps a handed-off connection open when an opened read's deadline aborts after resolving", async () => {
+    const deadline = new AbortController();
+    let finishFirstRead!: () => void;
+    const firstRead = withImap(
+      ME,
+      async (client) => {
+        await new Promise<void>((resolve) => (finishFirstRead = resolve));
+        return client;
+      },
+      { opened: { signal: deadline.signal, mark: () => {} } },
+    );
+    await settle();
+    expect(clients).toHaveLength(1);
+
+    // Queue a non-retryable operation (e.g. APPEND) behind the opened read on the fresh connection.
+    let secondStarted!: () => void;
+    const secondReady = new Promise<void>((resolve) => (secondStarted = resolve));
+    let finishSecond!: () => void;
+    const secondOp = withImap(
+      ME,
+      async (client) => {
+        secondStarted();
+        await new Promise<void>((resolve) => (finishSecond = resolve));
+        expect(client.isOpen).toBe(true);
+        return "appended";
+      },
+      { retry: false },
+    );
+
+    finishFirstRead();
+    await firstRead;
+    // Simulates openMessage's finally aborting the deadline right after the read resolves.
+    deadline.abort(new DOMException("The request was cancelled.", "AbortError"));
+    await secondReady;
+    expect(clients).toHaveLength(1);
+    expect(clients[0]!.isOpen).toBe(true);
+
+    finishSecond();
+    expect(await secondOp).toBe("appended");
+    expect(clients).toHaveLength(1);
+    expect(clients[0]!.isOpen).toBe(true);
+  });
 });

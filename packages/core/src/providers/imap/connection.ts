@@ -11,7 +11,7 @@
 import type { ImapSettings } from "@otter/contracts";
 
 import { platform, type AsyncContext } from "../../platform.ts";
-import { throwIfAborted, whenAborted } from "../../pool.ts";
+import { raceAbort, throwIfAborted } from "../../pool.ts";
 import {
   connectImap,
   ImapClient,
@@ -84,25 +84,11 @@ export async function openImap(accountId: string, signal?: AbortSignal): Promise
   const access = await accessFor(accountId);
   throwIfAborted(signal);
   let client: ImapClient | null = null;
-  const onAbort = () => client?.close();
-  signal?.addEventListener("abort", onAbort, { once: true });
   try {
     const options = imapOptions(access);
     client = await connectImap(signal ? { ...options, signal } : options, signal);
     throwIfAborted(signal);
-    const enabling = client.enable(["CONDSTORE", "QRESYNC"], signal);
-    if (signal) {
-      void enabling.catch(() => {});
-      await Promise.race([
-        enabling,
-        whenAborted(signal).catch((err) => {
-          client?.close();
-          throw err;
-        }),
-      ]);
-    } else {
-      await enabling;
-    }
+    await raceAbort(client.enable(["CONDSTORE", "QRESYNC"], signal), signal, () => client?.close());
     throwIfAborted(signal);
     return client;
   } catch (err) {
@@ -110,8 +96,6 @@ export async function openImap(accountId: string, signal?: AbortSignal): Promise
     if (signal?.aborted) throw signal.reason ?? err;
     noteSignInFailure(accountId, access, err);
     throw tagFailure(err, access.settings.imap.host, access.settings.username);
-  } finally {
-    signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -212,18 +196,12 @@ export async function withImap<T>(
   const openWithSignal = async () => {
     throwIfAborted(signal);
     const opening = openImap(accountId, signal);
-    const client = signal
-      ? await Promise.race([
-          opening,
-          whenAborted(signal).catch((err) => {
-            void opening.then(
-              (c) => c.close(),
-              () => {},
-            );
-            throw err;
-          }),
-        ])
-      : await opening;
+    const client = await raceAbort(opening, signal, () => {
+      void opening.then(
+        (c) => c.close(),
+        () => {},
+      );
+    });
     if (signal?.aborted) {
       client.close();
       throwIfAborted(signal);

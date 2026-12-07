@@ -15,13 +15,7 @@ import {
 } from "../../google.ts";
 import { logger } from "../../logger.ts";
 import { platform } from "../../platform.ts";
-import {
-  mapPool,
-  requestTimeout,
-  sleepAbortable,
-  throwIfAborted,
-  whenAborted,
-} from "../../pool.ts";
+import { mapPool, raceAbort, requestTimeout, sleepAbortable, throwIfAborted } from "../../pool.ts";
 import { getAccount } from "../../services/account-store.ts";
 import {
   buildMime,
@@ -197,12 +191,9 @@ async function gmailFetch(
   if (!google.bypassGmailQuota?.(accountId)) {
     await acquireQuota(accountId, quotaCost(init.method ?? "GET", path), opened !== undefined);
   }
+  throwIfAborted(opened?.signal);
   opened?.mark("queued");
-  const getting = google.getAccessToken(accountId);
-  if (opened?.signal) void getting.catch(() => {});
-  const token = opened?.signal
-    ? await Promise.race([getting, whenAborted(opened.signal)])
-    : await getting;
+  const token = await raceAbort(google.getAccessToken(accountId), opened?.signal);
   opened?.mark("signedIn");
   throwIfAborted(opened?.signal);
   const background = isBackgroundWork();
@@ -239,11 +230,10 @@ async function gmailFetch(
       const body = await response.text().catch(() => "");
       throwIfAborted(opened?.signal);
       if (response.status === 401 && !attempt.tokenRefreshed) {
-        const refreshing = platform().google.getAccessToken(accountId, { forceRefresh: true });
-        if (opened?.signal) void refreshing.catch(() => {});
-        await (opened?.signal
-          ? Promise.race([refreshing, whenAborted(opened.signal)])
-          : refreshing);
+        await raceAbort(
+          platform().google.getAccessToken(accountId, { forceRefresh: true }),
+          opened?.signal,
+        );
         throwIfAborted(opened?.signal);
         return gmailFetch(accountId, path, init, retryCount, { ...attempt, tokenRefreshed: true });
       }

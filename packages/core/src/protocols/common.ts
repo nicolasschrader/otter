@@ -1,11 +1,15 @@
 import type { MailServer } from "@otter/contracts/mail";
 import { toBase64, utf8Encode } from "../bytes.ts";
 import { platform, type ByteStream } from "../platform.ts";
-import { throwIfAborted, whenAborted } from "../pool.ts";
+import { raceAbort, throwIfAborted } from "../pool.ts";
 
 export type MailAuth = { user: string; pass: string } | { user: string; accessToken: string };
 
-export type Connector = (host: string, port: number, opts: { tls: boolean }) => Promise<ByteStream>;
+export type Connector = (
+  host: string,
+  port: number,
+  opts: { tls: boolean; signal?: AbortSignal },
+) => Promise<ByteStream>;
 
 export interface ServerOptions extends Omit<MailServer, "security"> {
   security: MailServer["security"] | "none";
@@ -35,26 +39,24 @@ export async function openStream(options: ServerOptions): Promise<ByteStream> {
   const { signal } = options;
   throwIfAborted(signal);
   const connect = options.connect ?? ((host, port, opts) => platform().connect(host, port, opts));
-  const opening = connect(options.host, options.port, { tls: options.security === "tls" }).catch(
-    (err: unknown) => {
-      throw new MailProtocolError(
-        `Couldn't connect to ${options.host}:${options.port}: ${errorText(err)}`,
-        "network",
-        { cause: err },
-      );
-    },
-  );
+  const opening = connect(options.host, options.port, {
+    tls: options.security === "tls",
+    ...(signal ? { signal } : {}),
+  }).catch((err: unknown) => {
+    if (signal?.aborted) throw signal.reason ?? err;
+    throw new MailProtocolError(
+      `Couldn't connect to ${options.host}:${options.port}: ${errorText(err)}`,
+      "network",
+      { cause: err },
+    );
+  });
   if (!signal) return opening;
-  const stream = await Promise.race([
-    opening,
-    whenAborted(signal).catch((err) => {
-      void opening.then(
-        (s) => s.close(),
-        () => {},
-      );
-      throw err;
-    }),
-  ]);
+  const stream = await raceAbort(opening, signal, () => {
+    void opening.then(
+      (s) => s.close(),
+      () => {},
+    );
+  });
   if (signal.aborted) {
     stream.close();
     throwIfAborted(signal);

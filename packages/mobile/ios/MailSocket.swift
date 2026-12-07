@@ -7,6 +7,12 @@ nonisolated final class MailSockets: Sendable {
     private let sockets = Mutex<[String: any MailTransport]?>([:])
 
     func open(host: String, port: Int, tls: Bool) async throws -> String {
+        let id = try create(host: host, port: port, tls: tls)
+        try await connect(id)
+        return id
+    }
+
+    func create(host: String, port: Int, tls: Bool) throws -> String {
         guard !host.isEmpty, let port = UInt16(exactly: port), port != 0 else { throw MailSocketError.address }
         let transport: any MailTransport = tls
             ? ImplicitTLS(host: host, port: port)
@@ -20,12 +26,17 @@ nonisolated final class MailSockets: Sendable {
             transport.close()
             throw MailSocketError.closed
         }
+        return id
+    }
+
+    func connect(_ id: String) async throws {
+        guard let transport = sockets.withLock({ $0?[id] }) else { throw MailSocketError.closed }
         do {
             try await withTaskCancellationHandler {
                 try await transport.start()
                 try Task.checkCancellation()
+                guard sockets.withLock({ $0?[id] != nil }) else { throw MailSocketError.closed }
             } onCancel: { self.close(id) }
-            return id
         } catch {
             close(id)
             throw error
@@ -102,6 +113,7 @@ nonisolated private protocol MailTransport: Sendable {
 nonisolated private final class ImplicitTLS: MailTransport {
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "dev.otterware.mail.socket")
+    private let closed = Mutex(false)
 
     init(host: String, port: UInt16) {
         let tls = NWProtocolTLS.Options()
@@ -134,7 +146,16 @@ nonisolated private final class ImplicitTLS: MailTransport {
                 default: break
                 }
             }
+            if closed.withLock({ $0 }) {
+                _ = finish(.failure(MailSocketError.closed))
+                return
+            }
             connection.start(queue: queue)
+            if closed.withLock({ $0 }) {
+                _ = finish(.failure(MailSocketError.closed))
+                connection.cancel()
+                return
+            }
             queue.asyncAfter(deadline: .now() + 15) { [weak self] in
                 if finish(.failure(MailSocketError.timeout)) { self?.close() }
             }
@@ -182,7 +203,10 @@ nonisolated private final class ImplicitTLS: MailTransport {
 
     func upgrade() async throws { throw MailSocketError.secured }
 
-    func close() { connection.cancel() }
+    func close() {
+        closed.withLock { $0 = true }
+        connection.cancel()
+    }
 }
 
 nonisolated private final class StartTLS: MailTransport {

@@ -194,6 +194,33 @@ describe("Graph's requests in flight", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("does not call getAccessToken and releases the slot when aborted synchronously before slot resumption", async () => {
+    const getAccessToken = vi.fn(async () => "token");
+    setPlatform({
+      microsoft: { getAccessToken },
+      asyncContext: () => ({
+        run: (_v: unknown, fn: () => unknown) => fn(),
+        get: () => undefined,
+      }),
+    } as unknown as Platform);
+
+    const deadline = new AbortController();
+    const opening = graph(ME, "/me/messages/m1", {
+      opened: { signal: deadline.signal, mark: () => {} },
+    });
+    // Abort synchronously before await takeSlot resumes on the next microtask.
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(opening).rejects.toThrow("timed out");
+    expect(getAccessToken).not.toHaveBeenCalled();
+
+    // Confirm no slot was leaked: all 4 concurrent requests start immediately.
+    const allFour = Array.from({ length: 4 }, (_, i) => graph(ME, `/after/${i}`));
+    await settle();
+    expect(pending).toHaveLength(4);
+    for (const p of pending) p.answer();
+    await Promise.all(allFour);
+  });
 });
 
 describe("errorKind", () => {

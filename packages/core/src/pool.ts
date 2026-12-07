@@ -65,6 +65,44 @@ export function whenAborted(signal: AbortSignal): Promise<never> {
   });
 }
 
+/**
+ * Awaits `promise`, or rejects immediately if `signal` aborts (invoking `onAbort` once only when
+ * the abort happens before the race settles). Always removes its `"abort"` listener in `finally`
+ * so a later abort cannot fire stale callbacks on a handed-off connection or retain listeners.
+ */
+export async function raceAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  onAbort?: () => void,
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    void promise.catch(() => {});
+    onAbort?.();
+    throw signal.reason ?? timedOut();
+  }
+  let settled = false;
+  let listener: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    listener = () => {
+      if (settled) return;
+      settled = true;
+      onAbort?.();
+      reject(signal.reason ?? timedOut());
+    };
+    signal.addEventListener("abort", listener, { once: true });
+  });
+  void promise.catch(() => {});
+  try {
+    const value = await Promise.race([promise, aborted]);
+    settled = true;
+    return value;
+  } finally {
+    settled = true;
+    if (listener) signal.removeEventListener("abort", listener);
+  }
+}
+
 /** Waits `ms`, or rejects immediately when `signal` aborts, clearing the timer and listener. */
 export function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(signal.reason ?? timedOut());

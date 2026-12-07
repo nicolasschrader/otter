@@ -44,6 +44,11 @@ describe("gmail:getCachedLabelIds for moved IMAP messages", () => {
         write: async (name: string, content: string) => void files.set(name, content),
         remove: async (name: string) => void files.delete(name),
       },
+      secrets: {
+        get: async () => null,
+        set: async () => {},
+        delete: async () => {},
+      },
     } as unknown as Platform);
 
     const accountStore = await import("../../../services/account-store.ts");
@@ -100,5 +105,254 @@ describe("gmail:getCachedLabelIds for moved IMAP messages", () => {
       "INBOX",
       "UNREAD",
     ]);
+  });
+
+  it("handles round-trip folder renames (First -> Second -> First) without alias cycles", async () => {
+    const { setPlatform } = await import("../../../platform.ts");
+    const files = new Map<string, string>();
+    setPlatform({
+      database: () => database as unknown as SqlDatabase,
+      broadcast: () => {},
+      onResume: () => () => {},
+      log: () => {},
+      files: {
+        read: async (name: string) => files.get(name) ?? null,
+        write: async (name: string, content: string) => void files.set(name, content),
+        remove: async (name: string) => void files.delete(name),
+      },
+      secrets: {
+        get: async () => null,
+        set: async () => {},
+        delete: async () => {},
+      },
+    } as unknown as Platform);
+
+    const accountStore = await import("../../../services/account-store.ts");
+    const mailStore = await import("../../../services/mail-store.ts");
+    const { currentId, rememberMove } = await import("../reads.ts");
+    const { registerMailHandlers } = await import("../../../handlers/mail.ts");
+    const { registeredHandlers } = await import("../../../ipc.ts");
+
+    const account = "imap:roundtrip@imap.test";
+    await accountStore.addAccount({
+      id: account,
+      email: "roundtrip@imap.test",
+      name: "Roundtrip",
+      provider: "imap",
+      imap: {
+        username: "roundtrip",
+        imap: { host: "imap.example.test", port: 993, security: "tls" },
+        smtp: { host: "smtp.example.test", port: 465, security: "tls" },
+      },
+    });
+
+    const firstId = "100:42:First";
+    const secondId = "100:42:Second";
+    const thirdId = "100:42:Third";
+
+    mailStore.upsertMessages(account, [summary(firstId, ["folder:First", "UNREAD"])]);
+
+    // First -> Second -> First with unchanged UIDVALIDITY
+    mailStore.renameMessage(account, firstId, secondId, ["folder:Second", "UNREAD"]);
+    rememberMove(account, firstId, secondId);
+    mailStore.renameMessage(account, secondId, firstId, ["folder:First"]);
+    rememberMove(account, secondId, firstId);
+
+    expect(currentId(account, firstId)).toBe(firstId);
+    expect(currentId(account, secondId)).toBe(firstId);
+
+    registerMailHandlers();
+    const getCachedLabelIds = registeredHandlers().get("gmail:getCachedLabelIds")!;
+    expect(getCachedLabelIds({ accountId: account, messageId: firstId })).toEqual(["folder:First"]);
+    expect(getCachedLabelIds({ accountId: account, messageId: secondId })).toEqual([
+      "folder:First",
+    ]);
+
+    // 3-step round-trip: First -> Second -> Third -> First
+    rememberMove(account, firstId, secondId);
+    rememberMove(account, secondId, thirdId);
+    rememberMove(account, thirdId, firstId);
+    expect(currentId(account, firstId)).toBe(firstId);
+    expect(currentId(account, secondId)).toBe(firstId);
+    expect(currentId(account, thirdId)).toBe(firstId);
+  });
+
+  it("broadcasts confirmed deletions and distinguishes them from uncached arrivals in getCachedLabelIds", async () => {
+    const { setPlatform } = await import("../../../platform.ts");
+    const files = new Map<string, string>();
+    const broadcasts: { channel: string; params: unknown }[] = [];
+    setPlatform({
+      database: () => database as unknown as SqlDatabase,
+      broadcast: (channel: string, params?: unknown) => broadcasts.push({ channel, params }),
+      onResume: () => () => {},
+      log: () => {},
+      files: {
+        read: async (name: string) => files.get(name) ?? null,
+        write: async (name: string, content: string) => void files.set(name, content),
+        remove: async (name: string) => void files.delete(name),
+      },
+      secrets: {
+        get: async () => null,
+        set: async () => {},
+        delete: async () => {},
+      },
+    } as unknown as Platform);
+
+    const accountStore = await import("../../../services/account-store.ts");
+    const mailStore = await import("../../../services/mail-store.ts");
+    const { registerMailHandlers } = await import("../../../handlers/mail.ts");
+    const { registeredHandlers } = await import("../../../ipc.ts");
+
+    const account = "me@gmail.test";
+    await accountStore.addAccount({ id: account, email: account, name: "Me" });
+    mailStore.upsertMessages(account, [summary("m-deleted", ["INBOX", "UNREAD"])]);
+
+    mailStore.applyHistoryChanges(account, [{ kind: "deleted", id: "m-deleted" }]);
+    expect(broadcasts).toContainEqual({
+      channel: "gmail:messages-deleted",
+      params: { accountId: account, messageIds: ["m-deleted"] },
+    });
+
+    registerMailHandlers();
+    const getCachedLabelIds = registeredHandlers().get("gmail:getCachedLabelIds")!;
+    // Confirmed deletion returns [] (not unread) without needing a network fetch.
+    expect(getCachedLabelIds({ accountId: account, messageId: "m-deleted" })).toEqual([]);
+    // Uncached arrival still returns null so its alert is preserved.
+    expect(getCachedLabelIds({ accountId: account, messageId: "m-uncached" })).toBeNull();
+  });
+
+  it("resolves a queued IMAP read's folder inside withImap after an earlier rename runs", async () => {
+    const selectedPaths: string[] = [];
+    let currentFolders = [
+      { path: "Old", name: "Old", delimiter: "/", flags: [], specialUse: null, selectable: true },
+    ];
+    const fakeClient = {
+      isOpen: true,
+      mailbox: null as { path: string; readOnly: boolean; uidValidity: number } | null,
+      has: () => false,
+      enable: async () => new Set<string>(),
+      list: async () => currentFolders,
+      select: async (path: string) => {
+        selectedPaths.push(path);
+        const mb = {
+          path,
+          readOnly: false,
+          exists: 1,
+          uidValidity: 100,
+          uidNext: 43,
+          highestModseq: null,
+          flags: [],
+          permanentFlags: [],
+          vanished: [],
+          changed: [],
+        };
+        fakeClient.mailbox = mb;
+        return mb;
+      },
+      fetch: async (uids: number[]) => [
+        {
+          uid: uids[0]!,
+          flags: ["\\Seen"],
+          internalDate: new Date("2026-01-01T00:00:00Z"),
+          envelope: {
+            subject: "Moved",
+            from: [{ name: "Sender", address: "sender@example.test" }],
+            to: [{ name: "Me", address: "me@imap.test" }],
+            messageId: "<moved@example.test>",
+          },
+          source: new TextEncoder().encode(
+            "From: sender@example.test\r\nTo: me@imap.test\r\nSubject: Moved\r\n\r\nHello",
+          ),
+        },
+      ],
+      logout: async () => {
+        fakeClient.isOpen = false;
+      },
+      close: () => {
+        fakeClient.isOpen = false;
+      },
+    };
+
+    vi.doMock("../../../protocols/index.ts", async (actual) => ({
+      ...(await actual<object>()),
+      connectImap: async () => fakeClient,
+    }));
+
+    const { setPlatform } = await import("../../../platform.ts");
+    const files = new Map<string, string>();
+    setPlatform({
+      database: () => database as unknown as SqlDatabase,
+      broadcast: () => {},
+      onResume: () => () => {},
+      asyncContext: () => ({
+        run: (_v: unknown, fn: () => unknown) => fn(),
+        get: () => undefined,
+      }),
+      log: () => {},
+      files: {
+        read: async (name: string) => files.get(name) ?? null,
+        write: async (name: string, content: string) => void files.set(name, content),
+        remove: async (name: string) => void files.delete(name),
+      },
+      secrets: {
+        get: async () => null,
+        set: async () => {},
+        delete: async () => {},
+      },
+    } as unknown as Platform);
+
+    const accountStore = await import("../../../services/account-store.ts");
+    const { setImapPassword } = await import("../../../services/imap-passwords.ts");
+    const { closeImap, withImap } = await import("../connection.ts");
+    const { forgetFolders } = await import("../folders.ts");
+    const { getMessage, rememberMove } = await import("../reads.ts");
+
+    const account = "imap:queued@imap.test";
+    await accountStore.addAccount({
+      id: account,
+      email: "queued@imap.test",
+      name: "Queued",
+      provider: "imap",
+      imap: {
+        username: "queued",
+        imap: { host: "imap.example.test", port: 993, security: "tls" },
+        smtp: { host: "smtp.example.test", port: 465, security: "tls" },
+      },
+    });
+    await setImapPassword(account, "secret");
+
+    try {
+      let finishRename!: () => void;
+      const renameOp = withImap(account, async () => {
+        await new Promise<void>((resolve) => (finishRename = resolve));
+        currentFolders = [
+          {
+            path: "New",
+            name: "New",
+            delimiter: "/",
+            flags: [],
+            specialUse: null,
+            selectable: true,
+          },
+        ];
+        forgetFolders(account);
+        rememberMove(account, "100:42:Old", "100:42:New");
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      // Queue the read while renameOp holds the command connection.
+      const readOp = getMessage(account, "100:42:Old", {
+        signal: new AbortController().signal,
+        mark: () => {},
+      });
+      finishRename();
+      const [_, detail] = await Promise.all([renameOp, readOp]);
+      expect(selectedPaths).toEqual(["New"]);
+      expect(detail.id).toBe("100:42:New");
+      expect(detail.bodyText).toContain("Hello");
+    } finally {
+      closeImap(account);
+      vi.doUnmock("../../../protocols/index.ts");
+    }
   });
 });
