@@ -487,6 +487,16 @@ function reportTurnError(kind: string, error: string): void {
   logger.failure("agent", message, new Error(code), { agent: kind, phase: "turn" });
 }
 
+function turnCrash(error: unknown): Error {
+  const copy = new Error("turn_crashed");
+  if (error instanceof Error && error.stack) {
+    const frames = error.stack.indexOf("\n    at ");
+    copy.stack =
+      frames === -1 ? "Error: turn_crashed" : `Error: turn_crashed${error.stack.slice(frames)}`;
+  }
+  return copy;
+}
+
 /**
  * Runs a turn as a span that lasts until it's done, reporting how it failed. A resume of a turn
  * already followed settles without a done or an error, so it ends the span when it settles.
@@ -522,7 +532,7 @@ function runTurn(
               reportTurnError(kind, "refused");
               emit({ requestId, type: "error", message: `refused: ${error.message}` });
             } else {
-              logger.failure("agent", "An agent's turn crashed", error, {
+              logger.failure("agent", "An agent's turn crashed", turnCrash(error), {
                 agent: kind,
                 phase: "turn",
               });

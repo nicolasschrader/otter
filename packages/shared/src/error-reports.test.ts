@@ -47,6 +47,11 @@ describe("scrubText", () => {
       `/me/messages?$skiptoken=${"x".repeat(20)}&$top=50`,
       "/me/messages?$skiptoken=[redacted]&$top=50",
     ],
+    [
+      `/me/messages?%24skiptoken=${"x".repeat(50)}%2Ftail&$top=50`,
+      "/me/messages?%24skiptoken=[redacted]&$top=50",
+    ],
+    ["%24deltatoken=short%2Ftail&$top=10", "%24deltatoken=[redacted]&$top=10"],
     [`next ${"A".repeat(48)}.tail-part_2`, "next [redacted]"],
     [
       "read /u/.otter/userdata/assistant-attachments/1a2b3c4d-Synthetic Tax Return (2026).pdf",
@@ -57,7 +62,11 @@ describe("scrubText", () => {
       "ENOENT: no such file or directory, open '[path]'",
     ],
     [
-      "EACCES: permission denied, rename '/tmp/a/Synthetic-Tax-Return-2026.pdf' -> '/tmp/b/Synthetic-Tax-Return-2026.pdf'",
+      "ENOENT: no such file or directory, open '/Users/jane/Downloads/Jane's Confidential Tax Return.pdf'",
+      "ENOENT: no such file or directory, open '[path]'",
+    ],
+    [
+      "EACCES: permission denied, rename '/tmp/a/Jane's-Tax-Return-2026.pdf' -> '/tmp/b/Jane's-Tax-Return-2026.pdf'",
       "EACCES: permission denied, rename '[path]'",
     ],
   ])("%s", (input, expected) => {

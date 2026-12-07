@@ -125,11 +125,11 @@ const SCRUBBED: [RegExp, string][] = [
   // Query strings carry searches and codes; keep the address before them.
   [/(\b[a-z][\w+.-]*:\/\/[^\s?"'<>]*)\?[^\s"'<>#]*/gi, "$1"],
   // Microsoft Graph's paging tokens, on their own when a query string is reported apart.
-  [/(\$(?:delta|skip)token=)[^\s&"'<>#]+/gi, "$1[redacted]"],
+  [/((?:\$|%24)(?:delta|skip)token=)[^\s&"'<>#]+/gi, "$1[redacted]"],
   // A staged chat attachment's file is named after the user's file (core's `safeName`).
   [/(assistant-attachments[\\/])[\w.\- ()]+/g, "$1[file]"],
-  // Node's file errors quote the path they failed on: `ENOENT: …, open '/…/Tax return.pdf'`.
-  [/\b(E[A-Z]{2,}: [^,\n]+, \w+) '[^'\n]*'(?: -> '[^'\n]*')?/g, "$1 '[path]'"],
+  // Node's file errors quote the path(s) they failed on: `ENOENT: …, open '/…/Chris's return.pdf'`.
+  [/\b(E[A-Z]{2,}: [^,\n]+, \w+) '[^\n]*'/g, "$1 '[path]'"],
   [/[\w+=-]{48,}[\w+=.-]*/g, "[redacted]"],
 ];
 

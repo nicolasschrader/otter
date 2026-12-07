@@ -95,14 +95,26 @@ describe("an agent's turn", () => {
     expect(failure).not.toHaveBeenCalled();
   });
 
-  it("reports a crash once and tells the chat", async () => {
-    const crash = new Error("boom");
+  it("reports a crash by a stable code without its message or cause, and tells the chat", async () => {
+    const crash = new Error("gateway rejected Synthetic-Tax-Return-2026.pdf", {
+      cause: new Error("detail Confidential-Board-Deck.xlsx"),
+    });
     await send("e", crash);
     expect(failure).toHaveBeenCalledTimes(1);
-    expect(failure).toHaveBeenCalledWith("agent", "An agent's turn crashed", crash, {
-      agent: "openclaw",
-      phase: "turn",
-    });
+    expect(failure).toHaveBeenCalledWith(
+      "agent",
+      "An agent's turn crashed",
+      new Error("turn_crashed"),
+      {
+        agent: "openclaw",
+        phase: "turn",
+      },
+    );
+    const reported = failure.mock.calls[0]![2] as Error;
+    expect(reported.cause).toBeUndefined();
+    expect(reported.stack).not.toContain("Synthetic");
+    expect(reported.stack).not.toContain("Confidential");
+    expect(JSON.stringify(failure.mock.calls)).not.toMatch(/Synthetic|Confidential/);
     expect(broadcast).toHaveBeenCalledWith("agent:chatEvent", {
       requestId: "e",
       type: "error",
