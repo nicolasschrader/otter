@@ -15,6 +15,7 @@ import {
   hasDraft,
   isElsewhere,
   loadChat,
+  retainChat,
   STOPPED,
   useChats,
   type Conversation,
@@ -109,6 +110,7 @@ export function ChatRow({
   const unread = useChats((s) => s.unseen.has(chat.id));
   const device = useChats((s) => s.device);
   const agent = chatAgentOf(chat);
+  useEffect(() => retainChat(chat.id), [chat.id]);
   useEffect(() => {
     if (!chat.loaded) void loadChat(chat.id);
   }, [chat.id, chat.loaded]);
