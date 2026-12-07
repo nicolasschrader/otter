@@ -37,4 +37,13 @@ describe("stagedAttachmentUri", () => {
     files.uri = undefined;
     await expect(stagedAttachmentUri(staged.id, "c.png")).resolves.toBeNull();
   });
+
+  it("never mistakes one id for another sharing its first characters", async () => {
+    const staged = await stageAttachment("a.png", "image/png", new Uint8Array([1]));
+    const twin = `${staged.id.slice(0, 9)}${crypto.randomUUID().slice(9)}`;
+    await expect(stagedAttachmentUri(twin, "a.png")).resolves.toBeNull();
+    const other = await stageAttachment("a.png", "image/png", new Uint8Array([2]));
+    expect(other.path).not.toBe(staged.path);
+    expect(staged.path).toContain(staged.id);
+  });
 });

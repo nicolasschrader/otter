@@ -4,8 +4,9 @@ import { native, type PastedImage } from "./native.ts";
 
 const HEIF = /^image\/hei[cf]/i;
 const HEIF_NAME = /\.hei[cf]$/i;
-// ChatImages.swift writes them there.
-const TEMPORARY = /\/tmp\/Pasted\/[^/]+$/;
+// ChatImages.swift writes them there, named by a UUID.
+const TEMPORARY =
+  /^file:\/\/\/(?:[^/]+\/)*tmp\/Pasted\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]+$/i;
 
 /**
  * A picked photo or file as agents take it: a HEIC or HEIF image made a JPEG (or PNG) in the
@@ -26,8 +27,10 @@ export async function agentImage<F extends PastedImage>(file: F): Promise<F> {
 
 /** Deletes a pasted or converted image the app made for the composer, once it's done with it. */
 export function discardTemporaryImage(uri: string): void {
-  if (!uri.startsWith("file://") || !TEMPORARY.test(uri)) return;
+  if (!TEMPORARY.test(uri) || uri.split("/").some((part) => part === ".." || part === ".")) return;
   try {
+    // The app checks it's its own folder (ChatImages.discard); one built before that, only this.
+    if (native.discardPastedImage) return native.discardPastedImage(uri);
     const file = new File(uri);
     if (file.exists) file.delete();
   } catch {}

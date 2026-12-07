@@ -4,6 +4,7 @@ import type { PastedImage } from "./native.ts";
 
 const native = vi.hoisted(() => ({
   attachableImage: undefined as ((uri: string) => Promise<PastedImage>) | undefined,
+  discardPastedImage: undefined as ((uri: string) => void) | undefined,
 }));
 vi.mock("./native.ts", () => ({ native }));
 
@@ -63,14 +64,32 @@ describe("agentImage", () => {
 });
 
 describe("discardTemporaryImage", () => {
-  it("deletes only the images the app made in its temporary folder", () => {
-    const pasted = "file:///var/mobile/Containers/Data/Application/X/tmp/Pasted/1.png";
-    const photo = "file:///var/mobile/Containers/Data/Application/X/Library/Caches/1.png";
-    disk.add(pasted).add(photo);
+  const app = "file:///var/mobile/Containers/Data/Application/X";
+  const pasted = `${app}/tmp/Pasted/0F8E2C1A-3B4D-4E5F-8A9B-1C2D3E4F5A6B.png`;
+
+  beforeEach(() => {
+    native.discardPastedImage = undefined;
+    disk.clear();
+  });
+
+  it("deletes only the UUID-named images the app made in its temporary folder", () => {
+    const photo = `${app}/Library/Caches/0F8E2C1A-3B4D-4E5F-8A9B-1C2D3E4F5A6B.png`;
+    const named = `${app}/tmp/Pasted/1.png`;
+    const nested = `${app}/tmp/Pasted/x/0F8E2C1A-3B4D-4E5F-8A9B-1C2D3E4F5A6B.png`;
+    const escaped = `${app}/tmp/Pasted/../../Documents/tmp/Pasted/0F8E2C1A-3B4D-4E5F-8A9B-1C2D3E4F5A6B.png`;
+    disk.add(pasted).add(photo).add(named).add(nested).add(escaped);
+    for (const uri of [pasted, photo, named, nested, escaped, "data:image/png;base64,AAA", pasted])
+      discardTemporaryImage(uri);
+    expect([...disk]).toEqual([photo, named, nested, escaped]);
+  });
+
+  it("leaves checking the folder to the app where it can", () => {
+    const discard = vi.fn();
+    native.discardPastedImage = discard;
+    disk.add(pasted);
     discardTemporaryImage(pasted);
-    discardTemporaryImage(photo);
-    discardTemporaryImage("data:image/png;base64,AAA");
-    discardTemporaryImage(pasted);
-    expect([...disk]).toEqual([photo]);
+    discardTemporaryImage(`${app}/tmp/Pasted/1.png`);
+    expect(discard.mock.calls).toEqual([[pasted]]);
+    expect(disk.has(pasted)).toBe(true);
   });
 });

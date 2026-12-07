@@ -5,8 +5,11 @@ import { View, type ViewProps } from "react-native";
 import type { PastedImage } from "./native.ts";
 
 type ImagePasteProps = ViewProps & {
+  /** A paste began; `onPasteEnd` follows once each of its images has arrived or failed. */
+  onPasteStart?: () => void;
   onPasteImage?: (event: { nativeEvent: PastedImage }) => void;
   onPasteFailed?: (event: { nativeEvent: { message: string } }) => void;
+  onPasteEnd?: () => void;
 };
 
 /**

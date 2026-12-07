@@ -112,9 +112,18 @@ export function Composer({
   const [skill, setSkill] = useState<Skill | null>(null);
   const { open: panel, setHeight: setPanelHeight, setOpen: setPanel } = use(ComposerPanelContext);
   const [canPaste, setCanPaste] = useState(false);
+  // Pastes and picks on their way in: Send waits for them.
+  const [arriving, setArriving] = useState(0);
+  const mounted = useRef(true);
   const panelFocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [focusOnOpen] = useState(focusComposer !== "manual" && agent.blank && agent.convo?.loaded);
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // A queued message left in the composer would stay held: give it back on leaving the chat.
   useEffect(() => () => cancelQueuedEdit(chatId), [chatId]);
   useEffect(() => {
@@ -163,11 +172,12 @@ export function Composer({
     }
     // A chat's turns load first: sending before would start it over.
     if (!agent.usable || !agent.convo?.loaded) return;
-    if (files.staging) {
+    const taken = arriving > 0 ? null : files.take();
+    if (!taken) {
       host().notice({ tone: "info", title: "Attachments are still being added" });
       return;
     }
-    const { staged, sent } = files.take();
+    const { staged, sent } = taken;
     const msg = composeOutgoing({
       convoId: chatId,
       agentId,
@@ -189,13 +199,23 @@ export function Composer({
   };
 
   const attach = (pick: () => Promise<PhoneFile[]>) => async () => {
+    setArriving((n) => n + 1);
     try {
-      await files.add(await pick());
+      const picked = await pick();
+      // The composer left while they came: nothing holds them.
+      if (!mounted.current) {
+        for (const file of picked) phoneFiles.discard?.(file);
+        return;
+      }
+      await files.add(picked);
     } catch (error) {
-      host().notice({
-        tone: "error",
-        title: error instanceof Error ? error.message : String(error),
-      });
+      if (mounted.current)
+        host().notice({
+          tone: "error",
+          title: error instanceof Error ? error.message : String(error),
+        });
+    } finally {
+      if (mounted.current) setArriving((n) => n - 1);
     }
   };
 
@@ -359,6 +379,8 @@ export function Composer({
           ) : null}
           <ImagePaste
             style={{ flex: 1, flexDirection: "row" }}
+            onPasteStart={() => setArriving((n) => n + 1)}
+            onPasteEnd={() => setArriving((n) => Math.max(0, n - 1))}
             onPasteImage={(event) => void files.add([event.nativeEvent])}
             onPasteFailed={(event) =>
               host().notice({ tone: "error", title: event.nativeEvent.message })

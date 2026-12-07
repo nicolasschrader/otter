@@ -361,7 +361,10 @@ function Attachments({ turn }: { turn: ChatTurn }) {
   );
 }
 
-/** A sent image as its message kept it, which opens bigger; its name where the picture is gone. */
+/**
+ * A sent image as its message kept it, which opens bigger; its name where the picture is gone,
+ * which still opens where this device has the image whole.
+ */
 function SentImage({ file, onView }: { file: ChatSentAttachment; onView: () => void }) {
   const theme = useTheme();
   const [failed, setFailed] = useRecyclingState(false, [file.thumb]);
@@ -375,13 +378,18 @@ function SentImage({ file, onView }: { file: ChatSentAttachment; onView: () => v
     alignItems: "center",
     justifyContent: "center",
   } as const;
-  if (!shown)
+  const named = (
+    <>
+      <Icon name="photo" color="mutedForeground" />
+      <Text size="2xs" color="mutedForeground" numberOfLines={1}>
+        {file.name}
+      </Text>
+    </>
+  );
+  if (!shown && !file.id)
     return (
       <View accessible accessibilityLabel={file.name} style={[tile, { gap: 4, padding: 8 }]}>
-        <Icon name="photo" color="mutedForeground" />
-        <Text size="2xs" color="mutedForeground" numberOfLines={1}>
-          {file.name}
-        </Text>
+        {named}
       </View>
     );
   return (
@@ -390,14 +398,18 @@ function SentImage({ file, onView }: { file: ChatSentAttachment; onView: () => v
       accessibilityLabel={file.name}
       accessibilityHint="Opens the image"
       onPress={onView}
-      style={tile}
+      style={shown ? tile : [tile, { gap: 4, padding: 8 }]}
     >
-      <Image
-        source={{ uri: file.thumb }}
-        style={{ width: 104, height: 104 }}
-        contentFit="cover"
-        onError={() => setFailed(true)}
-      />
+      {shown ? (
+        <Image
+          source={{ uri: file.thumb }}
+          style={{ width: 104, height: 104 }}
+          contentFit="cover"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        named
+      )}
     </Pressable>
   );
 }

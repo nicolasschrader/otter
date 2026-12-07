@@ -46,6 +46,7 @@ export const native = requireNativeModule<{
   makeImageThumbnail?(uri: string, maxSide: number): Promise<string | null>;
   pasteboardImages?(): Promise<PastedImage[]>;
   attachableImage?(uri: string): Promise<PastedImage>;
+  discardPastedImage?(uri: string): void;
   ed25519Generate(): { privateKey: string; publicKey: string };
   ed25519Sign(privateKey: string, data: string): Promise<string>;
   existingAgentOutbox(userId: string): Promise<string | null>;

@@ -8,8 +8,10 @@ import UniformTypeIdentifiers
  * text beside it; text alone pastes as text.
  */
 final class ImagePasteView: ExpoView, UITextPasteDelegate {
+  let onPasteStart = EventDispatcher()
   let onPasteImage = EventDispatcher()
   let onPasteFailed = EventDispatcher()
+  let onPasteEnd = EventDispatcher()
   private weak var textView: UITextView?
   private var originalPasteConfiguration: UIPasteConfiguration?
 
@@ -74,18 +76,27 @@ final class ImagePasteView: ExpoView, UITextPasteDelegate {
     attach(UIPasteboard.general.itemProviders.filter(ChatImages.isImage))
   }
 
+  // Start and End bracket a paste, so the composer holds Send until its images arrive. Each image
+  // that reads attaches; one that doesn't is reported without stopping the rest.
   private func attach(_ providers: [NSItemProvider]) {
+    guard !providers.isEmpty else { return }
+    onPasteStart.callAsFunction([:])
     Task { @MainActor [weak self] in
+      var failure: String?
       for provider in providers {
-        let file: [String: Any]
         do {
-          file = try await ChatImages.file(from: provider).record
+          let made = try await ChatImages.file(from: provider)
+          if let self {
+            self.onPasteImage.callAsFunction(made.record)
+          } else {
+            ChatImages.discard(made.url)
+          }
         } catch {
-          self?.onPasteFailed.callAsFunction(["message": error.localizedDescription])
-          return
+          failure = failure ?? error.localizedDescription
         }
-        self?.onPasteImage.callAsFunction(file)
       }
+      if let failure { self?.onPasteFailed.callAsFunction(["message": failure]) }
+      self?.onPasteEnd.callAsFunction([:])
     }
   }
 

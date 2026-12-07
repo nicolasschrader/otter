@@ -100,6 +100,16 @@ enum ChatImages {
     }
   }
 
+  /** Deletes an image this made for the composer, and nothing else: a UUID-named file right in its folder. */
+  static func discard(_ url: URL) {
+    guard url.isFileURL else { return }
+    let file = url.standardizedFileURL.resolvingSymlinksInPath()
+    let directory = folder.standardizedFileURL.resolvingSymlinksInPath()
+    guard file.deletingLastPathComponent().path == directory.path,
+          UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil else { return }
+    try? FileManager.default.removeItem(at: file)
+  }
+
   /** nil when the provider has no file for the type, to read its data instead. */
   private static func fromFile(_ type: UTType, of provider: NSItemProvider) async throws -> Made? {
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Made?, Error>) in

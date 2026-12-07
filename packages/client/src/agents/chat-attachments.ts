@@ -97,6 +97,7 @@ export type AttachmentFiles<F extends PickedFile> = {
  */
 export function attachmentTray<F extends PickedFile>(io: () => AttachmentFiles<F>) {
   let items: DraftAttachment[] = [];
+  let disposed = false;
   const files = new Map<string, F>();
   const listeners = new Set<() => void>();
   const set = (next: DraftAttachment[]) => {
@@ -112,6 +113,10 @@ export function attachmentTray<F extends PickedFile>(io: () => AttachmentFiles<F
   };
 
   const add = async (picked: F[]) => {
+    if (disposed) {
+      for (const file of picked) io().discard?.(file);
+      return;
+    }
     const room = Math.max(0, MAX_ATTACHMENTS - items.length);
     if (picked.length > room) {
       fail(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
@@ -165,9 +170,17 @@ export function attachmentTray<F extends PickedFile>(io: () => AttachmentFiles<F
     done(item);
   };
 
-  /** Empties the composer of them: what's staged goes with the message. */
-  const take = (): { staged: ChatAttachment[]; sent: SentAttachment[] } => {
+  const dispose = () => {
+    disposed = true;
+    const left = items;
+    items = [];
+    for (const item of left) done(item);
+  };
+
+  /** Empties the composer of them for the message, or null (keeping them) while any is still staging. */
+  const take = (): { staged: ChatAttachment[]; sent: SentAttachment[] } | null => {
     const taken = items;
+    if (taken.some((a) => !a.staged)) return null;
     const ready = taken.filter((a) => a.staged);
     set([]);
     for (const item of taken) done(item);
@@ -192,11 +205,12 @@ export function attachmentTray<F extends PickedFile>(io: () => AttachmentFiles<F
     add,
     remove,
     take,
-    /** The composer left: frees what it still held. */
-    dispose: () => {
-      const left = items;
-      items = [];
-      for (const item of left) done(item);
+    /** The composer left: frees what it still held, and whatever is added after. */
+    dispose,
+    /** The composer is (back) on screen, as React's strict mode remounts it; returns `dispose`. */
+    open: () => {
+      disposed = false;
+      return dispose;
     },
   };
 }
@@ -204,7 +218,7 @@ export function attachmentTray<F extends PickedFile>(io: () => AttachmentFiles<F
 export function useChatAttachments<F extends PickedFile>(files: AttachmentFiles<F>) {
   const io = useLatest(files);
   const [tray] = useState(() => attachmentTray(() => io.current));
-  useEffect(() => () => tray.dispose(), [tray]);
+  useEffect(() => tray.open(), [tray]);
   const items = useSyncExternalStore(tray.subscribe, tray.items);
   return {
     items,

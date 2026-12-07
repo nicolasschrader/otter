@@ -29,7 +29,10 @@ export function ImageViewer({
       current = false;
     };
   }, [image]);
-  const uri = source?.for === image ? source.uri : image?.thumb;
+  const [broken, setBroken] = useState<string>();
+  const whole = source?.for === image ? source.uri : undefined;
+  // The thumbnail shows until the whole image loads, and stays if it can't.
+  const uri = whole && whole !== broken ? whole : image?.thumb;
   return (
     <Modal
       visible={image !== null}
@@ -65,6 +68,11 @@ export function ImageViewer({
         >
           <Image
             source={{ uri }}
+            placeholder={image?.thumb ? { uri: image.thumb } : undefined}
+            placeholderContentFit="contain"
+            // Pinching in shows the image's own pixels, not a screen-sized copy.
+            allowDownscaling={false}
+            onError={() => setBroken(uri)}
             contentFit="contain"
             accessibilityLabel={image?.name}
             style={{ flex: 1, minHeight: 300 }}

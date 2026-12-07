@@ -72,6 +72,7 @@ describe("attachmentTray", () => {
   let staged = 0;
   beforeEach(() => {
     notice.mockClear();
+    agentApi.stageAttachments.mockClear();
     staged = 0;
     agentApi.stageAttachments.mockImplementation(async (items: { name: string }[]) => ({
       attachments: items.map((item) => ({
@@ -98,7 +99,7 @@ describe("attachmentTray", () => {
     );
     expect(discard).toHaveBeenCalledWith(png(10));
     await settle();
-    expect(t.take().staged).toHaveLength(MAX_ATTACHMENTS);
+    expect(t.take()?.staged).toHaveLength(MAX_ATTACHMENTS);
   });
 
   it("sends each with its staged id and thumbnail, then discards the files", async () => {
@@ -106,7 +107,7 @@ describe("attachmentTray", () => {
     void t.add([png(1)]);
     await settle();
     expect(discard).not.toHaveBeenCalled();
-    expect(t.take().sent).toEqual([
+    expect(t.take()?.sent).toEqual([
       {
         id: "id-1",
         name: "Pasted image.png",
@@ -135,6 +136,25 @@ describe("attachmentTray", () => {
     t.dispose();
     expect(discard.mock.calls).toEqual([[png(1)], [png(2)], [png(3)]]);
     expect(t.items()).toEqual([]);
+  });
+
+  it("keeps what's still staging when asked to take it", async () => {
+    const { tray: t, discard } = tray();
+    void t.add([png(1)]);
+    expect(t.take()).toBeNull();
+    expect(t.items()).toHaveLength(1);
+    expect(discard).not.toHaveBeenCalled();
+    await settle();
+    expect(t.take()?.staged).toHaveLength(1);
+  });
+
+  it("discards what's added once the composer has gone, staging nothing", async () => {
+    const { tray: t, discard } = tray();
+    t.dispose();
+    await t.add([png(1), png(2)]);
+    expect(t.items()).toEqual([]);
+    expect(discard.mock.calls).toEqual([[png(1)], [png(2)]]);
+    expect(agentApi.stageAttachments).not.toHaveBeenCalled();
   });
 
   it("discards a file it refuses", () => {

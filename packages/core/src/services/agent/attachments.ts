@@ -50,7 +50,9 @@ function safeName(name: string): string {
   return base || "attachment";
 }
 
-const fileName = (id: string, name: string) => `${id.slice(0, 8)}-${safeName(name)}`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const fileName = (id: string, name: string) => `${id}-${safeName(name)}`;
 
 /**
  * Where the staged copy of an attachment this device sent is, for the app's own views to load
@@ -59,7 +61,7 @@ const fileName = (id: string, name: string) => `${id.slice(0, 8)}-${safeName(nam
  */
 export async function stagedAttachmentUri(id: string, name: string): Promise<string | null> {
   const { files } = platform();
-  if (!files.uri || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) return null;
+  if (!files.uri || !UUID.test(id)) return null;
   const file = fileName(id, name);
   const kept = (await files.list(ATTACHMENTS_DIR)).some((info) => info.name === file);
   return kept ? files.uri(`${ATTACHMENTS_DIR}/${file}`) : null;
