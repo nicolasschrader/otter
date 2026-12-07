@@ -20,7 +20,9 @@ workspace the user is in, seen only by that workspace's members.
 - `extensions/otter-accounting` (`@otter/extension-otter-accounting`), a built-in extension, on
   Mac, Linux and web:
   - `package.json`: its manifest (`otter`): category `accounting`, kind `module`, contributing
-    the `accounting` workspace.
+    the `accounting` workspace. Until its server is deployed it runs in development builds
+    only: `available` in `ui/index.tsx`, and the two shells' extension lists. Remove the three
+    checks when it is.
   - `core/`: `index.ts` registers the `otterAccounting:*` handlers and the agents' tools;
     `accounting.ts` is the API's client: the session, asked of the relay and kept in the
     platform's secrets until it lapses; each call; `exportFile` (saved with `userFiles.save`);
