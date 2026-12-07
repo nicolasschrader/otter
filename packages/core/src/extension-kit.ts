@@ -25,7 +25,7 @@ export {
   saveAgentSettings,
   updateProviderSettings,
 } from "./services/agent/service.ts";
-export { getCoreLabValue, isUserModuleEnabled } from "./modules.ts";
+export { getCoreLabValue, isUserExtensionEnabled, isUserModuleEnabled } from "./modules.ts";
 export { onDriveChange, onOtterAccountChange, relayRequest } from "./services/otter-account.ts";
 export { deleteAgentChannel, makeAgentChannel } from "./services/agent/channels.ts";
 
@@ -65,6 +65,7 @@ export {
 } from "./services/agent/tools/index.ts";
 export { REMOTE_TOOL_INSTRUCTIONS } from "./services/agent/instructions.ts";
 export type { AgentTool, ToolCaller, ToolFiles } from "./services/agent/tools/index.ts";
+export { optInt, optStr } from "./services/agent/tools/tool.ts";
 export type {
   AgentRun,
   ApprovalDecision,

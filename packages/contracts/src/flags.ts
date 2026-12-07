@@ -68,6 +68,20 @@ export const LAB_FLAGS = [
     platforms: ["mac", "linux"],
   },
   {
+    // Dev runs only while accounting.otterware.app isn't deployed; widen it once it is.
+    id: "modules:accounting",
+    title: "Accounting",
+    description:
+      "A module for your accounts and what moved through them: statements, bank connections, receipts and a forecast. It may not stay.",
+    kind: "boolean",
+    defaultValue: false,
+    stage: "alpha",
+    visibility: "dev",
+    scope: "synced",
+    platforms: ["mac", "linux", "web"],
+    link: { label: "Turn it on in Modules", pane: "modules" },
+  },
+  {
     id: "labs:show-all-channels",
     title: "Preview dev & nightly labs",
     description: "Show experimental flags that are normally hidden on this release channel.",

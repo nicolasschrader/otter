@@ -1,0 +1,387 @@
+import { type WorkspaceMainProps, type WorkspaceProps } from "@otter/otter-web/extension-kit";
+import { Button, IconButton } from "@otter/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@otter/ui/components/dropdown-menu";
+import { EmptyState } from "@otter/ui/components/empty-state";
+import { toast } from "@otter/ui/components/toast";
+import { HintTooltip } from "@otter/ui/components/tooltip";
+import { cn } from "@otter/ui/lib/utils";
+import {
+  DownloadIcon,
+  LandmarkIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  RefreshCwIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+  UnplugIcon,
+  UploadIcon,
+  XIcon,
+} from "lucide-react";
+import { type ReactNode } from "react";
+import { accountingApi, type Account, type Feed, type Workspace } from "../shared/api";
+import { HOME, entryFilter, owedText } from "../shared/filters";
+import { errorText, useCategories, useFeeds, useRefresh, useTabs } from "../shared/hooks";
+import { formatMoney } from "../shared/money";
+import { openDialog } from "./actions";
+import { EntryPanel } from "./entry";
+import { ForecastView } from "./forecast";
+import { Ledger, centered } from "./ledger-view";
+import { useFilters, usePlace } from "./place";
+
+export { HOME };
+
+function TitleBar({
+  leading,
+  trailing,
+  children,
+}: {
+  leading: ReactNode;
+  trailing: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      data-toolbar=""
+      className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-4"
+    >
+      {leading}
+      {children}
+      {trailing}
+    </div>
+  );
+}
+
+export function AccountingMain({
+  location,
+  item,
+  go,
+  titleLeading,
+  titleTrailing,
+}: WorkspaceMainProps) {
+  const { workspace, overview, account, forecast, signedOut, loading, error } = usePlace(location);
+  const categories = useCategories(workspace?.id).data ?? [];
+  const feeds = useFeeds(workspace?.id).data ?? [];
+  const f = useFilters();
+  const tabs = useTabs(workspace?.id).data ?? [];
+  const tab = account || forecast ? undefined : tabs.find((t) => t.id === f.tab);
+
+  if (signedOut)
+    return (
+      <Shell leading={titleLeading} trailing={titleTrailing} title="Accounting">
+        <div className={centered}>
+          <EmptyState
+            title="Sign in to Otter"
+            description="Accounting is part of your Otter account. Sign in to it in Settings, under Accounts."
+          />
+        </div>
+      </Shell>
+    );
+  if (!workspace || !overview)
+    return (
+      <Shell leading={titleLeading} trailing={titleTrailing} title="Accounting">
+        <div className={centered}>
+          {loading ? null : (
+            <EmptyState
+              title="Accounting can't be reached"
+              description={error ? errorText(error) : "Try again in a moment."}
+            />
+          )}
+        </div>
+      </Shell>
+    );
+
+  const writable = workspace.role !== "viewer";
+  const feed = account ? feeds.find((f) => f.accountId === account.id) : undefined;
+  const balance = account
+    ? [{ currency: account.currency, balanceMinor: account.balanceMinor }]
+    : overview.balances;
+
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <TitleBar leading={titleLeading} trailing={titleTrailing}>
+        <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
+          <h1 className="truncate text-sm font-medium text-foreground">
+            {forecast ? "Forecast" : tab ? tab.name : account ? account.name : workspace.name}
+          </h1>
+          <span className="truncate text-sm text-muted-foreground tabular-nums">
+            {forecast
+              ? workspace.name
+              : tab
+                ? owedText(tab, formatMoney)
+                : balance.map((b) => formatMoney(b.balanceMinor, b.currency)).join(" · ")}
+          </span>
+          {tab && writable ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              className="no-drag"
+              onClick={() => openDialog({ type: "tab", workspace, tab })}
+            >
+              Edit
+            </Button>
+          ) : null}
+          {feed ? <FeedStatus workspace={workspace} feed={feed} writable={writable} /> : null}
+        </div>
+        {writable ? (
+          <>
+            <Button
+              size="sm"
+              className="no-drag"
+              onClick={() => openDialog({ type: "import", workspace, accountId: account?.id })}
+            >
+              <UploadIcon />
+              Import
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              className="no-drag"
+              onClick={() => openDialog({ type: "entry", workspace, accountId: account?.id })}
+            >
+              <PlusIcon />
+              Add entry
+            </Button>
+          </>
+        ) : null}
+        <PlaceMenu workspace={workspace} account={account} feed={feed} go={go} />
+      </TitleBar>
+      <div className="flex min-h-0 flex-1">
+        {overview.accounts.length === 0 ? (
+          <div className={cn(centered, "flex-1")}>
+            <EmptyState
+              title={`${workspace.name} has no accounts yet`}
+              description="Connect a bank and its account arrives with its history. Or add accounts yourself (a bank account, savings, a card, your wallet), then import statements or add entries by hand."
+              actions={
+                writable ? (
+                  <>
+                    <Button
+                      variant="primary"
+                      onClick={() => openDialog({ type: "connect", workspace })}
+                    >
+                      Connect bank
+                    </Button>
+                    <Button onClick={() => openDialog({ type: "account", workspace })}>
+                      New account
+                    </Button>
+                  </>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : forecast ? (
+          <ForecastView
+            workspace={workspace}
+            accounts={overview.accounts}
+            onOpen={(id) => go({ item: id })}
+          />
+        ) : (
+          <Ledger
+            key={`${workspace.id}:${account?.id ?? ""}`}
+            workspace={workspace}
+            account={account}
+            accounts={overview.accounts}
+            categories={categories}
+            item={item}
+            go={go}
+          />
+        )}
+        {item ? (
+          <EntryPanel
+            key={item}
+            workspace={workspace}
+            id={item}
+            accounts={overview.accounts}
+            categories={categories}
+            onClose={() => go({})}
+            onOpen={(id) => go({ item: id })}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Shell({
+  leading,
+  trailing,
+  title,
+  children,
+}: {
+  leading: ReactNode;
+  trailing: ReactNode;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <TitleBar leading={leading} trailing={trailing}>
+        <h1 className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{title}</h1>
+      </TitleBar>
+      {children}
+    </div>
+  );
+}
+
+/** How an account's bank connection is doing, and the way to mend it. */
+function FeedStatus({
+  workspace,
+  feed,
+  writable,
+}: {
+  workspace: Workspace;
+  feed: Feed;
+  writable: boolean;
+}) {
+  if (feed.status === "connected")
+    return (
+      <span className="truncate text-xs text-muted-foreground">
+        {feed.bank.name}
+        {feed.lastSyncedAt
+          ? `, synced ${new Date(feed.lastSyncedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+          : ""}
+      </span>
+    );
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-xs text-warning">
+      <TriangleAlertIcon className="size-3.5 shrink-0" />
+      <span className="truncate">{feed.error ?? "Its bank connection stopped."}</span>
+      {writable && feed.status === "expired" ? (
+        <Button
+          size="xs"
+          className="no-drag shrink-0"
+          onClick={() => openDialog({ type: "connect", workspace, bank: feed.bank })}
+        >
+          Reconnect
+        </Button>
+      ) : null}
+    </span>
+  );
+}
+
+function PlaceMenu({
+  workspace,
+  account,
+  feed,
+  go,
+}: {
+  workspace: Workspace;
+  account: Account | null;
+  feed: Feed | undefined;
+  go: WorkspaceProps["go"];
+}) {
+  const f = useFilters();
+  const refresh = useRefresh();
+  const writable = workspace.role !== "viewer";
+  const bank = (run: () => Promise<unknown>, done: string) =>
+    run().then(
+      () => {
+        toast.success(done);
+        return refresh(workspace.id);
+      },
+      (error) => toast.error(errorText(error)),
+    );
+  const save = (format: "csv" | "json") =>
+    void accountingApi
+      .exportFile(workspace.id, {
+        ...(format === "csv" ? entryFilter(account?.id ?? null, f) : {}),
+        format,
+      })
+      .then(
+        (saved) => saved && toast.success("Exported"),
+        (error) => toast.error(errorText(error)),
+      );
+  const owner = workspace.role === "owner";
+  return (
+    <DropdownMenu>
+      <HintTooltip label="More">
+        <DropdownMenuTrigger render={<IconButton label="More" className="no-drag" />}>
+          <MoreHorizontalIcon />
+        </DropdownMenuTrigger>
+      </HintTooltip>
+      <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuItem icon={<DownloadIcon />} onClick={() => save("csv")}>
+          Export these entries (CSV)
+        </DropdownMenuItem>
+        <DropdownMenuItem icon={<DownloadIcon />} onClick={() => save("json")}>
+          Export the whole workspace
+        </DropdownMenuItem>
+        {account && writable ? (
+          <>
+            <DropdownMenuSeparator />
+            {feed ? (
+              <>
+                <DropdownMenuItem
+                  icon={<RefreshCwIcon />}
+                  onClick={() =>
+                    void bank(() => accountingApi.syncFeeds(workspace.id, feed.id), "Synced")
+                  }
+                >
+                  Sync with {feed.bank.name} now
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<UnplugIcon />}
+                  onClick={() =>
+                    void bank(
+                      () => accountingApi.disconnectBank(workspace.id, feed.id),
+                      `Disconnected ${feed.bank.name}. Its entries stay.`,
+                    )
+                  }
+                >
+                  Disconnect {feed.bank.name}
+                </DropdownMenuItem>
+              </>
+            ) : (
+              <DropdownMenuItem
+                icon={<LandmarkIcon />}
+                onClick={() => openDialog({ type: "connect", workspace, accountId: account.id })}
+              >
+                Connect its bank…
+              </DropdownMenuItem>
+            )}
+          </>
+        ) : null}
+        {account && workspace.role !== "viewer" ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              icon={<PencilIcon />}
+              onClick={() => openDialog({ type: "account", workspace, account })}
+            >
+              Edit account…
+            </DropdownMenuItem>
+          </>
+        ) : null}
+        {owner ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              icon={<PencilIcon />}
+              onClick={() => openDialog({ type: "workspace", workspace })}
+            >
+              Rename workspace…
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              icon={<XIcon />}
+              onClick={() =>
+                openDialog({
+                  type: "deleteWorkspace",
+                  workspace,
+                  onDeleted: () => go({ location: HOME }),
+                })
+              }
+            >
+              Delete workspace…
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

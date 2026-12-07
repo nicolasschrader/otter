@@ -60,7 +60,8 @@ when a feature lands or goes.
   `src/main/os-names.ts`; shortcuts in copy go through `shortcutText("mod+k")` (⌘K, Ctrl+K).
 - `extensions/`: an internal package boundary for built-in capabilities, a package each (VS Code's
   model; contracts' `src/extensions.ts`): Sign-in codes, Calendar invites, Translation, Todoist,
-  Otter Drive, and the agents (`hermes`, `openclaw`, `varys`, `claude`, `codex`). Each
+  Otter Drive, Otter Accounting, and the agents (`hermes`, `openclaw`, `varys`, `claude`,
+  `codex`). Each
   `package.json` carries its manifest (`otter`), with `kind` (`"module" | "agent" | "connection" |
 "feature"`), optional `defaultEnabled`, `lab`, and `entitlement`, plus `category` and `platforms`.
   Its halves are `./core` (`activate(context)`: handlers, an agent; core's `src/extensions.ts`),
@@ -69,7 +70,11 @@ when a feature lands or goes.
   Settings surfaces them by role rather than as "Plugins": **Settings → Modules** (rail modules,
   including opt-in modules), **Settings → Labs** (beta/alpha toggles and selects), **Settings →
   Agents**, **Settings → Accounts** (mail accounts and connections like Todoist), **Settings →
-  Mail** (Mail features: Sign-in codes, Calendar invites, Translation), and **Settings → Drive**. A
+  Mail** (Mail features: Sign-in codes, Calendar invites, Translation), **Settings → Drive** and
+  **Settings → Accounting**. Otter Accounting is a Lab (`lab: "modules:accounting"`, on dev runs
+  only until its server is deployed) and opt-in (`defaultEnabled: false`): it is in no rail, ⌘K or
+  agent's tools until both are on. Its `./fake` is its made-up server for `pnpm dev:fake`, which
+  the shells install beside core's. A
   workspace (Otter Drive's Drive) is declared in the manifest's
   `contributes.workspaces` (VS Code's view containers: known without running it) and drawn by the
   `./ui` half: a mode beside Mail, Calendar and Agent at `/<id>/<location>/<item>`, with its own
@@ -151,7 +156,12 @@ when a feature lands or goes.
   `DesktopBridge` (the `window.desktopBridge` API the preload exposes), the relay's API
   (`src/relay.ts`), Lab flags (`@otter/contracts/flags`), rail module manifests and resolution
   (`@otter/contracts/modules`), Otter Drive's public API schemas, types and constants
-  (`src/drive.ts`, `@otter/contracts/drive`), and shared identity contracts (`src/identity.ts`).
+  (`src/drive.ts`, `@otter/contracts/drive`), Otter Accounting's (`src/accounting.ts`), and shared
+  identity contracts (`src/identity.ts`).
+- `packages/ledger` (`@otter/ledger`): Otter Accounting's ledger over any SQLite, and a
+  workspace's API over it: accounts, statement lines (facts, never rewritten), what's decided
+  about them (a layer), and the append-only change log that is its history and its Undo. The
+  Accounting server runs one per workspace; the extension's made-up server runs the same.
 - `packages/ui` (`@otter/ui`): the design system, shadcn-style on Base UI (Radix is gone, and
   lint refuses it): the tokens (`src/styles/tokens.css`), the Tailwind theme and shared CSS
   (`globals.css`, which the app's `styles.css` imports first), and every component a screen is
@@ -193,6 +203,13 @@ when a feature lands or goes.
   D1, R2, OAuth or Better Auth secrets to the CLI; write D1 migrations expand-then-contract so
   they work with the live Worker; read and write bytes through `server/storage/` (`storageFor`,
   `uploadStorageId`), never `env.ARTIFACTS` directly.
+- `apps/otter-accounting-server`: https://accounting.otterware.app (`@otter/otter-accounting-server`),
+  Otter Accounting's API, a Cloudflare Worker with no pages (Hono): a directory in D1 (sessions,
+  workspaces, members) and `@otter/ledger` per workspace, each in its own Durable Object, so a
+  workspace's ledger can't reach another's. Its sessions come from Otter Accounts through the
+  relay, as Drive's. Not deployed yet: its README has the first deploy. Money is integer minor
+  units; a ledger migration only adds (each object migrates when it next wakes); never write a
+  query that names a workspace: the object is the workspace.
 - `apps/otter-drive-cli`: the `otterdrive` npm package, the CLI for Otter Drive (published via
   `.github/workflows/publish-otterdrive-cli.yml` when its version bumps on `main`).
 - `apps/website`: https://otterware.app (`@otter/website`), Otter's marketing site, module pages,
@@ -298,7 +315,7 @@ one release. The desktop app (Mac and Linux) and the web app have stable and nig
 The iPhone apps release separately, each with its own version:
 
 - Mac and Linux: the Release workflow publishes a nightly when `main` has unreleased changes for
-  them (anything but the iPhone apps, `apps/otter-drive-server`, `apps/otter-drive-cli`, `apps/website`, `apps/otter-server`, `apps/otter-accounts-server`,
+  them (anything but the iPhone apps, `apps/otter-drive-server`, `apps/otter-drive-cli`, `apps/website`, `apps/otter-server`, `apps/otter-accounts-server`, `apps/otter-accounting-server`,
   `skills`, `docs`, `changelog`, `.github` and `.agents`).
   A newer nightly cancels an older one still building. Run it with `gh workflow run release.yml`
   (ships whatever changed), `apps=desktop` for a desktop nightly now, or `channel=stable` to

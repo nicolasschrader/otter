@@ -1,3 +1,4 @@
+import type { ExtensionManifest } from "@otter/contracts/extensions";
 import {
   type FlagDefinition,
   LAB_FLAGS_BY_ID,
@@ -76,6 +77,25 @@ export function getCoreLabValue<Id extends LabFlagId>(id: Id): LabFlagValue<Id> 
     accountOverrides: getOtterAccountFlags().flags,
     track: releaseTrack(),
   }) as LabFlagValue<Id>;
+}
+
+/**
+ * Whether the user has an extension on. One that brings a single workspace is that module (Otter
+ * Drive is `drive`), as the app's Settings has it; its lab and entitlement are its manifest's.
+ */
+export function isUserExtensionEnabled(manifest: ExtensionManifest): boolean {
+  const workspaces = manifest.contributes?.workspaces;
+  const id = workspaces?.length === 1 ? workspaces[0]!.id : manifest.id;
+  return isUserModuleEnabled(id, {
+    id,
+    title: manifest.name,
+    description: manifest.description,
+    home: "",
+    platforms: manifest.platforms,
+    defaultEnabled: manifest.defaultEnabled,
+    lab: manifest.lab,
+    entitlement: manifest.entitlement,
+  });
 }
 
 /** Whether the user has a module on (Settings → Modules), with its lab and the account's entitlements. */

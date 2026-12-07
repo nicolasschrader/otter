@@ -14,6 +14,7 @@ import {
   isAliasPictures,
   isMailboxPicture,
   type ListAccountsResponse,
+  type AccountingSessionResponse,
   type DriveSessionResponse,
   type MeResponse,
   type CalendarWatchResponse,
@@ -88,6 +89,7 @@ export interface Env {
   /** Other hosts the relay answers on, with their own web app: see hosts.ts. */
   RELAY_HOSTS?: string;
   DRIVE_ORIGIN: string;
+  ACCOUNTING_ORIGIN: string;
   COOKIE_DOMAIN?: string;
   PUSH_TOPIC: string;
   PUSH_AUDIENCE: string;
@@ -143,7 +145,7 @@ export interface Env {
 
 type Session = {
   id: string;
-  /** The Otter session's own token: what Drive checks with Otter Accounts (`/v1/drive/session`). */
+  /** The Otter session's own token: what Drive and Accounting check with Otter Accounts (`/v1/drive/session`). */
   token: string;
   user: RelayUser;
   expiresAt: number;
@@ -496,28 +498,49 @@ authed.get("/me", (c) => {
 });
 
 /**
- * Otter Drive's session for this Otter session, from Drive's `suite-session`: Drive checks the
- * token with Otter Accounts, so the apps reach Drive as the account they're signed in to, with
- * no sign-in of its own. Drive refusing isn't a 401: that would sign the app out of Otter.
+ * Another Otter module's session for this Otter session, from the module's `suite-session`: it
+ * checks the token with Otter Accounts, so the apps reach it as the account they're signed in
+ * to, with no sign-in of its own. A module refusing isn't a 401: that would sign the app out of
+ * Otter.
  */
-authed.post("/drive/session", async (c) => {
-  const response = await fetch(`${c.env.DRIVE_ORIGIN}/api/auth/suite-session`, {
+async function suiteSession(origin: string, name: string, token: string) {
+  const response = await fetch(`${origin}/api/auth/suite-session`, {
     method: "POST",
     // Better Auth refuses a POST without a JSON body (415).
-    headers: { authorization: `Bearer ${c.var.session.token}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: "{}",
     redirect: "manual",
     signal: AbortSignal.timeout(15_000),
   }).catch(() => {
-    throw new HTTPException(502, { message: "Otter Drive is unavailable. Try again." });
+    throw new HTTPException(502, { message: `${name} is unavailable. Try again.` });
   });
   if (!response.ok)
     throw new HTTPException(502, {
-      message: `Otter Drive didn't accept this Otter session (${response.status}).`,
+      message: `${name} didn't accept this Otter session (${response.status}).`,
     });
-  const { token, expiresAt } = (await response.json()) as DriveSessionResponse;
-  return c.json({ token, expiresAt } satisfies DriveSessionResponse);
-});
+  const { token: session, expiresAt } = (await response.json()) as DriveSessionResponse;
+  return { token: session, expiresAt };
+}
+
+authed.post("/drive/session", async (c) =>
+  c.json(
+    (await suiteSession(
+      c.env.DRIVE_ORIGIN,
+      "Otter Drive",
+      c.var.session.token,
+    )) satisfies DriveSessionResponse,
+  ),
+);
+
+authed.post("/accounting/session", async (c) =>
+  c.json(
+    (await suiteSession(
+      c.env.ACCOUNTING_ORIGIN,
+      "Otter Accounting",
+      c.var.session.token,
+    )) satisfies AccountingSessionResponse,
+  ),
+);
 
 authed.put(
   "/push/device",

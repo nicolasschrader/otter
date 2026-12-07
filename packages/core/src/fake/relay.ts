@@ -17,6 +17,7 @@ import {
   type AgentSyncResponse,
 } from "@otter/contracts/agent-sync";
 import type {
+  AccountingSessionResponse,
   DriveSessionResponse,
   ListAccountsResponse,
   MeResponse,
@@ -34,6 +35,8 @@ export const FAKE_RELAY_URL = "https://relay.demo.invalid";
 
 /** Otter Drive's session for the made-up account (`/v1/drive/session`), which the made-up Drive takes. */
 export const DRIVE_TOKEN = "demo-drive";
+/** Otter Accounting's, the same (`/v1/accounting/session`): its made-up server is the plugin's own. */
+const ACCOUNTING_TOKEN = "demo-accounting";
 
 export const DEMO_USER: RelayUser = {
   id: "demo-user",
@@ -228,6 +231,13 @@ export async function answerRelay(url: URL, method: string, rawBody: unknown): P
       token: DRIVE_TOKEN,
       expiresAt: Date.now() + 30 * 24 * 3_600_000,
     } satisfies DriveSessionResponse);
+  }
+  if (route === "POST /v1/accounting/session") {
+    if (state.signedOut) return json({ error: "Not signed in." }, 401);
+    return json({
+      token: ACCOUNTING_TOKEN,
+      expiresAt: Date.now() + 3_600_000,
+    } satisfies AccountingSessionResponse);
   }
   if (route === "GET /v1/accounts") {
     const accounts = (await accountStore.listAccounts()).map(relayAccount);

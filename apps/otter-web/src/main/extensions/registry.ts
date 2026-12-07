@@ -2,6 +2,7 @@ import calendarInvites from "@otter/extension-calendar-invites/ui";
 import claude from "@otter/extension-claude/ui";
 import codex from "@otter/extension-codex/ui";
 import hermes from "@otter/extension-hermes/ui";
+import otterAccounting from "@otter/extension-otter-accounting/ui";
 import openclaw from "@otter/extension-openclaw/ui";
 import otterDrive from "@otter/extension-otter-drive/ui";
 import signInCodes from "@otter/extension-sign-in-codes/ui";
@@ -24,6 +25,7 @@ export const EXTENSIONS: readonly UiExtension[] = [
   translation,
   todoist,
   otterDrive,
+  otterAccounting,
   hermes,
   openclaw,
   varys,

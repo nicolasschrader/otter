@@ -14,6 +14,7 @@ import { turnChat } from "../turn-chats.ts";
 import type { ApprovalDecision, ApprovalRequest } from "../types.ts";
 import { browserTools, hasBrowser } from "./browser.ts";
 import { calendarTools } from "./calendar.ts";
+import { contributedTools, reserveToolNames } from "./contributed.ts";
 import { mailTools } from "./mail.ts";
 import { themeTools } from "./themes.ts";
 import type { AgentTool, ToolArgs, ToolCaller } from "./tool.ts";
@@ -22,13 +23,15 @@ export type { AgentTool, ToolCaller, ToolFiles } from "./tool.ts";
 
 const TOOLS: AgentTool[] = [...mailTools, ...calendarTools, ...themeTools, ...browserTools];
 
+reserveToolNames(TOOLS.map((t) => t.name));
+
 export const OTTER_TOOLS_SERVER = "otter";
 
-/** Every tool's name, whichever this app has: what a gateway plugin declares it may lend. */
+/** Every tool's name of Otter's own, whichever this app has: what a gateway plugin declares it may lend. */
 export const agentToolNames = (): string[] => TOOLS.map((t) => t.name);
 
 export function toolTitle(name: string): string | undefined {
-  return TOOLS.find((t) => t.name === name)?.title;
+  return [...TOOLS, ...contributedTools()].find((t) => t.name === name)?.title;
 }
 
 const hasMail = () => runs("mail") && isUserModuleEnabled("mail");
@@ -51,7 +54,7 @@ export function hostsTools(): boolean {
 /** The tools a caller can use: attachments need files on the device, and its access may leave out changes. */
 export function agentTools(caller: ToolCaller): AgentTool[] {
   const access = caller.access?.() ?? "full-access";
-  return [...TOOLS.filter(available), ...(caller.tools ?? [])].filter(
+  return [...TOOLS.filter(available), ...contributedTools(), ...(caller.tools ?? [])].filter(
     (t) =>
       (!t.needsFiles || caller.files) &&
       (t.readOnly || access === "full-access" || (access === "safe" && !t.permanent)),

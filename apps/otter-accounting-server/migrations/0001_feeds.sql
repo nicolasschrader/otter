@@ -1,0 +1,9 @@
+ALTER TABLE workspace ADD COLUMN feeds INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE consent (
+  state TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspace (id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
+  request TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);

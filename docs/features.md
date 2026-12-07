@@ -138,11 +138,13 @@ its folder. Deleting an Outlook folder moves it and its mail to Deleted Items.
 
 ## Modules, connections & Labs
 
-Sign-in codes, Calendar invites, Translation, Todoist, Otter Drive and the kinds of agent (Hermes,
+Sign-in codes, Calendar invites, Translation, Todoist, Otter Drive, Otter Accounting and the kinds
+of agent (Hermes,
 OpenClaw, varys, Claude, Codex) live in `extensions/` as an internal package boundary. Settings
 surfaces each by what it is rather than as "Plugins": **Settings › Modules** turns rail modules on
 or off (including opt-in modules); **Settings › Mail** holds Mail's features (Sign-in codes,
-Calendar invites, Translation) directly; **Settings › Drive** holds Drive's settings; **Settings ›
+Calendar invites, Translation) directly; **Settings › Drive** holds Drive's settings and **Settings ›
+Accounting** Accounting's; **Settings ›
 Agents** holds the agents you added and chat settings; **Settings › Accounts** holds connections
 you sign in to (Todoist) beside your mail accounts; and **Settings › Labs** holds beta and alpha
 experimental toggles and selects (filtered by release channel). Turning a module or feature off
@@ -251,6 +253,149 @@ never cookies).
 | New shared drive, delete a drive                    | ✓   | ✓   | —      |
 | API keys and CLI setup for agents                   | ✓   | ✓   | —      |
 | Save an attachment or the email to a drive          | ✓   | ✓   | —      |
+
+## Otter Accounting
+
+Implementation boundaries and removal steps: [Otter Accounting feature guide](integrations/otter-accounting.md).
+On Mac, Linux and web; not on iPhone. It is a Lab, and may not stay: **Settings › Labs ›
+Accounting** makes it available, then **Settings › Modules** turns it on (it is listed there as
+Optional). Off, it is nowhere: not in the rail, ⌘K, Mail's "Send to Accounting" or the agents'
+tools. Its server isn't deployed yet, so the Lab shows on development runs only (on the made-up
+data, `pnpm dev:fake`): a released app doesn't have it.
+
+Accounting is a workspace beside Mail, Calendar, Drive and Agent (its mark in the rail, ⌘K's
+"Open Accounting", `/accounting/<workspace>.<account>/<entry>`). It is your Otter account's, with
+no sign-in of its own (the relay trades the Otter session for Accounting's).
+
+- **Workspaces.** Personal, and any you add (a Holding, a flat), each with its own accounts,
+  ledger, categories, history and exports: nothing in one counts in another. The sidebar's
+  picker switches between them and makes a new one; a workspace is renamed, exported and (typing
+  its name) deleted from its More menu or Settings → Accounting.
+- **Accounts.** Bank accounts, savings, cards and cash, each with a currency, an opening balance
+  and, for a bank's, its name and IBAN. The sidebar lists them with their balances (opening
+  balance plus every entry), All accounts with the total per currency, and Uncategorized with
+  how many entries have no category. An account is edited and archived from More.
+- **The ledger.** Every entry of the place, a page at a time as it scrolls: its day, the
+  merchant's name over the bank's own words, its category, account and amount (money in green,
+  with a plus). Search finds words in merchants, counterparties, the bank's description,
+  references, notes and tags, and an amount typed as one ("62,10"). Filters: a period (this
+  month, last month, last 3 months, this year), a category with its subcategories, uncategorized,
+  money in or out; sorted newest, oldest, highest or lowest. The foot shows how many match and
+  their money in, out and net.
+- **Categories.** Two levels, a new workspace starting with a set for its kind (a holding's are a
+  company's). An entry's category is picked from a searchable list in its row; selecting several
+  entries categorizes them at once. Categories are renamed, added and archived in Categories.
+- **An entry.** Opens beside the ledger: its merchant (your name for it, beside the bank's
+  description, which stays), category, note and tags; a split across categories, whose parts
+  must add up to the amount; what the bank said (counterparty, their account, reference, value
+  date, the statement it came from and that statement's own row); and its history.
+- **Bank connections.** Banks are reached through Enable Banking, a licensed service, as an
+  application that is your own: free for your own accounts, and no application of Otter's stands
+  in. It is set up once for your Otter account, in Settings → Accounting or at your first Connect
+  bank, and every workspace you own uses it: sign up there, add an application with the redirect
+  URL shown, add your own accounts to it, and bring its ID and private key (pasted, or its .pem
+  file). The key is checked with Enable Banking, kept sealed on the server (it syncs with nobody
+  there), and never shown again; it can be replaced, or removed, which ends every connection
+  made with it. A workspace someone shared with you connects through its owner's application,
+  and says so when they haven't set one up. Then Connect bank (the sidebar, an account's More
+  menu) lists a country's banks; picking one opens the bank itself, where you sign in and allow
+  Otter to read the account, and the dialog closes when it's done. Read only: balances and transactions, never
+  payments, and the bank's sign-in is never Otter's to see. The bank account feeds the ledger
+  account with its IBAN, or a new one, with as much history as the bank gives; after that it is
+  synced four times a day, each sync asking again for the last week so nothing booked late is
+  missed and nothing is added twice (a line is known by the bank's own id). An account shows its
+  bank and when it last synced, what the bank holds as pending above the ledger (not in it, and
+  not in the balance), and when the bank's permission has ended or a sync failed, why, with
+  Reconnect. More syncs now or disconnects, which ends the permission at the bank and keeps the
+  entries. A holding's accounts are asked of the bank's business channel. On the made-up data a
+  made-up bank stands in, and takes any application.
+- **Importing a statement.** CSV, Excel or Belgian CODA, picked or dropped; read on the device.
+  A table's columns are matched to the ledger's (date, amount or money out and in, description,
+  counterparty, their account, reference, value date, the bank's id), guessed from headers in
+  English, Dutch, French and German and corrected in place, with the date order, the decimal
+  mark and whether money out is written positive; a CODA statement names its account. Before
+  anything is added the lines are checked against the ledger: what it already holds is left out
+  (a line a statement holds twice is kept twice), so overlapping statements and a repeated
+  import add nothing twice.
+- **Proof.** An entry's Proof holds its receipts and invoices: Add a file (any kind, up to 25
+  MB), open it as the app opens an attachment, detach it. One file can be on several entries (an
+  invoice paid in instalments) and an entry can hold several. A file is kept once per workspace
+  by its content: adding it again, or forwarding the same receipt twice, makes no second copy.
+  An entry with none can be marked Still missing or None needed; rows with proof show a
+  paperclip, and No proof filters to the entries that have none and nothing said about it.
+  In Mail, a message's "Send to Accounting…" keeps one of its attachments, or the email itself
+  as a page, in the workspace you choose, with a way back to the message: only that leaves the
+  mailbox. It waits in Receipts to match (the sidebar) until it's put on an entry, from the
+  entry's Waiting receipts or by matching. Attaching, detaching and removing are in the history
+  and undo.
+- **Matching receipts.** A waiting receipt can be given what it says: its total, the day on it
+  and who issued it, typed in Receipts to match ("What it says…") or read by your own agent
+  (below); Otter reads none itself. Otter then shows the entry it looks to be for: the same
+  amount in its currency, booked from a week before that day to two months after, with no proof
+  yet. Where several entries fit, the one that names the receipt's issuer; where that still isn't
+  one entry, or two receipts want the same entry, it suggests nothing. Match puts the receipt on
+  its entry, Match all does every suggestion as one change, and Undo takes it back.
+- **Rules.** From an entry you categorized, "Always categorize like this…" makes a rule: the
+  words to find in the bank's description or counterparty (whatever their case), and the category
+  and merchant's name to give. Before it exists it is tried against the ledger: how many entries
+  match, how many have no category, and the newest of them; it can decide those now as well. A
+  rule then decides new lines as they are imported or entered, the oldest rule first, and never
+  what someone decided by hand: changing a rule's category on an entry takes the entry from the
+  rule. The entry says which rule decided it; Rules lists and removes them (what a rule decided
+  stays); creating one, with all it decided, is one Undo.
+- **Transfers.** Money that left one of your accounts as the same amount reached another within
+  three days is offered as a transfer (Transfers to pair in the sidebar: one at a time, or all).
+  Paired, the two entries are one movement: neither is spending nor income, they need no
+  category, and the foot's totals leave them out and say how many. An entry opens to its other
+  side and can be unpaired. Where the other account has no statement (cash from an ATM into your
+  wallet), "It's a transfer…" on the entry adds that side to the cash account and pairs them.
+- **Money owed.** Someone the workspace settles up with (the sidebar's Money owed): an employer
+  or client who pays expenses back, a holding's owner (what they put in and take out), a loan,
+  or anyone else. An entry is put on them from its panel (Owed), where "Someone new…" makes one
+  for it; what's on someone adds up to what is owed, whichever way: money that left is owed to
+  you, money that came in is owed by you, and the sidebar and the title say which ("Owes you
+  €396.60", "You owe…", "Settled"). Opening someone shows their entries. An entry that is owed
+  isn't left to categorize (it can still have a category), shows "Owed · who" in its row, and
+  the CSV export has an Owed column. Someone is renamed, archived and restored from Edit; putting
+  an entry on, taking it off and every edit are in the history and undo. Only whole entries: an
+  entry can't be part owed yet (a dinner you paid for four). Not there: the accountant's export
+  published to a shared Drive folder.
+- **Forecast.** Forecast (the sidebar; `/accounting/<workspace>.forecast`) is what Otter expects,
+  none of it in the ledger. It finds what recurs in the last two years of entries: the same payee
+  in the same account at an even rhythm (weekly, every two weeks, monthly, every three months,
+  yearly), needing three of them (four for weekly; two for yearly, when they were the same bill),
+  three gaps in four on the rhythm, and the last one recent enough that it hasn't stopped. A
+  subscription whose price went up is still one series; a salary is told from the same
+  employer's reimbursements by its amount; a bill that varies is expected at what it has lately
+  been, marked "about". Each series shows its rhythm, account and when it was last seen;
+  "Not recurring" stops expecting one (and Expect again, or Undo, brings it back). Expected lists
+  every occurrence of the next two months by date with the account's balance after it, what
+  goes out before what comes in on the same day; one that was due and hasn't come is expected
+  still, once, marked with when it was due. Transfers between your accounts move each account's
+  balance and are named by where they go, but are neither payday nor the month's spending. Left
+  until payday is an account's balance less everything expected before its next recurring
+  income. Recurring this month is what has gone and come of it against all the month expects.
+  When what is expected takes an account below zero, Forecast says which day and how far, and
+  its row in the sidebar carries a warning; a card's balance is never called short. Not there:
+  expected entries in Calendar, and a notification when an account runs short.
+- **Entries by hand.** Add entry (the sidebar, the title bar, ⌘K) for cash: money out or in, an
+  amount, what for, the account (the wallet first), the day and a category. A manual entry is
+  edited and deleted; a statement's line never is. Made while Accounting can't be reached, it is
+  kept on the device, shown as waiting, and sent once when it can.
+- **Undo and history.** Every change says so with Undo. History lists every change to the
+  workspace, newest first, each undone or redone from there; undoing a bulk edit leaves alone
+  what has been changed again since.
+- **Export.** The entries shown, as CSV (a split as a row per part); or the whole workspace, its
+  accounts, categories, entries with their statements' rows and its history, as JSON.
+- **⌘K** finds entries in every workspace and opens them.
+- **Agents** (the ones the app runs: Claude, Codex) read the ledger with `list_ledger_accounts`
+  and `search_ledger_entries`, and read your receipts for you: `list_receipts_to_match`,
+  `get_receipt` (the file itself) and `describe_receipt`, which notes what one says and asks you
+  first. `get_ledger_forecast` gives them the forecast, and
+  `list_ledger_accounts` says who owes what (`search_ledger_entries` can list one person's). Nothing else lets an agent change the ledger: matching stays yours.
+
+Accounting keeps a little on the device: the lists last seen (not searches) show at once and stay
+when it can't be reached. Signing out of Otter clears them.
 
 ## Chats
 

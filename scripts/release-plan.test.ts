@@ -80,6 +80,7 @@ test("what no app is built from ships nothing", () => {
     "changelog/0.13.51.md",
     "apps/otter-server/src/worker.ts",
     "apps/otter-accounts-server/src/worker.ts",
+    "apps/otter-accounting-server/src/worker.ts",
     "skills/otterdrive/SKILL.md",
     ".github/workflows/ci.yml",
     ".agents/skills/pr/SKILL.md",

@@ -1,0 +1,23 @@
+{
+  "name": "@otter/ledger",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Otter Accounting's ledger over any SQLite: a workspace's accounts, lines, what was decided about them and the history of it. The Accounting server runs one per workspace, and core's made-up Accounting runs the same.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/test"
+  },
+  "dependencies": {
+    "@otter/contracts": "workspace:*",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

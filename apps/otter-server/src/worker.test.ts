@@ -256,6 +256,19 @@ beforeAll(async () => {
       });
       return;
     }
+    // Otter Accounting's, the same: it has no Better Auth, and takes the same request.
+    if (req.url === "/accounting/api/auth/suite-session" && req.method === "POST") {
+      const authorization = req.headers.authorization ?? "";
+      void fetch(`${base}/v1/me`, { headers: { authorization } }).then(async (me) => {
+        const { user } = me.ok ? ((await me.json()) as MeResponse) : { user: null };
+        if (!user) res.writeHead(401).end("{}");
+        else
+          res
+            .writeHead(200)
+            .end(JSON.stringify({ token: `accounting:${user.id}`, expiresAt: 4_102_444_800_000 }));
+      });
+      return;
+    }
     if (req.url === "/token" || req.url === "/microsoft/token") {
       const respond = req.url === "/token" ? googleToken : microsoftToken;
       let body = "";
@@ -432,6 +445,7 @@ beforeAll(async () => {
       NOTIFICATION_IMAP_TEST_TARGET: { type: "plain_text", value: notificationImapTarget },
       APP_ORIGIN: { type: "plain_text", value: APP_ORIGIN },
       DRIVE_ORIGIN: { type: "plain_text", value: `http://127.0.0.1:${port}/drive` },
+      ACCOUNTING_ORIGIN: { type: "plain_text", value: `http://127.0.0.1:${port}/accounting` },
       COOKIE_DOMAIN: { type: "plain_text", value: "" },
       TUNNEL_TEST_TARGET: { type: "plain_text", value: mailTarget },
       PUSH_AUDIENCE: { type: "plain_text", value: PUSH_AUDIENCE },
@@ -1274,6 +1288,22 @@ describe("Otter Drive", () => {
     const { token } = await signIn("drive-refused@example.com");
     expect((await call("POST", "/v1/drive/session", token)).status).toBe(502);
     expect((await call("GET", "/v1/me", token)).status).toBe(200);
+  });
+});
+
+describe("Otter Accounting", () => {
+  it("gives an Accounting session for the Otter session, checked with Accounting", async () => {
+    const { token, user } = await signIn("accounting@example.com");
+    const response = await call("POST", "/v1/accounting/session", token);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      token: `accounting:${user.id}`,
+      expiresAt: 4_102_444_800_000,
+    });
+  });
+
+  it("refuses without an Otter session", async () => {
+    expect((await call("POST", "/v1/accounting/session")).status).toBe(401);
   });
 });
 

@@ -78,8 +78,11 @@ async function services() {
     return { platform: desktopPlatform(), extensions: desktopExtensions };
   }
   const { withFakeAgents, withFakeServices } = await import("@otter/core/fake");
+  const { installFakeAccounting } = await import("@otter/extension-otter-accounting/fake");
+  const platform = await withFakeServices(desktopPlatform());
+  installFakeAccounting(platform);
   return {
-    platform: await withFakeServices(desktopPlatform()),
+    platform,
     extensions: process.env[DEMO_AGENTS_ENV]
       ? desktopExtensions
       : withFakeAgents(desktopExtensions),

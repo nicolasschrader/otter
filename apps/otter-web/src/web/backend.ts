@@ -30,8 +30,8 @@ const ORIGIN_CHANNELS: Record<keyof PageRequests | "download" | "open", string[]
   pickFiles: ["gmail:pickAttachments", "otterDrive:uploadPicked", "otterDrive:uploadVersion"],
   googleSignIn: ["gmail:addAccount"],
   outlookSignIn: ["gmail:addOutlookAccount"],
-  download: ["gmail:getAttachment", "otterDrive:download"],
-  open: ["gmail:openAttachment", "gmail:openComposeAttachment"],
+  download: ["gmail:getAttachment", "otterDrive:download", "otterAccounting:exportFile"],
+  open: ["gmail:openAttachment", "gmail:openComposeAttachment", "otterAccounting:openProof"],
   detectLanguage: ["translation:detect"],
   translate: ["translation:translate"],
 };
