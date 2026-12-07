@@ -128,6 +128,8 @@ export interface ChatSave {
   chat: Omit<Chat, "turns">;
   turnIds: string[];
   turns: ChatTurn[];
+  /** Turns taken out of the chat: only these go (one missing from `turnIds` may be new to the saver). */
+  removed: string[];
   settled: boolean;
 }
 

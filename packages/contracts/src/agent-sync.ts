@@ -86,7 +86,11 @@ export type AgentMutation =
   | { op: "select"; id: string | null }
   /** Makes the chat or changes the fields given. `ifNewer`: only over an older one (a device's first upload). */
   | { op: "chat.set"; chat: Partial<ChatRecord> & { id: string }; ifNewer?: true }
-  | { op: "chat.delete"; id: string }
+  /**
+   * Removes the chat. `into`: it was moved into that chat, so its turns not in `known` (another
+   * device's, not yet heard of where it was moved) go after that chat's rather than with it.
+   */
+  | { op: "chat.delete"; id: string; into?: { chat: string; known: string[] } }
   /**
    * Writes `put`, numbers the chat's turns in `order`'s order, and removes `removed`. Turns the
    * relay has that the device hasn't heard of (another device's) keep their place after.
@@ -228,6 +232,23 @@ export interface AgentStore {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const turnRecords = (store: AgentStore, chat: string) =>
+  store
+    .turnKeys(chat)
+    .map((key) => store.get(key) as TurnRecord | null | undefined)
+    .filter((record): record is TurnRecord => !!record);
+
+/** The turns of `from` not in `known`, nor in `into`'s chat, go after that chat's. */
+function moveUnheard(store: AgentStore, from: string, into: { chat: string; known: string[] }) {
+  const known = new Set(into.known);
+  const kept = turnRecords(store, into.chat);
+  const have = new Set(kept.map(({ turn }) => turn.id));
+  let position = kept.reduce((max, record) => Math.max(max, record.position), -1);
+  for (const { turn } of turnRecords(store, from).sort((a, b) => a.position - b.position))
+    if (!known.has(turn.id) && !have.has(turn.id))
+      store.set(turnKey(into.chat, turn.id), { position: ++position, turn } satisfies TurnRecord);
+}
+
 /** The one place a mutation becomes entries: the relay and each device run it alike. */
 export function applyMutation(store: AgentStore, mutation: AgentMutation): void {
   switch (mutation.op) {
@@ -287,6 +308,8 @@ export function applyMutation(store: AgentStore, mutation: AgentMutation): void 
     }
     case "chat.delete": {
       if (store.get(chatKey(mutation.id)) === null) return;
+      if (mutation.into && isObject(store.get(chatKey(mutation.into.chat))))
+        moveUnheard(store, mutation.id, mutation.into);
       store.set(chatKey(mutation.id), null);
       store.removeTurns(mutation.id);
       return;
@@ -299,11 +322,7 @@ export function applyMutation(store: AgentStore, mutation: AgentMutation): void 
           store.set(turnKey(mutation.chat, id), null);
       }
       const stored = new Map(
-        store
-          .turnKeys(mutation.chat)
-          .map((key) => store.get(key) as TurnRecord | null | undefined)
-          .filter((record): record is TurnRecord => !!record)
-          .map((record) => [record.turn.id, record]),
+        turnRecords(store, mutation.chat).map((record) => [record.turn.id, record]),
       );
       const order = mutation.order.filter((id) => !removed.has(id));
       const known = new Set(order);

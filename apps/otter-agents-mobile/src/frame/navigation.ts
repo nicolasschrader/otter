@@ -86,15 +86,25 @@ export function openChat(
   if (!container || front().sheets.length === 0) return show(id, morph);
   // Expo Router applies the POP later, and a guarded sheet asks first: wait for it to close.
   const nav = container;
-  return new Promise<boolean>((resolve) => {
+  return new Promise<boolean>((resolve, reject) => {
     const off = nav.addListener("state", () => {
       const left = sheetCount();
-      if (left === 0) finish(show(id, morph));
-      else if (left > before) finish(false);
+      if (left > 0) return left > before ? finish(false) : undefined;
+      let opened: boolean;
+      try {
+        opened = show(id, morph);
+      } catch (error) {
+        stop();
+        return reject(error);
+      }
+      finish(opened);
     });
-    const finish = (opened: boolean) => {
+    const stop = () => {
       off();
       waiting = null;
+    };
+    const finish = (opened: boolean) => {
+      stop();
       resolve(opened);
     };
     waiting = { cancel: () => finish(false) };

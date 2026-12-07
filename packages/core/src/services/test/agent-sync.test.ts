@@ -157,9 +157,15 @@ const chat = (id: string, patch: Partial<Chat> = {}): Chat => ({
   ...patch,
 });
 
-function save(on: Device, c: Chat, turns: ChatTurn[] = c.turns, settled = true) {
+function save(
+  on: Device,
+  c: Chat,
+  turns: ChatTurn[] = c.turns,
+  settled = true,
+  removed: string[] = [],
+) {
   const { turns: all, ...row } = c;
-  return on.chats.saveChat({ chat: row, turnIds: all.map((t) => t.id), turns, settled });
+  return on.chats.saveChat({ chat: row, turnIds: all.map((t) => t.id), turns, removed, settled });
 }
 
 /** Every device as the relay has it: its copy, read the way the app reads it. */
@@ -633,6 +639,71 @@ describe("agent sync", () => {
       const ids = ["u-1", "u-web", "a-run:r0"];
       expect((await mac.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual(ids);
       expect((await web.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual(ids);
+    });
+
+    it("keeps a run's finished reply from the derived chat under the original's id", async () => {
+      const mac = await device();
+      const partial = { id: "a-1", role: "assistant", text: "Two" } as const;
+      await save(mac, original([{ id: "u-1", role: "user", text: "Find a venue" }, partial]));
+      const done = {
+        id: "a-run:1",
+        role: "assistant",
+        text: "Two options",
+        finishedAt: 20,
+      } as const;
+      await save(mac, derived([done]));
+
+      const into = await mac.chats.adoptChat("derived", "original");
+
+      const merged = { ...done, id: "a-1" };
+      expect(into?.turns).toEqual([{ id: "u-1", role: "user", text: "Find a venue" }, merged]);
+      expect((await mac.chats.getChat("original"))?.turns.at(-1)).toEqual(merged);
+      await mac.sync.syncAgentData();
+      const web = await device();
+      await web.sync.syncAgentData();
+      expect((await web.chats.getChat("original"))?.turns.at(-1)).toEqual(merged);
+    });
+
+    it("doesn't take a save from before the move for removing what it moved", async () => {
+      const mac = await device();
+      const asked = { id: "u-1", role: "user", text: "Find a venue" } as const;
+      await save(mac, original([asked]));
+      await save(mac, derived([{ id: "a-run:r0", role: "assistant", text: "Digest" }]));
+      await mac.chats.adoptChat("derived", "original");
+
+      const reply = { id: "a-1", role: "assistant", text: "Two options" } as const;
+      await save(mac, original([asked, reply]), [reply]);
+      expect((await mac.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual([
+        "u-1",
+        "a-run:r0",
+        "a-1",
+      ]);
+
+      await save(mac, original([asked, reply]), [], true, ["a-run:r0"]);
+      expect((await mac.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual(["u-1", "a-1"]);
+    });
+
+    it("keeps what another device added to the derived chat before this one heard of it", async () => {
+      const mac = await device();
+      const web = await device();
+      await save(mac, original([{ id: "u-1", role: "user", text: "Find a venue" }]));
+      const digest = { id: "a-run:r0", role: "assistant", text: "Digest" } as const;
+      await save(mac, derived([digest]));
+      await mac.sync.syncAgentData();
+      await web.sync.syncAgentData();
+      const more = { id: "u-web", role: "user", text: "And tomorrow?" } as const;
+      await save(web, derived([digest, more], { updatedAt: 60 }), [more]);
+      await web.sync.syncAgentData();
+
+      await mac.chats.adoptChat("derived", "original");
+      await mac.sync.syncAgentData();
+      await web.sync.syncAgentData();
+
+      const ids = ["u-1", "a-run:r0", "u-web"];
+      expect((await mac.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual(ids);
+      expect((await web.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual(ids);
+      expect(await mac.chats.getChat("derived")).toBeNull();
+      expect(await web.chats.getChat("derived")).toBeNull();
     });
 
     it("deletes nothing when there's no chat to move it into", async () => {

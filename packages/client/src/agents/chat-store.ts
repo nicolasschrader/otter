@@ -400,9 +400,14 @@ const coreIds = new Set<string>();
 const fromCore = new WeakSet<Conversation>();
 /** Turns as core has them, by chat (a fork shares its source's turns): a save sends the others. */
 const stored = new WeakMap<ChatTurn, string>();
+/** The turns core has of each chat, as far as this window knows: a save removes only those it took out. */
+const coreTurns = new Map<string, Set<string>>();
 const asLoaded = (c: Conversation) => {
   fromCore.add(c);
-  if (c.loaded) for (const turn of c.turns) stored.set(turn, c.id);
+  if (c.loaded) {
+    for (const turn of c.turns) stored.set(turn, c.id);
+    coreTurns.set(c.id, new Set(c.turns.map((t) => t.id)));
+  }
   return c;
 };
 
@@ -429,14 +434,21 @@ function saveChat(id: string): void {
   }
   const { openRequest: _open, loaded: _loaded, lastMessageAt: _last, turns, ...chat } = convo;
   const changed = turns.filter((turn) => stored.get(turn) !== id);
+  const turnIds = turns.map((t) => t.id);
+  const known = coreTurns.get(id) ?? new Set<string>();
+  const kept = new Set(turnIds);
+  const removed = [...known].filter((turnId) => !kept.has(turnId));
+  coreTurns.set(id, new Set([...known, ...turnIds].filter((turnId) => !removed.includes(turnId))));
   saving.add(id);
   const save: Promise<void> = chatsApi
-    .save({ chat, turnIds: turns.map((t) => t.id), turns: changed, settled: !get().runs[id] })
+    .save({ chat, turnIds, turns: changed, removed, settled: !get().runs[id] })
     .then(() => {
       changed.forEach((turn) => stored.set(turn, id));
       unsaved.delete(id);
     })
     .catch((error: unknown) => {
+      // Taken out still: the next save removes them.
+      for (const turnId of removed) coreTurns.get(id)?.add(turnId);
       unsaved.add(id);
       console.log("[AgentChat:save] failed", { error: String(error) });
     })
@@ -598,6 +610,7 @@ async function adoptDerived(id: string, originalId: string): Promise<void> {
     const into = await chatsApi.adopt(id, originalId);
     if (!into) return;
     coreIds.delete(id);
+    coreTurns.delete(id);
     set((s) => {
       const draft = s.drafts[id];
       return {
@@ -606,12 +619,21 @@ async function adoptDerived(id: string, originalId: string): Promise<void> {
           if (c.id !== originalId || !c.loaded) return [c];
           const have = new Set(c.turns.map((t) => t.id));
           const added = into.turns.filter((t) => !have.has(t.id));
-          if (added.length === 0 && c.updatedAt >= into.updatedAt) return [c];
-          for (const turn of added) stored.set(turn, originalId);
+          const adopted = new Map(into.turns.map((t) => [t.id, t]));
+          // A turn this window hasn't changed since core had it takes what the move made of it.
+          const turns = c.turns.map((t) =>
+            stored.get(t) === originalId ? (adopted.get(t.id) ?? t) : t,
+          );
+          const updated = turns.some((t, i) => t !== c.turns[i]);
+          if (added.length === 0 && !updated && c.updatedAt >= into.updatedAt) return [c];
+          for (const turn of [...turns.filter((t, i) => t !== c.turns[i]), ...added])
+            stored.set(turn, originalId);
+          const known = coreTurns.get(originalId);
+          for (const turn of into.turns) known?.add(turn.id);
           // Core has these already: not a change of this window's to save.
           const next = {
             ...c,
-            turns: [...c.turns, ...added],
+            turns: [...turns, ...added],
             updatedAt: Math.max(c.updatedAt, into.updatedAt),
           };
           fromCore.add(next);

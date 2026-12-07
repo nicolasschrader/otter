@@ -1289,6 +1289,41 @@ describe("what an agent delivers to Otter", () => {
       );
     });
 
+    it("loads the finished reply before a wake whose continuation is still going", async () => {
+      const started = await point(
+        () => ({
+          messages: [
+            { ...sent, __openclaw: { idempotencyKey: "req-finished:user" } },
+            row("req-finished", [{ type: "text", text: "Finished reply." }], {
+              recordTimestampMs: now - 60_000,
+            }),
+            row(
+              "wake-1",
+              [{ type: "toolCall", id: "y-2", name: "sessions_yield", arguments: {} }],
+              {
+                recordTimestampMs: now - 30_000,
+              },
+            ),
+            { ...yieldResult, toolCallId: "y-2", __openclaw: { runId: "wake-1" } },
+            row("announce:2", [{ type: "text", text: "Checking the subagent." }]),
+          ],
+        }),
+        [
+          ...others,
+          {
+            key,
+            lastActivityAt: now - 30_000,
+            displayName: "Desktop chat",
+            activeRunIds: ["announce:2"],
+          },
+        ],
+        "finished",
+      );
+      await vi.waitFor(() =>
+        expect(started.map((r) => r.requestId)).toEqual(["run:req-finished", "run:wake-1"]),
+      );
+    });
+
     it("loads the finished reply, not the wake still going, for a session past the list's first page", async () => {
       const started = await point(
         () => ({

@@ -166,6 +166,32 @@ describe("opening a chat from behind sheets", () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
+  it("says so when opening behind a closed sheet throws, so tapping again tries again", async () => {
+    nav.root = { key: "root", index: 1, routes: [tabs(chatsStack()), { name: "settings" }] };
+    const failed = vi.fn();
+    const taps = followTaps({ open: openChat, failed, cancelOpen: cancelPendingOpen });
+    router.replace.mockImplementationOnce(() => {
+      throw new Error("no navigator");
+    });
+    taps.tap("push-B", async () => ({ chat: { id: "B" } }));
+    await flush();
+    nav.commit();
+    await flush();
+    expect(failed).toHaveBeenCalledWith(
+      { failure: "failed", error: new Error("no navigator") },
+      expect.any(Function),
+    );
+
+    nav.root.routes.push({ name: "settings" });
+    nav.root.index = 1;
+    taps.tap("push-B", async () => ({ chat: { id: "B" } }));
+    await flush();
+    nav.commit();
+    await flush();
+    expect(router.replace).toHaveBeenCalledTimes(2);
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+
   it("opens at once with nothing in front", () => {
     nav.root = { key: "root", routes: [tabs(chatsStack())] };
     expect(openChat("B")).toBe(true);

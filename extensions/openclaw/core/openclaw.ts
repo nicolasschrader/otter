@@ -2112,12 +2112,17 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
                 ? lastShownRun(rows, { active: going })
                 : undefined;
           if (last && !runs.includes(last)) runs.push(last);
-          // The chat follows one run at a time: what finished first, not behind a run still going.
-          if (pointer.kind === "finished")
-            runs = [
-              ...runs.filter((id) => !going.includes(id)),
-              ...runs.filter((id) => going.includes(id)),
-            ];
+          // The chat follows one run at a time: what finished first, not behind a run still going
+          // (one whose continuation is going counts).
+          if (pointer.kind === "finished") {
+            const chained = new Set(
+              runChains(rows)
+                .filter((c) => c.some((m) => going.includes(String(runOf(m)))))
+                .flatMap((c) => c.map((m) => String(runOf(m)))),
+            );
+            const isGoing = (id: string) => going.includes(id) || chained.has(id);
+            runs = [...runs.filter((id) => !isGoing(id)), ...runs.filter(isGoing)];
+          }
         }
         lastRun.set(
           key,

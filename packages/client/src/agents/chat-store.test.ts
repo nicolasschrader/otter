@@ -513,7 +513,23 @@ describe("the chat store", () => {
     const [save] = core.calls("chats:save");
     expect(save.chat.id).toBe(id);
     expect(save.turnIds).toEqual([`u-${request}`, `a-${request}`]);
+    expect(save.removed).toEqual([]);
     expect(save.settled).toBe(true);
+  });
+
+  it("tells core which turns it took out, and only those", async () => {
+    const { id, request } = await running();
+    event({ requestId: request, type: "done", responseId: null });
+    await vi.advanceTimersByTimeAsync(1500);
+    store.useChats.setState((s) => ({
+      conversations: s.conversations.map((c) =>
+        c.id === id ? { ...c, turns: c.turns.filter((t) => t.id !== `a-${request}`) } : c,
+      ),
+    }));
+    await vi.advanceTimersByTimeAsync(1500);
+    const [, save] = core.calls("chats:save");
+    expect(save.turnIds).toEqual([`u-${request}`]);
+    expect(save.removed).toEqual([`a-${request}`]);
   });
 
   it("saves drafts and chats at once when asked to, as before restarting into an update", async () => {
