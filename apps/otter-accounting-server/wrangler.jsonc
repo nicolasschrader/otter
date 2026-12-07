@@ -21,8 +21,15 @@
     "bindings": [{ "name": "WORKSPACE", "class_name": "WorkspaceLedger" }],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceLedger"] }],
+  // Bank connections are synced four times a day: as often as PSD2 lets a bank's accounts be
+  // read with nobody there.
+  "triggers": { "crons": ["0 */6 * * *"] },
   "vars": {
     "OTTER_AUTH_URL": "https://accounts.otterware.app/v1/auth",
+    "PUBLIC_URL": "https://accounting.otterware.app",
+    // Enable Banking's application id. Its private key is the secret ENABLE_BANKING_PRIVATE_KEY
+    // (`wrangler secret put`); without both, connecting a bank says it isn't set up.
+    // "ENABLE_BANKING_APP_ID": "",
   },
   "observability": { "enabled": true },
 }

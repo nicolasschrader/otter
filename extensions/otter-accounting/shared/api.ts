@@ -2,8 +2,11 @@ import type {
   Account,
   AmendEntry,
   ApiChanged,
+  Bank,
   Batch,
   Category,
+  ConnectBank,
+  ConnectBankResponse,
   CreateAccount,
   CreateCategory,
   CreateEntry,
@@ -14,12 +17,14 @@ import type {
   EntryFilter,
   EntryList,
   ExportFormat,
+  Feed,
   Import,
   ImportLine,
   ImportPreview,
   ImportRequest,
   LayerPatch,
   Overview,
+  PendingLine,
   Rule,
   RuleMatch,
   RulePreview,
@@ -32,6 +37,7 @@ import { ipc, task } from "@otter/client/bridge";
 
 export type {
   Account,
+  Bank,
   Batch,
   Category,
   CreateEntry,
@@ -39,11 +45,13 @@ export type {
   EntryDetail,
   EntryFilter,
   EntryList,
+  Feed,
   Import,
   ImportLine,
   ImportPreview,
   LayerPatch,
   Overview,
+  PendingLine,
   Rule,
   RulePreview,
   TransferSuggestion,
@@ -122,6 +130,18 @@ export const accountingApi = {
   ): Promise<ImportPreview> => call("previewImport", { workspace, input }),
   importLines: (workspace: string, input: ImportRequest): Promise<ApiChanged<Import>> =>
     call("importLines", { workspace, input }),
+
+  /** The banks of a country that can be connected. */
+  banks: (workspace: string, country: string): Promise<Bank[]> =>
+    call("banks", { workspace, country }),
+  feeds: (workspace: string): Promise<Feed[]> => call("feeds", { workspace }),
+  /** `url`: where the user gives consent at their bank; null when the connection is already made. */
+  connectBank: (workspace: string, input: ConnectBank): Promise<ConnectBankResponse> =>
+    call("connectBank", { workspace, input }),
+  syncFeeds: (workspace: string, id?: string): Promise<Feed[]> =>
+    call("syncFeeds", { workspace, id }),
+  disconnectBank: (workspace: string, id: string): Promise<Feed[]> =>
+    call("disconnectBank", { workspace, id }),
 
   rules: (workspace: string): Promise<Rule[]> => call("rules", { workspace }),
   /** What a rule would match in the ledger as it is, before the rule exists. */

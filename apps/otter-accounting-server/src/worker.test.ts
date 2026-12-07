@@ -2,7 +2,14 @@ import { readFileSync, readdirSync } from "node:fs";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import type { Entry, Import, Overview, Workspace } from "@otter/contracts/accounting";
+import type {
+  ConnectBankResponse,
+  Entry,
+  Feed,
+  Import,
+  Overview,
+  Workspace,
+} from "@otter/contracts/accounting";
 
 const origin = "https://accounting.otterware.app";
 const accounts = "https://accounts.otterware.app/v1/auth";
@@ -17,7 +24,59 @@ const otterSessions: Record<string, { id: string; name: string; expiresIn: numbe
 
 let runtime: Miniflare;
 
+/** Enable Banking, as this server asks it: what the bank holds, and what was asked of it. */
+const bank = {
+  transactions: [] as object[],
+  asked: [] as string[],
+  expired: false,
+};
+
+function enableBankingAnswer(request: Request): Response {
+  const { pathname, search } = new URL(request.url);
+  bank.asked.push(`${request.method} ${pathname}${search}`);
+  if (!request.headers.get("authorization")?.startsWith("Bearer ey"))
+    return Response.json({ message: "No token", error: "UNAUTHORIZED_ACCESS" }, { status: 401 });
+  if (pathname === "/aspsps")
+    return Response.json({
+      aspsps: [{ name: "Belfius", country: "BE", logo: "", maximum_consent_validity: 7776000 }],
+    });
+  if (pathname === "/auth") return Response.json({ url: "https://bank.example/consent" });
+  if (pathname === "/sessions")
+    return Response.json({
+      session_id: "session-1",
+      access: { valid_until: new Date(Date.now() + 90 * DAY).toISOString() },
+      accounts: [
+        {
+          uid: "uid-1",
+          identification_hash: "hash-1",
+          account_id: { iban: "BE68539007547034" },
+          name: "Zichtrekening",
+          currency: "EUR",
+          cash_account_type: "CACC",
+        },
+      ],
+    });
+  if (pathname === "/accounts/uid-1/transactions")
+    return bank.expired
+      ? Response.json({ message: "Expired", error: "EXPIRED_SESSION" }, { status: 401 })
+      : Response.json({ transactions: bank.transactions });
+  return Response.json({ message: "Not found" }, { status: 404 });
+}
+
 beforeAll(async () => {
+  const pair = (await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
+  const key = Buffer.from(
+    (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer,
+  ).toString("base64");
   const bundle = await build({
     entryPoints: ["src/worker.ts"],
     bundle: true,
@@ -36,8 +95,15 @@ beforeAll(async () => {
       compatibilityFlags: ["nodejs_compat"],
       d1Databases: { DB: "directory" },
       durableObjects: { WORKSPACE: { className: "WorkspaceLedger", useSQLite: true } },
-      bindings: { OTTER_AUTH_URL: accounts },
+      bindings: {
+        OTTER_AUTH_URL: accounts,
+        PUBLIC_URL: origin,
+        ENABLE_BANKING_APP_ID: "app-1",
+        ENABLE_BANKING_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\n${key}\n-----END PRIVATE KEY-----`,
+      },
       outboundService: (request: Request) => {
+        if (new URL(request.url).origin === "https://api.enablebanking.com")
+          return enableBankingAnswer(request);
         if (request.url !== `${accounts}/get-session`) return new Response(null, { status: 404 });
         const found = otterSessions[request.headers.get("authorization")?.slice(7) ?? ""];
         if (!found) return new Response(null, { status: 401 });
@@ -237,6 +303,98 @@ describe("workspaces", () => {
     });
     expect(bad).toMatchObject({ status: 400, body: { error: { code: "invalid" } } });
     expect((await call(robin, "GET", `${api}/nope`)).status).toBe(404);
+  });
+});
+
+describe("a bank connection", () => {
+  const booked = (day: string, amount: string, text: string, reference: string) => ({
+    transaction_amount: { currency: "EUR", amount },
+    credit_debit_indicator: "DBIT",
+    status: "BOOK",
+    booking_date: day,
+    remittance_information: [text],
+    entry_reference: reference,
+  });
+
+  it("is made at the bank, brings its lines, and is kept in step by the schedule", async () => {
+    const robin = await signIn("otter-robin");
+    const made = (
+      await call<{ data: Workspace }>(robin, "POST", `${api}/workspaces`, {
+        name: "Banked",
+        kind: "personal",
+      })
+    ).body.data;
+    const at = `${api}/workspaces/${made.id}`;
+    expect(
+      (await call<{ data: { name: string }[] }>(robin, "GET", `${at}/banks?country=BE`)).body.data,
+    ).toMatchObject([{ name: "Belfius" }]);
+
+    const started = await call<{ data: ConnectBankResponse }>(robin, "POST", `${at}/feeds`, {
+      bank: { name: "Belfius", country: "BE" },
+    });
+    expect(started.body.data).toEqual({ url: "https://bank.example/consent", feeds: [] });
+
+    // Only this server completes a consent, and only for the state it kept.
+    expect((await call(robin, "POST", `${at}/feeds/complete`, { code: "x" })).status).toBe(404);
+    expect(
+      (await call<string>(null, "GET", "/api/feeds/callback?code=c&state=nope")).body,
+    ).toContain("run out");
+
+    bank.transactions = [booked("2026-11-30", "42.10", "DELHAIZE", "ref-1")];
+    const db = await runtime.getD1Database("DB");
+    const kept = await db.prepare("SELECT state FROM consent").first<{ state: string }>();
+    const back = await call<string>(
+      null,
+      "GET",
+      `/api/feeds/callback?code=the-code&state=${kept!.state}`,
+    );
+    expect(back.body).toContain("Your bank is connected");
+    // The state is taken once.
+    expect(
+      (await call<string>(null, "GET", `/api/feeds/callback?code=the-code&state=${kept!.state}`))
+        .body,
+    ).toContain("run out");
+
+    const feeds = async () => (await call<{ data: Feed[] }>(robin, "GET", `${at}/feeds`)).body.data;
+    expect(await feeds()).toMatchObject([
+      { bank: { name: "Belfius", country: "BE" }, status: "connected", historyFrom: "2026-11-30" },
+    ]);
+    const overview = async () =>
+      (await call<{ data: Overview }>(robin, "GET", `${at}/overview`)).body.data;
+    expect((await overview()).accounts).toMatchObject([
+      {
+        name: "Zichtrekening",
+        institution: "Belfius",
+        number: "BE68539007547034",
+        balanceMinor: -4210,
+      },
+    ]);
+
+    bank.transactions.push(booked("2026-12-02", "3.50", "Coffee", "ref-2"));
+    const worker = await runtime.getWorker();
+    await worker.scheduled({ cron: "0 */6 * * *" });
+    await expect.poll(async () => (await overview()).accounts[0]!.entryCount).toBe(2);
+
+    bank.expired = true;
+    const synced = await call<{ data: Feed[] }>(robin, "POST", `${at}/feeds/sync`, {});
+    expect(synced.body.data[0]).toMatchObject({
+      status: "expired",
+      error: "Your bank's permission has ended. Connect it again.",
+    });
+
+    const gone = await call<{ data: Feed[] }>(
+      robin,
+      "DELETE",
+      `${at}/feeds/${synced.body.data[0]!.id}`,
+    );
+    expect(gone.body.data).toEqual([]);
+    expect(bank.asked).toContain("DELETE /sessions/session-1");
+    expect((await overview()).accounts[0]!.entryCount).toBe(2);
+    expect(
+      await db.prepare("SELECT feeds FROM workspace WHERE id = ?").bind(made.id).first(),
+    ).toEqual({
+      feeds: 0,
+    });
   });
 });
 

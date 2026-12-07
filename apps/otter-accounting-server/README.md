@@ -52,6 +52,9 @@ All under `/api/v1`, with `Authorization: Bearer <session>`:
 | `GET, PATCH, DELETE …/entries/:id`         | one entry with its history; a manual entry's own facts       |
 | `POST …/imports/preview`, `POST …/imports` | which lines the ledger already holds; add the rest (`key`)   |
 | `GET …/imports`, `GET …/history`           | imports; batches, newest first                               |
+| `GET …/banks?country=`                     | the banks that can be connected                              |
+| `GET, POST …/feeds`                        | bank connections; start one (answers the bank's consent URL) |
+| `POST …/feeds/sync`, `DELETE …/feeds/:id`  | sync now; disconnect (ends the consent at the bank)          |
 | `GET, POST …/rules`, `DELETE …/:id`        | rules that decide new entries; one may decide the past too   |
 | `POST …/rules/preview`                     | what a rule would match, before it exists                    |
 | `GET, POST …/transfers`                    | entries that look like one transfer; pair them               |
@@ -62,6 +65,36 @@ All under `/api/v1`, with `Authorization: Bearer <session>`:
 | `GET …/export?format=csv\|json`            | the entries a filter matches; or the whole workspace         |
 
 Errors are `{ error: { code, message } }`. A workspace you aren't a member of reads as not there.
+
+## Bank connections
+
+Through [Enable Banking](https://enablebanking.com/docs/api/reference/) (`src/enable-banking.ts`),
+the licensed provider: this server is its application, and each request to it carries a JWT
+signed with the application's private key. Read only: it asks for balances and transactions.
+
+1. The app asks `POST …/feeds` with a bank. The Worker keeps a `consent` row (the state, who
+   asked, for which workspace) and the provider answers the bank's own page.
+2. The user consents there, and the bank sends their browser to `/api/feeds/callback` with a code
+   and the state. The state is taken once, the workspace's object trades the code for a session,
+   and each account of the consent feeds a ledger account: the one with its IBAN, else a new one.
+3. The first sync asks for as much history as the bank gives. The schedule (`0 */6 * * *`: four
+   times a day, as often as PSD2 lets accounts be read with nobody there) then asks each
+   workspace that has connections for the last week again. Booked lines go in as a statement's
+   do, known by the bank's `entry_reference`; pending ones are kept beside the ledger and
+   replaced at each sync.
+4. A consent that has ended marks the connection `expired` and isn't tried again until the user
+   reconnects. Disconnecting ends the session at Enable Banking.
+
+The provider's names for a consent (the session, the account's uid) stay in the workspace's
+object and are never sent to the app. The orchestration is `@otter/ledger`'s `feeds.ts`, over a
+`BankProvider`; the made-up server gives it a made-up bank.
+
+To turn it on: an Enable Banking application whose redirect URL is
+`https://accounting.otterware.app/api/feeds/callback`, its id in `ENABLE_BANKING_APP_ID`, and
+its private key as the secret `ENABLE_BANKING_PRIVATE_KEY` (PEM; PKCS#8 or OpenSSL's PKCS#1).
+Without them, connecting a bank answers that it isn't set up. **It has only been run against a
+stand-in for Enable Banking's API, written from its reference: try a sandbox application before
+a real bank.**
 
 ## Run and test
 
@@ -88,6 +121,7 @@ Nothing here is created yet. In order:
 
 ## Not here yet
 
-Bank feeds, proof files (R2), the receipt address, scoped keys, webhooks and roles beyond the
-owner come with their own steps. Deleting an Otter account doesn't yet delete its workspaces:
+Proof files (R2), the receipt address, scoped keys, webhooks and roles beyond the owner come with
+their own steps. FX fees aren't split out of a bank's lines yet (the original amount and rate are
+kept in the line's own row), and a reversed line is whatever the bank books for it. Deleting an Otter account doesn't yet delete its workspaces:
 Otter Accounts must tell this Worker, as it tells Drive, before anyone but its author uses it.

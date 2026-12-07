@@ -18,8 +18,10 @@ import {
   type Workspace,
 } from "@otter/contracts/accounting";
 import {
+  handleFeedRequest,
   handleLedgerRequest,
   openLedger,
+  type BankProvider,
   type Ledger,
   type Sql,
   type SqlRow,
@@ -412,6 +414,67 @@ function seedHolding(ledger: Ledger, now: number): void {
   ]);
 }
 
+const BANKS: Record<string, readonly string[]> = {
+  BE: ["Belfius", "KBC", "BNP Paribas Fortis", "ING Belgium", "Argenta"],
+  DE: ["N26", "Deutsche Bank", "Commerzbank", "ING Germany"],
+  LT: ["Revolut"],
+  NL: ["ING", "ABN AMRO", "Rabobank", "bunq"],
+  FR: ["BNP Paribas", "Crédit Agricole", "Boursorama"],
+  LU: ["BGL BNP Paribas", "Spuerkeess"],
+};
+/** The seeded accounts a made-up bank is the bank of: connecting it feeds that account. */
+const IBANS: Record<string, string> = {
+  N26: "DE89 1001 1001 2625 4521 07",
+  Belfius: "BE68 0630 1234 5634",
+  KBC: "BE39 7350 1234 5619",
+};
+
+/**
+ * A bank with nothing to visit: consent is given at once, and each day it has two lines that
+ * weren't there the day before and one still pending, the same however often it's asked.
+ */
+const madeUpBank: BankProvider = {
+  banks: async (country) => (BANKS[country] ?? []).map((name) => ({ name, country, logo: null })),
+  startConsent: async ({ bank }) => ({ code: bank.name }),
+  finishConsent: async (bank) => ({
+    session: `made-up-${bank}`,
+    validUntil: Date.now() + 90 * DAY,
+    accounts: [
+      {
+        uid: bank,
+        hash: `made-up-${bank}`,
+        iban: IBANS[bank] ?? null,
+        name: `${bank} account`,
+        currency: "EUR",
+        kind: "bank",
+      },
+    ],
+  }),
+  lines: async ({ account }) => {
+    const today = iso(Date.now());
+    const rand = random([...`${account}${today}`].reduce((sum, c) => sum + c.charCodeAt(0), 0));
+    const amount = () => -Math.round(300 + rand() * 4200);
+    const shops = ["DELHAIZE IXELLES", "OR COFFEE BRUSSELS", "STIB-MIVB BRUXELLES", "BOL.COM"];
+    return {
+      booked: [0, 1].map((i) => ({
+        bookedOn: today,
+        amountMinor: amount(),
+        description: shops[Math.floor(rand() * shops.length)]!,
+        externalId: `made-up-${account}-${today}-${i}`,
+      })),
+      pending: [
+        {
+          bookedOn: today,
+          amountMinor: amount(),
+          currency: "EUR",
+          description: "Card payment, pending",
+        },
+      ],
+    };
+  },
+  endConsent: async () => {},
+};
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -478,15 +541,21 @@ async function answer(
     return fail(404, "not_found", "No such route.");
   }
 
-  const answered = handleLedgerRequest(ledgerOf(workspace.n), {
+  const asked = {
     method,
     path: path.map(decodeURIComponent),
     query: url.searchParams,
     body,
     actor,
-    role: "owner",
+    role: "owner" as const,
     workspace,
-  });
+  };
+  const answered =
+    (await handleFeedRequest(ledgerOf(workspace.n), madeUpBank, {
+      ...asked,
+      state: "made-up",
+      now: Date.now(),
+    })) ?? handleLedgerRequest(ledgerOf(workspace.n), asked);
   if ("file" in answered)
     return new Response(answered.file.text, {
       headers: {

@@ -18,7 +18,7 @@ import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
 
 import * as directory from "./directory.ts";
-import { CONTEXT_HEADER, WorkspaceLedger, type LedgerContext } from "./workspace.ts";
+import { CALLBACK_PATH, CONTEXT_HEADER, WorkspaceLedger, type LedgerContext } from "./workspace.ts";
 
 export { WorkspaceLedger };
 
@@ -27,6 +27,11 @@ export interface Env {
   WORKSPACE: DurableObjectNamespace<WorkspaceLedger>;
   /** Otter Accounts' auth API: the only one that says whose an Otter session is. */
   OTTER_AUTH_URL: string;
+  /** This server's own address: where a bank sends the user back. */
+  PUBLIC_URL: string;
+  /** The Enable Banking application the bank connections go through. Without them there are none. */
+  ENABLE_BANKING_APP_ID?: string;
+  ENABLE_BANKING_PRIVATE_KEY?: string;
 }
 
 type App = { Bindings: Env; Variables: { actor: Actor; workspace: Workspace } };
@@ -171,9 +176,39 @@ api.delete("/workspaces/:id", async (c) => {
   return c.json({ data: null });
 });
 
-api.all("/workspaces/:id/*", (c) => {
+/** Asks a workspace's ledger, as someone the directory has checked. */
+function askLedger(
+  env: Env,
+  id: string,
+  context: LedgerContext,
+  init: RequestInit,
+  search = "",
+): Promise<Response> {
+  return ledgerOf(env, id).fetch(
+    new Request(`https://ledger/${search}`, {
+      ...init,
+      headers: {
+        ...(init.body ? { "content-type": "application/json" } : {}),
+        [CONTEXT_HEADER]: encodeURIComponent(JSON.stringify(context)),
+      },
+    }),
+  );
+}
+
+/** After a change to a workspace's connections: whether it has any, for the schedule. */
+async function noteFeeds(env: Env, id: string, answer: Response): Promise<void> {
+  if (!answer.ok) return;
+  const { data } = (await answer.clone().json()) as { data?: unknown };
+  // A list of connections; or what starting one answered, once it's made (no bank to visit).
+  const started = data as { url?: string | null; feeds?: unknown[] } | undefined;
+  const feeds = Array.isArray(data) ? data : started?.url === null ? started.feeds : null;
+  if (feeds) await directory.setFeeds(env.DB, id, feeds.length > 0);
+}
+
+api.all("/workspaces/:id/*", async (c) => {
   const { id, name, kind, currency, role } = c.var.workspace;
-  const path = new URL(c.req.url).pathname
+  const url = new URL(c.req.url);
+  const path = url.pathname
     .slice(`/api/${API_VERSION}/workspaces/${id}/`.length)
     .split("/")
     .filter(Boolean)
@@ -184,10 +219,68 @@ api.all("/workspaces/:id/*", (c) => {
     workspace: { name, kind, currency },
     path,
   };
-  const request = new Request(c.req.raw, c.req.raw);
-  request.headers.set(CONTEXT_HEADER, encodeURIComponent(JSON.stringify(context)));
-  request.headers.delete("authorization");
-  return ledgerOf(c.env, id).fetch(request);
+  const method = c.req.method;
+  const body = method === "GET" || method === "DELETE" ? undefined : await c.req.text();
+  const connections = path[0] === "feeds" && method !== "GET";
+  // Completing a consent is this server's own step, when the bank sends the user back.
+  if (connections && path[1] === "complete") throw error(404, "not_found", "No such route.");
+  if (connections && path.length === 1 && role !== "viewer") {
+    context.state = crypto.randomUUID();
+    await directory.keepConsent(c.env.DB, context.state, {
+      workspaceId: id,
+      actor: c.var.actor,
+      request: JSON.parse(body || "null"),
+    });
+  }
+  const answer = await askLedger(c.env, id, context, { method, body }, url.search);
+  if (connections) await noteFeeds(c.env, id, answer);
+  return answer;
+});
+
+const page = (title: string, text: string) =>
+  new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>` +
+      `<body style="font:16px/1.5 system-ui;margin:20vh auto;max-width:28rem;padding:0 1.5rem;color:#2c2f31;background:#f8f5ec">` +
+      `<h1 style="font-size:1.25rem;font-weight:600">${title}</h1><p>${text}</p>`,
+    { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
+  );
+const plain = (text: string) =>
+  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).slice(0, 300);
+
+/**
+ * Where a bank sends the user back, in their browser, with no session of ours: the `state` it
+ * carries is the consent this server kept, and is taken once.
+ */
+app.get(CALLBACK_PATH, async (c) => {
+  const { code, state, error: refused, error_description: why } = c.req.query();
+  const consent = state ? await directory.takeConsent(c.env.DB, state) : null;
+  if (!consent)
+    return page("This link has run out", "Start the connection again from Otter Accounting.");
+  if (refused || !code)
+    return page(
+      "Your bank wasn't connected",
+      `${plain(why || refused || "Nothing came back from the bank.")} You can try again from Otter Accounting.`,
+    );
+  const workspace = await directory.workspace(c.env.DB, consent.actor.id, consent.workspaceId);
+  if (!workspace || workspace.role === "viewer")
+    return page("Your bank wasn't connected", "You can no longer change that workspace.");
+  const answer = await askLedger(
+    c.env,
+    workspace.id,
+    {
+      actor: consent.actor,
+      role: workspace.role,
+      workspace,
+      path: ["feeds", "complete"],
+    },
+    { method: "POST", body: JSON.stringify({ ...(consent.request as object), code }) },
+  );
+  if (!answer.ok) {
+    const failure = (await answer.json().catch(() => null)) as ApiError | null;
+    return page("Your bank wasn't connected", plain(failure?.error.message ?? "Try again."));
+  }
+  await noteFeeds(c.env, workspace.id, answer);
+  return page("Your bank is connected", "You can close this page and go back to Otter.");
 });
 
 app.route(`/api/${API_VERSION}`, api);
@@ -195,4 +288,17 @@ app.notFound((c) =>
   c.json({ error: { code: "not_found", message: "No such route." } } satisfies ApiError, 404),
 );
 
-export default app;
+export default {
+  fetch: app.fetch,
+  /** Four times a day, as often as a bank lets its accounts be read with nobody there. */
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      (async () => {
+        for (const id of await directory.workspacesWithFeeds(env.DB))
+          await ledgerOf(env, id)
+            .syncFeeds()
+            .catch((failure: unknown) => console.error("bank sync", id, failure));
+      })(),
+    );
+  },
+} satisfies ExportedHandler<Env>;

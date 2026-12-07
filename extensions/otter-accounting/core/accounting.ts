@@ -12,12 +12,15 @@ import {
   type ApiChanged,
   type ApiError,
   type ApiSuccess,
+  type Bank,
   type Batch,
   type Category,
+  type ConnectBankResponse,
   type CreateEntry,
   type Entry,
   type EntryDetail,
   type EntryList,
+  type Feed,
   type Import,
   type ImportPreview,
   type Overview,
@@ -219,6 +222,17 @@ export const previewImport = (workspace: string, input: unknown) =>
   data(change<ApiSuccess<ImportPreview>>("POST", within(workspace, "imports/preview"), input));
 export const importLines = (workspace: string, input: unknown) =>
   change<ApiChanged<Import>>("POST", within(workspace, "imports"), input);
+
+export const banks = (workspace: string, country: string) =>
+  data(read<ApiSuccess<Bank[]>>(within(workspace, `banks?country=${country}`)));
+export const feeds = (workspace: string) =>
+  data(read<ApiSuccess<Feed[]>>(within(workspace, "feeds")));
+export const connectBank = (workspace: string, input: unknown) =>
+  data(change<ApiSuccess<ConnectBankResponse>>("POST", within(workspace, "feeds"), input));
+export const syncFeeds = (workspace: string, id?: string) =>
+  data(change<ApiSuccess<Feed[]>>("POST", within(workspace, "feeds/sync"), id ? { id } : {}));
+export const disconnectBank = (workspace: string, id: string) =>
+  data(change<ApiSuccess<Feed[]>>("DELETE", within(workspace, `feeds/${id}`)));
 
 export const rules = (workspace: string) =>
   data(read<ApiSuccess<Rule[]>>(within(workspace, "rules")));

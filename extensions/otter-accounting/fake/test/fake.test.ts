@@ -127,6 +127,28 @@ describe("the made-up Otter Accounting", () => {
     expect((await accounting.entries(PERSONAL, { q: "waffle" })).data).toHaveLength(1);
   });
 
+  it("connects a bank to the account it is the bank of, and brings today's lines once", async () => {
+    const before = (await accounting.overview(PERSONAL)).accounts.find(
+      (a) => a.institution === "N26",
+    )!;
+    expect((await accounting.banks(PERSONAL, "DE")).map((b) => b.name)).toContain("N26");
+    const made = await accounting.connectBank(PERSONAL, { bank: { name: "N26", country: "DE" } });
+    expect(made.url).toBeNull();
+    expect(made.feeds).toMatchObject([
+      {
+        accountId: before.id,
+        status: "connected",
+        pending: [{ description: "Card payment, pending" }],
+      },
+    ]);
+    const after = async () =>
+      (await accounting.overview(PERSONAL)).accounts.find((a) => a.id === before.id)!.entryCount;
+    expect(await after()).toBe(before.entryCount + 2);
+    await accounting.syncFeeds(PERSONAL);
+    expect(await after()).toBe(before.entryCount + 2);
+    expect(await accounting.disconnectBank(PERSONAL, made.feeds[0]!.id)).toEqual([]);
+  });
+
   it("saves an export where the user chooses", async () => {
     expect(await accounting.exportFile("ws-holding", { format: "csv" })).toBe(true);
     expect(saved[0]!.name).toBe("holding.csv");

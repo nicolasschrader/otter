@@ -1,4 +1,4 @@
-import { useOpenWorkspace } from "@otter/otter-web/extension-kit";
+import { openLink, useOpenWorkspace } from "@otter/otter-web/extension-kit";
 import { Button, IconButton } from "@otter/ui/components/button";
 import { Dialog } from "@otter/ui/components/dialog";
 import { Field } from "@otter/ui/components/field";
@@ -23,12 +23,14 @@ import {
   type Account,
   type Category,
   type Entry,
+  type Feed,
   type Workspace,
 } from "../shared/api";
 import { ACCOUNT_KINDS, categoryLabel, categoryTree, shortDay, today } from "../shared/filters";
 import {
   errorText,
   useCategories,
+  useFeeds,
   useHistory,
   useOverview,
   useRefresh,
@@ -58,6 +60,7 @@ export function OtterAccountingDialogs() {
   if (dialog.type === "history") return <HistoryDialog {...dialog} />;
   if (dialog.type === "transfers") return <TransfersDialog {...dialog} />;
   if (dialog.type === "rules") return <RulesDialog {...dialog} />;
+  if (dialog.type === "connect") return <ConnectBankDialog {...dialog} />;
   if (dialog.type === "rule") return <RuleDialog {...dialog} />;
   if (dialog.type === "workspace") return <WorkspaceDialog {...dialog} />;
   return <DeleteWorkspaceDialog {...dialog} />;
@@ -579,6 +582,161 @@ function CategoriesDialog({ workspace }: { workspace: Workspace }) {
           New category
         </Button>
       ) : null}
+    </Dialog>
+  );
+}
+
+const COUNTRIES: Record<string, string> = {
+  BE: "Belgium",
+  DE: "Germany",
+  FR: "France",
+  NL: "Netherlands",
+  LU: "Luxembourg",
+  LT: "Lithuania (Revolut)",
+  ES: "Spain",
+  IT: "Italy",
+  AT: "Austria",
+  IE: "Ireland",
+  PT: "Portugal",
+  FI: "Finland",
+  SE: "Sweden",
+  DK: "Denmark",
+  NO: "Norway",
+  PL: "Poland",
+};
+
+/**
+ * Connects a bank, read only: the user picks it, gives consent at the bank itself, and comes
+ * back to an account that keeps itself up to date. Otter never sees the bank's sign-in.
+ */
+function ConnectBankDialog({
+  workspace,
+  accountId,
+  bank: again,
+}: {
+  workspace: Workspace;
+  accountId?: string;
+  bank?: Feed["bank"];
+}) {
+  const refresh = useRefresh();
+  const [country, setCountry] = useState(again?.country ?? "BE");
+  const [query, setQuery] = useState("");
+  const [waiting, setWaiting] = useState<{ bank: string; before: string } | null>(null);
+  const [starting, setStarting] = useState<string | null>(null);
+  const banks = useQuery({
+    queryKey: ["otter-accounting", "banks", workspace.id, country],
+    queryFn: () => accountingApi.banks(workspace.id, country),
+    retry: false,
+    staleTime: 10 * 60_000,
+  });
+  const feeds = useFeeds(workspace.id, waiting !== null);
+  // What the connections were when the bank was opened: any change since is the one being made.
+  const now = JSON.stringify(
+    (feeds.data ?? []).map((f) => [f.id, f.status, f.validUntil, f.lastSyncedAt]),
+  );
+  const connected = (bank: string) => {
+    void refresh(workspace.id);
+    toast.success(`${bank} is connected`);
+    close();
+  };
+  useEffect(() => {
+    if (waiting && feeds.data && now !== waiting.before) connected(waiting.bank);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs when the connections change.
+  }, [now, waiting]);
+
+  const connect = async (bank: Feed["bank"]) => {
+    setStarting(bank.name);
+    try {
+      const started = await accountingApi.connectBank(workspace.id, { bank, accountId });
+      if (started.url) {
+        setWaiting({ bank: bank.name, before: now });
+        openLink(started.url);
+      } else connected(bank.name);
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setStarting(null);
+    }
+  };
+
+  const asked = query.trim().toLowerCase();
+  const shown = (banks.data ?? []).filter((b) => b.name.toLowerCase().includes(asked));
+  return (
+    <Dialog
+      open
+      size="large"
+      title={waiting ? `Finish at ${waiting.bank}` : "Connect a bank"}
+      description={
+        waiting
+          ? "Your bank opened in the browser. Sign in there and allow Otter to read the account. This closes by itself when it's done."
+          : "Read only: Otter sees balances and transactions, and can never move money. You sign in at your bank, not here, and can end the permission at any time."
+      }
+      onOpenChange={(open) => !open && close()}
+    >
+      {waiting ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          Waiting for {waiting.bank}…
+        </p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="grid grid-cols-[11rem_minmax(0,1fr)] gap-2">
+            <Select
+              value={country}
+              items={Object.entries(COUNTRIES).map(([value, label]) => ({ value, label }))}
+              onValueChange={(next) => next && setCountry(next)}
+            >
+              <SelectTrigger aria-label="Country">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(COUNTRIES).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              autoFocus
+              value={query}
+              placeholder="Search banks"
+              aria-label="Search banks"
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <div className="flex h-72 flex-col overflow-y-auto rounded-lg border border-border/60">
+            {banks.isPending ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Loading banks…</p>
+            ) : banks.error ? (
+              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                {errorText(banks.error)}
+              </p>
+            ) : shown.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                No bank by that name.
+              </p>
+            ) : (
+              shown.map((bank) => (
+                <button
+                  key={bank.name}
+                  type="button"
+                  disabled={starting !== null}
+                  onClick={() => void connect(bank)}
+                  className="flex h-10 shrink-0 items-center gap-3 border-b border-border/40 px-3 text-left text-sm text-foreground outline-none last:border-b-0 hover:bg-foreground/[0.04] focus-visible:bg-foreground/[0.06] disabled:opacity-64"
+                >
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-foreground/[0.06] text-xs font-medium">
+                    {bank.name[0]}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{bank.name}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {starting === bank.name ? "Opening…" : ""}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
     </Dialog>
   );
 }

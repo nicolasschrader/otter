@@ -148,6 +148,18 @@ export function useWaiting(workspace: string | undefined) {
   });
 }
 
+/** A workspace's bank connections. `watching`: asked again every few seconds, while one is being made. */
+export function useFeeds(workspace: string | undefined, watching = false) {
+  return useQuery({
+    queryKey: [KEY, "feeds", workspace],
+    queryFn: () => accountingApi.feeds(workspace!),
+    enabled: Boolean(workspace),
+    retry: false,
+    staleTime: 60_000,
+    refetchInterval: watching ? 3_000 : false,
+  });
+}
+
 export function useRules(workspace: string | undefined) {
   return useQuery({
     queryKey: [KEY, "rules", workspace],
