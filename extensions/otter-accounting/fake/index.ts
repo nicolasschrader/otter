@@ -29,7 +29,7 @@ import { getOtterUser, utf8Decode, type Platform } from "@otter/core/extension-k
 
 const FILE = "demo-accounting.json";
 /** Seeds again when the seed changes. */
-const STATE_VERSION = 2;
+const STATE_VERSION = 3;
 const LATENCY_MS = 30;
 const DAY = 86_400_000;
 const ROBIN = { id: "demo-user", name: "Robin Otter" };
@@ -338,6 +338,19 @@ function seedPersonal(ledger: Ledger, now: number): void {
     ["airbnb", "Travel", "Airbnb"],
     ["cinema galeries", "Going out", "Cinéma Galeries"],
   ]);
+  // The merchants seen most often have a rule by now: a new statement's lines arrive decided.
+  for (const [text, category, merchant] of [
+    ["delhaize", "Groceries", "Delhaize"],
+    ["colruyt", "Groceries", "Colruyt"],
+    ["stib-mivb", "Public transport", "STIB"],
+    ["spotify", "Subscriptions", "Spotify"],
+    ["acme nv salary", "Salary", "Acme"],
+  ] as const)
+    ledger.createRule(ROBIN, {
+      match: { text },
+      set: { categoryId: categories.find((c) => c.name === category)!.id, merchant },
+      applyToPast: false,
+    });
   // Money moved between Robin's own accounts is paired, but for the last weeks': left to do.
   const settled = iso(now - 16 * DAY);
   ledger.pairTransfers(

@@ -294,6 +294,14 @@ no sign-in of its own (the relay trades the Otter session for Accounting's).
   anything is added the lines are checked against the ledger: what it already holds is left out
   (a line a statement holds twice is kept twice), so overlapping statements and a repeated
   import add nothing twice.
+- **Rules.** From an entry you categorized, "Always categorize like this…" makes a rule: the
+  words to find in the bank's description or counterparty (whatever their case), and the category
+  and merchant's name to give. Before it exists it is tried against the ledger: how many entries
+  match, how many have no category, and the newest of them; it can decide those now as well. A
+  rule then decides new lines as they are imported or entered, the oldest rule first, and never
+  what someone decided by hand: changing a rule's category on an entry takes the entry from the
+  rule. The entry says which rule decided it; Rules lists and removes them (what a rule decided
+  stays); creating one, with all it decided, is one Undo.
 - **Transfers.** Money that left one of your accounts as the same amount reached another within
   three days is offered as a transfer (Transfers to pair in the sidebar: one at a time, or all).
   Paired, the two entries are one movement: neither is spending nor income, they need no

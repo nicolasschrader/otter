@@ -44,6 +44,7 @@ import {
   UploadIcon,
   UserIcon,
   WalletIcon,
+  WandSparklesIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -267,6 +268,11 @@ export function AccountingSidebar({ location, go }: WorkspaceProps) {
             icon={<TagsIcon />}
             title="Categories"
             onClick={() => openDialog({ type: "categories", workspace })}
+          />
+          <PlaceRow
+            icon={<WandSparklesIcon />}
+            title="Rules"
+            onClick={() => openDialog({ type: "rules", workspace })}
           />
           <PlaceRow
             icon={<HistoryIcon />}

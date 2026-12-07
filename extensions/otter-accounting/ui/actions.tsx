@@ -11,6 +11,8 @@ export type DialogState =
   | { type: "categories"; workspace: Workspace }
   | { type: "history"; workspace: Workspace }
   | { type: "transfers"; workspace: Workspace }
+  | { type: "rules"; workspace: Workspace }
+  | { type: "rule"; workspace: Workspace; entry: Entry }
   | { type: "workspace"; workspace?: Workspace; onCreated?: (id: string) => void }
   | { type: "deleteWorkspace"; workspace: Workspace; onDeleted: () => void };
 

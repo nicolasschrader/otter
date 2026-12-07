@@ -7,6 +7,7 @@ import type {
   CreateAccount,
   CreateCategory,
   CreateEntry,
+  CreateRule,
   CreateWorkspace,
   Entry,
   EntryDetail,
@@ -19,6 +20,9 @@ import type {
   ImportRequest,
   LayerPatch,
   Overview,
+  Rule,
+  RuleMatch,
+  RulePreview,
   TransferSuggestion,
   UpdateAccount,
   UpdateCategory,
@@ -40,6 +44,8 @@ export type {
   ImportPreview,
   LayerPatch,
   Overview,
+  Rule,
+  RulePreview,
   TransferSuggestion,
   Workspace,
 };
@@ -116,6 +122,18 @@ export const accountingApi = {
   ): Promise<ImportPreview> => call("previewImport", { workspace, input }),
   importLines: (workspace: string, input: ImportRequest): Promise<ApiChanged<Import>> =>
     call("importLines", { workspace, input }),
+
+  rules: (workspace: string): Promise<Rule[]> => call("rules", { workspace }),
+  /** What a rule would match in the ledger as it is, before the rule exists. */
+  previewRule: (workspace: string, match: RuleMatch): Promise<RulePreview> =>
+    call("previewRule", { workspace, match }),
+  createRule: (
+    workspace: string,
+    input: CreateRule,
+  ): Promise<ApiChanged<{ rule: Rule; applied: number }>> =>
+    call("createRule", { workspace, input }),
+  removeRule: (workspace: string, id: string): Promise<ApiChanged<null>> =>
+    call("removeRule", { workspace, id }),
 
   /** Entries that look like the two sides of one transfer, not yet paired. */
   transfers: (workspace: string): Promise<TransferSuggestion[]> => call("transfers", { workspace }),

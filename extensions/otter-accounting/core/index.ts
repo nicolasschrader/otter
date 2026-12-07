@@ -91,6 +91,10 @@ export default {
 
     slow("previewImport", (p) => accounting.previewImport(workspace(p), p?.input));
     slow("importLines", (p) => accounting.importLines(workspace(p), p?.input));
+    slow("rules", (p) => accounting.rules(workspace(p)));
+    slow("previewRule", (p) => accounting.previewRule(workspace(p), p?.match));
+    slow("createRule", (p) => accounting.createRule(workspace(p), p?.input));
+    slow("removeRule", (p) => accounting.removeRule(workspace(p), ref(p?.id)));
     slow("transfers", (p) => accounting.transfers(workspace(p)));
     slow("pairTransfers", (p) => {
       if (!Array.isArray(p?.pairs)) throw new Error("Invalid Otter Accounting request.");

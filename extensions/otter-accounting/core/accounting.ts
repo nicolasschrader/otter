@@ -21,6 +21,8 @@ import {
   type Import,
   type ImportPreview,
   type Overview,
+  type Rule,
+  type RulePreview,
   type TransferSuggestion,
   type Workspace,
 } from "@otter/contracts/accounting";
@@ -217,6 +219,15 @@ export const previewImport = (workspace: string, input: unknown) =>
   data(change<ApiSuccess<ImportPreview>>("POST", within(workspace, "imports/preview"), input));
 export const importLines = (workspace: string, input: unknown) =>
   change<ApiChanged<Import>>("POST", within(workspace, "imports"), input);
+
+export const rules = (workspace: string) =>
+  data(read<ApiSuccess<Rule[]>>(within(workspace, "rules")));
+export const previewRule = (workspace: string, match: unknown) =>
+  data(change<ApiSuccess<RulePreview>>("POST", within(workspace, "rules/preview"), match));
+export const createRule = (workspace: string, input: unknown) =>
+  change<ApiChanged<{ rule: Rule; applied: number }>>("POST", within(workspace, "rules"), input);
+export const removeRule = (workspace: string, id: string) =>
+  change<ApiChanged<null>>("DELETE", within(workspace, `rules/${id}`));
 
 export const transfers = (workspace: string) =>
   data(read<ApiSuccess<TransferSuggestion[]>>(within(workspace, "transfers")));

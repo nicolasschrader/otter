@@ -11,12 +11,14 @@ import {
   createAccountSchema,
   createCategorySchema,
   createEntrySchema,
+  createRuleSchema,
   entryFilterSchema,
   entryQuerySchema,
   exportFormatSchema,
   importPreviewRequestSchema,
   importRequestSchema,
   pairTransfersSchema,
+  ruleMatchSchema,
   undoSchema,
   updateAccountSchema,
   updateCategorySchema,
@@ -118,6 +120,15 @@ function route(ledger: Ledger, request: LedgerRequest): LedgerResponse {
           z.coerce.number().int().min(1).max(1000).default(500).parse(query.limit),
         ),
       );
+    case "GET rules":
+      return ok(ledger.rules());
+    case "POST rules":
+      return changed(ledger.createRule(actor, createRuleSchema.parse(body)), 201);
+    case "POST rules/:id":
+      if (id !== "preview") break;
+      return ok(ledger.previewRule(ruleMatchSchema.parse(body)));
+    case "DELETE rules/:id":
+      return changed(ledger.removeRule(actor, id!));
     case "GET transfers":
       return ok(ledger.suggestedTransfers());
     case "POST transfers":

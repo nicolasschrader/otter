@@ -148,6 +148,16 @@ export function useWaiting(workspace: string | undefined) {
   });
 }
 
+export function useRules(workspace: string | undefined) {
+  return useQuery({
+    queryKey: [KEY, "rules", workspace],
+    queryFn: () => accountingApi.rules(workspace!),
+    enabled: Boolean(workspace),
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
 /** Pairs of entries that look like one transfer each. */
 export function useTransfers(workspace: string | undefined, enabled: boolean) {
   return useQuery({

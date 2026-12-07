@@ -116,6 +116,16 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     `ALTER TABLE ledger_layer ADD COLUMN paired_with TEXT`,
     `CREATE INDEX ledger_lines_by_amount ON ledger_lines (amount_minor, booked_on)`,
   ],
+  [
+    `CREATE TABLE ledger_rules (
+      id TEXT PRIMARY KEY,
+      match TEXT NOT NULL,
+      effect TEXT NOT NULL,
+      removed INTEGER NOT NULL DEFAULT 0,
+      position INTEGER NOT NULL
+    )`,
+    `ALTER TABLE ledger_layer ADD COLUMN rule_id TEXT`,
+  ],
 ];
 
 /**

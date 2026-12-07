@@ -436,6 +436,99 @@ describe("a transfer between two accounts", () => {
   });
 });
 
+describe("a rule", () => {
+  const rule = (text: string, categoryId: string, more = {}) => ({
+    match: { text },
+    set: { categoryId, merchant: null },
+    applyToPast: false,
+    ...more,
+  });
+
+  it("is tried against the ledger before it exists", () => {
+    const { ledger } = imported();
+    expect(ledger.previewRule({ text: "coffee corner" })).toMatchObject({
+      matches: 2,
+      uncategorized: 2,
+    });
+    expect(ledger.previewRule({ text: "ACME", direction: "out" }).matches).toBe(0);
+    expect(ledger.previewRule({ text: "100%" }).matches).toBe(0);
+  });
+
+  it("decides the past it's asked to, and only what nobody decided", () => {
+    const { ledger, category, coffee, coffeeToo } = imported();
+    ledger.annotate(robin, { ids: [coffee.id], set: { categoryId: category("Going out") } });
+    const made = ledger.createRule(robin, {
+      match: { text: "Coffee Corner" },
+      set: { categoryId: category("Restaurants & cafés"), merchant: "Coffee Corner" },
+      applyToPast: true,
+    });
+    expect(made.data.applied).toBe(1);
+    expect(ledger.entry(coffee.id)).toMatchObject({
+      categoryId: category("Going out"),
+      ruleId: null,
+    });
+    expect(ledger.entry(coffeeToo.id)).toMatchObject({
+      categoryId: category("Restaurants & cafés"),
+      merchant: "Coffee Corner",
+      ruleId: made.data.rule.id,
+    });
+    expect(ledger.history(1)[0]!.summary).toBe(
+      "Added a rule for “Coffee Corner” and applied it to an entry",
+    );
+    expect(() => ledger.createRule(robin, rule("coffee corner", category("Groceries")))).toThrow(
+      "already a rule",
+    );
+
+    // One undo takes back the rule and what it decided.
+    ledger.undo(robin, made.batch!);
+    expect(ledger.rules()).toEqual([]);
+    expect(ledger.entry(coffeeToo.id)).toMatchObject({ categoryId: null, merchant: null });
+  });
+
+  it("decides new lines as they're imported, the oldest rule first, and steps back when overruled", () => {
+    const { ledger, account, category } = setup();
+    const first = ledger.createRule(robin, rule("delhaize", category("Groceries"))).data.rule;
+    ledger.createRule(robin, rule("brussels", category("Going out")));
+    ledger.importLines(robin, {
+      accountId: account.id,
+      name: "january.csv",
+      format: "csv",
+      lines: statement,
+      key: "import-january",
+    });
+    const groceries = list(ledger, { q: "delhaize" }).data[0]!;
+    expect(groceries).toMatchObject({ categoryId: category("Groceries"), ruleId: first.id });
+    expect(ledger.overview().uncategorized).toBe(3);
+    expect(ledger.history(1)[0]!.summary).toBe("Imported 4 entries from january.csv");
+
+    ledger.annotate(robin, { ids: [groceries.id], set: { categoryId: category("Household") } });
+    expect(ledger.entry(groceries.id).ruleId).toBeNull();
+
+    ledger.removeRule(robin, first.id);
+    expect(ledger.rules().map((r) => r.match.text)).toEqual(["brussels"]);
+  });
+
+  it("decides an entry added by hand that has no category", () => {
+    const { ledger, account, category } = setup();
+    ledger.createRule(robin, rule("bakery", category("Groceries")));
+    const entry = (description: string, key: string, categoryId: string | null = null) =>
+      ledger.createEntry(robin, {
+        accountId: account.id,
+        bookedOn: "2026-01-10",
+        amountMinor: -3_00,
+        description,
+        counterparty: null,
+        categoryId,
+        note: "",
+        key,
+      }).data;
+    expect(entry("Bakery on the corner", "entry-key-1").categoryId).toBe(category("Groceries"));
+    expect(entry("Bakery for the party", "entry-key-2", category("Going out")).categoryId).toBe(
+      category("Going out"),
+    );
+  });
+});
+
 describe("exporting", () => {
   it("writes a spreadsheet's rows, a split as a row per part, text never a formula", () => {
     const { ledger, category, groceries, coffee } = imported();

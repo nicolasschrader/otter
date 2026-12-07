@@ -143,8 +143,54 @@ export const entrySchema = z.object({
    * moved: neither side is spending or income.
    */
   pairedWith: idSchema.nullable(),
+  /** The rule that categorized it, until someone decides otherwise. */
+  ruleId: idSchema.nullable(),
 });
 export type Entry = z.infer<typeof entrySchema>;
+
+/**
+ * Which entries a rule is for: those whose bank description or counterparty holds `text`
+ * (whatever its case), in one account or direction if given.
+ */
+export const ruleMatchSchema = z.object({
+  text: z.string().trim().min(2).max(200),
+  account: idSchema.optional(),
+  direction: z.enum(["in", "out"]).optional(),
+});
+export type RuleMatch = z.infer<typeof ruleMatchSchema>;
+
+/** What a rule decides: a category, a merchant's name, or both. */
+export const ruleEffectSchema = z
+  .object({
+    categoryId: idSchema.nullable().default(null),
+    merchant: z.string().trim().min(1).max(200).nullable().default(null),
+  })
+  .refine((effect) => effect.categoryId !== null || effect.merchant !== null, {
+    message: "A rule sets a category or a merchant.",
+  });
+
+export const ruleSchema = z.object({
+  id: idSchema,
+  match: ruleMatchSchema,
+  set: z.object({ categoryId: idSchema.nullable(), merchant: z.string().nullable() }),
+});
+export type Rule = z.infer<typeof ruleSchema>;
+
+/** `applyToPast`: also the entries already in the ledger that have no category yet. */
+export const createRuleSchema = z.object({
+  match: ruleMatchSchema,
+  set: ruleEffectSchema,
+  applyToPast: z.boolean().default(false),
+});
+export type CreateRule = z.input<typeof createRuleSchema>;
+
+/** A rule tried against the ledger before it exists. */
+export const rulePreviewSchema = z.object({
+  matches: z.number().int().nonnegative(),
+  uncategorized: z.number().int().nonnegative(),
+  sample: z.array(entrySchema),
+});
+export type RulePreview = z.infer<typeof rulePreviewSchema>;
 
 export const actorSchema = z.object({ id: z.string(), name: z.string() });
 export type Actor = z.infer<typeof actorSchema>;
@@ -155,7 +201,7 @@ export const changeSchema = z.object({
   batch: z.string(),
   at: z.string().datetime(),
   actor: actorSchema,
-  kind: z.enum(["layer", "line", "import", "account", "category"]),
+  kind: z.enum(["layer", "line", "import", "account", "category", "rule"]),
   target: z.string(),
   before: z.unknown().nullable(),
   after: z.unknown().nullable(),

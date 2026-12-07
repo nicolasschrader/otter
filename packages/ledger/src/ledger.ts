@@ -18,6 +18,9 @@ import type {
   Import,
   ImportPreview,
   Overview,
+  Rule,
+  RuleMatch,
+  RulePreview,
   Split,
   TransferSuggestion,
   Workspace,
@@ -28,6 +31,7 @@ import type {
   createAccountSchema,
   createCategorySchema,
   createEntrySchema,
+  createRuleSchema,
   entryFilterSchema,
   entryQuerySchema,
   importLineSchema,
@@ -78,8 +82,10 @@ type LineState = Pick<
 >;
 type LayerState = Pick<
   Entry,
-  "merchant" | "categoryId" | "splits" | "note" | "tags" | "pairedWith"
+  "merchant" | "categoryId" | "splits" | "note" | "tags" | "pairedWith" | "ruleId"
 >;
+type RuleState = Omit<Rule, "id">;
+type NewRule = z.infer<typeof createRuleSchema>;
 type ImportState = { name: string; added: number };
 
 type Kind = Change["kind"];
@@ -132,7 +138,7 @@ const SORTS = {
 } as const;
 
 const ENTRY_COLUMNS =
-  "l.seq, l.id, l.account_id, l.booked_on, l.value_on, l.amount_minor, l.currency, l.description, l.counterparty, l.counterparty_account, l.reference, l.source, l.import_id, y.merchant, y.category_id, y.note, y.tags, (SELECT p.id FROM ledger_lines p WHERE p.id = y.paired_with AND p.voided = 0) AS paired_with";
+  "l.seq, l.id, l.account_id, l.booked_on, l.value_on, l.amount_minor, l.currency, l.description, l.counterparty, l.counterparty_account, l.reference, l.source, l.import_id, y.merchant, y.category_id, y.note, y.tags, (SELECT p.id FROM ledger_lines p WHERE p.id = y.paired_with AND p.voided = 0) AS paired_with, (SELECT r.id FROM ledger_rules r WHERE r.id = y.rule_id AND r.removed = 0) AS rule_id";
 const ENTRIES = "ledger_lines l JOIN ledger_layer y ON y.line_id = l.id";
 const NO_SPLITS = "NOT EXISTS (SELECT 1 FROM ledger_splits s WHERE s.line_id = l.id)";
 // A transfer while its other side is there: an undone import takes its pairs apart, and back.
@@ -341,6 +347,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
           note: String(row.note),
           tags: JSON.parse(String(row.tags)) as string[],
           pairedWith: text(row.paired_with),
+          ruleId: text(row.rule_id),
         }
       : null;
   }
@@ -350,12 +357,13 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     if (!current) throw conflict("The entry is gone.");
     const next = { ...current, ...patch };
     sql.run(
-      "UPDATE ledger_layer SET merchant = ?, category_id = ?, note = ?, tags = ?, paired_with = ? WHERE line_id = ?",
+      "UPDATE ledger_layer SET merchant = ?, category_id = ?, note = ?, tags = ?, paired_with = ?, rule_id = ? WHERE line_id = ?",
       next.merchant,
       next.categoryId,
       next.note,
       JSON.stringify(next.tags),
       next.pairedWith,
+      next.ruleId,
       id,
     );
     if (patch.splits) {
@@ -416,6 +424,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     if (kind === "category") return categoryState(target);
     if (kind === "line") return lineState(target);
     if (kind === "import") return importState(target);
+    if (kind === "rule") return ruleState(target);
     const layer = layerState(target) as { [key: string]: unknown } | null;
     return layer && Object.fromEntries((keys ?? Object.keys(layer)).map((k) => [k, layer[k]]));
   }
@@ -425,6 +434,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     else if (kind === "category") applyCategory(target, state as CategoryState | null);
     else if (kind === "line") applyLine(target, state as LineState | null);
     else if (kind === "import") applyImport(target, state as ImportState | null);
+    else if (kind === "rule") applyRule(target, state as RuleState | null);
     else applyLayer(target, state as Partial<LayerState>);
   }
 
@@ -648,6 +658,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
       note: String(row.note),
       tags: JSON.parse(String(row.tags)) as string[],
       pairedWith: text(row.paired_with),
+      ruleId: text(row.rule_id),
     }));
   }
 
@@ -864,6 +875,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
           { categoryId: input.categoryId, note: input.note },
         );
         record("line", id, null, lineState(id));
+        runRules(record, " AND l.id = ?", id);
         return toEntries([entryRow(id)])[0]!;
       },
     );
@@ -910,6 +922,141 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
         if (other) setPair(record, id, null, other, null);
         applyLine(id, null);
         record("line", id, before, null);
+        return null;
+      },
+    );
+  }
+
+  function ruleState(id: string): RuleState | null {
+    const row = sql.all(
+      "SELECT match, effect FROM ledger_rules WHERE id = ? AND removed = 0",
+      id,
+    )[0];
+    return row
+      ? {
+          match: JSON.parse(String(row.match)) as RuleMatch,
+          set: JSON.parse(String(row.effect)) as Rule["set"],
+        }
+      : null;
+  }
+
+  function applyRule(id: string, state: RuleState | null): void {
+    if (!state) {
+      sql.run("UPDATE ledger_rules SET removed = 1 WHERE id = ?", id);
+      return;
+    }
+    sql.run(
+      `INSERT INTO ledger_rules (id, match, effect, position)
+       VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM ledger_rules))
+       ON CONFLICT (id) DO UPDATE SET match = excluded.match, effect = excluded.effect, removed = 0`,
+      id,
+      JSON.stringify(state.match),
+      JSON.stringify(state.set),
+    );
+  }
+
+  function rules(): Rule[] {
+    return sql.all("SELECT * FROM ledger_rules WHERE removed = 0 ORDER BY position").map((row) => ({
+      id: String(row.id),
+      match: JSON.parse(String(row.match)) as RuleMatch,
+      set: JSON.parse(String(row.effect)) as Rule["set"],
+    }));
+  }
+
+  /** The entries a rule is for: the bank's own words hold its text, whatever their case. */
+  function matchSql(match: RuleMatch): { where: string; params: SqlValue[] } {
+    const like = `%${match.text.replace(/[\\%_]/g, "\\$&")}%`;
+    const where = [
+      "l.voided = 0",
+      "(l.description LIKE ? ESCAPE '\\' OR l.counterparty LIKE ? ESCAPE '\\')",
+    ];
+    const params: SqlValue[] = [like, like];
+    if (match.account) {
+      where.push("l.account_id = ?");
+      params.push(match.account);
+    }
+    if (match.direction) where.push(`l.amount_minor ${match.direction === "in" ? ">" : "<"} 0`);
+    return { where: where.join(" AND "), params };
+  }
+
+  function previewRule(match: RuleMatch): RulePreview {
+    const { where, params } = matchSql(match);
+    const count = (more = "") =>
+      int(sql.all(`SELECT COUNT(*) AS n FROM ${ENTRIES} WHERE ${where}${more}`, ...params)[0]?.n);
+    return {
+      matches: count(),
+      uncategorized: count(` AND ${UNCATEGORIZED}`),
+      sample: toEntries(
+        sql.all(
+          `SELECT ${ENTRY_COLUMNS} FROM ${ENTRIES} WHERE ${where}
+           ORDER BY l.booked_on DESC, l.seq DESC LIMIT 12`,
+          ...params,
+        ),
+      ),
+    };
+  }
+
+  /**
+   * Has a rule decide the entries it matches that nobody has decided: a category where there is
+   * none, its merchant where none is set. `scope` narrows it to an import's lines or one entry.
+   */
+  function runRule(record: Recorder, rule: Rule, scope = "", ...scoped: SqlValue[]): number {
+    const { where, params } = matchSql(rule.match);
+    const ids = sql
+      .all(
+        `SELECT l.id FROM ${ENTRIES} WHERE ${where} AND ${UNCATEGORIZED}${scope}`,
+        ...params,
+        ...scoped,
+      )
+      .map((row) => String(row.id));
+    for (const id of ids) {
+      const current = layerState(id)!;
+      const patch: Partial<LayerState> = {
+        ruleId: rule.id,
+        ...(rule.set.categoryId ? { categoryId: rule.set.categoryId } : {}),
+        ...(rule.set.merchant && !current.merchant ? { merchant: rule.set.merchant } : {}),
+      };
+      const before = read("layer", id, Object.keys(patch));
+      applyLayer(id, patch);
+      record("layer", id, before, patch);
+    }
+    return ids.length;
+  }
+
+  /** Every rule, oldest first, over new lines: the first to match an entry decides it. */
+  function runRules(record: Recorder, scope: string, ...scoped: SqlValue[]): void {
+    for (const rule of rules()) runRule(record, rule, scope, ...scoped);
+  }
+
+  function createRule(actor: Actor, input: NewRule): Changed<{ rule: Rule; applied: number }> {
+    if (input.set.categoryId) category(input.set.categoryId);
+    if (input.match.account) account(input.match.account);
+    const asked = { ...input.match, text: input.match.text.toLowerCase() };
+    if (rules().some((r) => same({ ...r.match, text: r.match.text.toLowerCase() }, asked)))
+      throw conflict("There is already a rule for that.");
+    return change(
+      actor,
+      ({ applied }) =>
+        `Added a rule for “${input.match.text}”${applied ? ` and applied it to ${applied === 1 ? "an entry" : `${applied} entries`}` : ""}`,
+      (record) => {
+        const rule: Rule = { id: newId(), match: input.match, set: input.set };
+        applyRule(rule.id, { match: rule.match, set: rule.set });
+        record("rule", rule.id, null, { match: rule.match, set: rule.set });
+        return { rule, applied: input.applyToPast ? runRule(record, rule) : 0 };
+      },
+    );
+  }
+
+  /** The rule stops deciding new entries; what it decided stays. */
+  function removeRule(actor: Actor, id: string): Changed<null> {
+    const before = ruleState(id);
+    if (!before) throw notFound("The rule");
+    return change(
+      actor,
+      () => `Removed the rule for “${before.match.text}”`,
+      (record) => {
+        applyRule(id, null);
+        record("rule", id, before, null);
         return null;
       },
     );
@@ -1055,6 +1202,8 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     if (patch.categoryId) category(patch.categoryId);
     for (const split of patch.splits ?? []) if (split.categoryId) category(split.categoryId);
     if (patch.tags) patch.tags = [...new Set(patch.tags)];
+    // Decided by hand, it is no longer the rule's.
+    if (patch.categoryId !== undefined || patch.splits) patch.ruleId = null;
     if (patch.splits?.length) {
       if (ids.length !== 1) throw invalid("Split one entry at a time.");
       const row = entryRow(ids[0]!);
@@ -1063,7 +1212,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
       patch.categoryId = null;
     } else if (patch.categoryId !== undefined) patch.splits = [];
     const keys = Object.keys(patch);
-    const only = keys.every((k) => k === "categoryId" || k === "splits");
+    const only = keys.every((k) => k === "categoryId" || k === "splits" || k === "ruleId");
     return change(
       actor,
       ({ changed }) =>
@@ -1199,6 +1348,7 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
           batch,
         );
         record("import", id, null, importState(id));
+        runRules(record, " AND l.import_id = ?", id);
       },
     );
     return { data: toImport(sql.all(`${IMPORTS} WHERE i.id = ?`, id)[0]!), batch: done.batch };
@@ -1374,6 +1524,10 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     history,
     changes,
     undo,
+    rules,
+    previewRule,
+    createRule,
+    removeRule,
     suggestedTransfers,
     pairTransfers,
     unpairTransfer,

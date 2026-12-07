@@ -52,6 +52,8 @@ All under `/api/v1`, with `Authorization: Bearer <session>`:
 | `GET, PATCH, DELETE …/entries/:id`         | one entry with its history; a manual entry's own facts       |
 | `POST …/imports/preview`, `POST …/imports` | which lines the ledger already holds; add the rest (`key`)   |
 | `GET …/imports`, `GET …/history`           | imports; batches, newest first                               |
+| `GET, POST …/rules`, `DELETE …/:id`        | rules that decide new entries; one may decide the past too   |
+| `POST …/rules/preview`                     | what a rule would match, before it exists                    |
 | `GET, POST …/transfers`                    | entries that look like one transfer; pair them               |
 | `DELETE …/transfers/:id`                   | unpair                                                       |
 | `POST …/transfers/counterpart`             | add an entry's other side to an account and pair them        |

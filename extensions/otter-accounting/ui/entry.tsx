@@ -17,6 +17,7 @@ import {
   PlusIcon,
   SplitIcon,
   WalletIcon,
+  WandSparklesIcon,
   XIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -30,7 +31,7 @@ import {
   type Workspace,
 } from "../shared/api";
 import { categoryLabel, longDay, shortDay } from "../shared/filters";
-import { errorText, useEntry, useTransfers } from "../shared/hooks";
+import { errorText, useEntry, useRules, useTransfers } from "../shared/hooks";
 import { editableMoney, formatMoney, parseMoney } from "../shared/money";
 import { openDialog, useChange } from "./actions";
 import { CategoryPicker } from "./category-picker";
@@ -191,6 +192,7 @@ function Detail({
             )}
           </Labeled>
         )}
+        <RuleLine workspace={workspace} entry={entry} writable={writable} />
         {writable && !entry.pairedWith ? (
           <TransferMenu workspace={workspace} entry={entry} accounts={accounts} />
         ) : null}
@@ -281,6 +283,46 @@ function Detail({
         </Section>
       ) : null}
     </div>
+  );
+}
+
+/** Which rule decided the entry; or, decided by hand, the way to make it one. */
+function RuleLine({
+  workspace,
+  entry,
+  writable,
+}: {
+  workspace: Workspace;
+  entry: EntryDetail;
+  writable: boolean;
+}) {
+  const rules = useRules(workspace.id).data ?? [];
+  const words = `${entry.description} ${entry.counterparty ?? ""}`.toLowerCase();
+  // The rule that decided it; or, decided by hand, one that would have.
+  const rule =
+    rules.find((r) => r.id === entry.ruleId) ??
+    rules.find((r) => words.includes(r.match.text.toLowerCase()));
+  if (rule)
+    return (
+      <button
+        type="button"
+        className="self-start text-left text-xs text-muted-foreground hover:text-foreground"
+        onClick={() => openDialog({ type: "rules", workspace })}
+      >
+        {rule.id === entry.ruleId ? "Decided by" : "Covered by"} your rule for “{rule.match.text}”
+      </button>
+    );
+  if (!writable || !entry.categoryId || entry.splits.length) return null;
+  return (
+    <Button
+      size="xs"
+      variant="ghost-muted"
+      className="self-start"
+      onClick={() => openDialog({ type: "rule", workspace, entry })}
+    >
+      <WandSparklesIcon />
+      Always categorize like this…
+    </Button>
   );
 }
 
