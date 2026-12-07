@@ -59,6 +59,10 @@ export interface MeResponse {
   user: RelayUser;
   pushTopic: string;
   outlook?: boolean;
+  /** Lab flags the account sets for its user, over their own choices (`@otter/contracts/flags`). */
+  flags?: Record<string, boolean | string>;
+  /** What the account may use beyond the defaults (a module's `entitlement`). */
+  entitlements?: string[];
 }
 
 /** An Otter Drive session for the Otter session that asked (`POST /v1/drive/session`), until `expiresAt` (ms). */

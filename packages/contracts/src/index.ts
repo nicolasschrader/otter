@@ -101,6 +101,9 @@ export const UPDATE_STATE_CHANNEL = "updates:state";
 export interface OtterAccountState {
   user: { id: string; email: string; name: string | null; picture: string | null } | null;
   realtime: "off" | "connecting" | "live";
+  /** The relay's `/v1/me` flags and entitlements for the account, when it sets any. */
+  flags?: Record<string, boolean | string>;
+  entitlements?: string[];
 }
 
 export interface OtterDevice {

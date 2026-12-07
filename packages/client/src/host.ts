@@ -1,3 +1,5 @@
+import type { ReleaseTrack } from "@otter/contracts/flags";
+
 import type { UsageTransport } from "./usage.ts";
 
 /** What the client asks of the app it runs in. Each app sets it once at startup, before it renders. */
@@ -18,6 +20,8 @@ export type Host = {
   agentMark(kind: string): string | undefined;
   /** Where anonymous usage goes once the user agrees (`usage.ts`); absent: this app sends none. */
   usage?: UsageTransport;
+  /** Which build this is, for the Lab flags it shows; absent: stable. */
+  releaseTrack?: () => ReleaseTrack;
 };
 
 export type Notice = {
