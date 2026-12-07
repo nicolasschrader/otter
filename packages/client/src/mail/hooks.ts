@@ -20,6 +20,7 @@ import { host } from "../host.ts";
 import {
   mailApi,
   type AddImapAccountParams,
+  type GetThreadOptions,
   type ModifyMessageParams,
   type ModifyThreadParams,
   type SendMessageParams,
@@ -579,18 +580,33 @@ export function useLabelResolver(
   );
 }
 
-export function threadQuery(accountId: string, threadId: string, alias?: string) {
+export function threadQuery(
+  accountId: string,
+  threadId: string,
+  alias?: string,
+  options?: GetThreadOptions,
+) {
+  const baseKey = queryKeys.thread(accountId, threadId, alias);
   return {
-    queryKey: queryKeys.thread(accountId, threadId, alias),
-    queryFn: () => mailApi.getThread(accountId, threadId, alias),
+    queryKey: options?.hydrate
+      ? [...baseKey, "hydrate", options.messageId ?? "", ...(options.fullThread ? ["full"] : [])]
+      : options?.messageId
+        ? [...baseKey, options.messageId]
+        : baseKey,
+    queryFn: () => mailApi.getThread(accountId, threadId, alias, options),
     staleTime: STALE_TIME,
     gcTime: 2 * 60 * 1000,
   };
 }
 
-export function useThread(accountId: string | null, threadId: string | null, alias?: string) {
+export function useThread(
+  accountId: string | null,
+  threadId: string | null,
+  alias?: string,
+  options?: GetThreadOptions,
+) {
   return useQuery<MessageSummary[]>({
-    ...threadQuery(accountId ?? "", threadId ?? "", alias),
+    ...threadQuery(accountId ?? "", threadId ?? "", alias, options),
     enabled: accountId != null && threadId != null,
   });
 }
@@ -1559,6 +1575,13 @@ export function useAccountSync(accountId: string | null): SyncStatus | null {
     });
   }, [accountId, qc]);
 
+  useEffect(() => {
+    if (!accountId) return;
+    return listen("gmail:sync-started", () => {
+      void qc.invalidateQueries({ queryKey: ["gmail:syncStatus", accountId] });
+    });
+  }, [accountId, qc]);
+
   // Refresh combined lists when sync changed what they show (revision moves), never
   // just because a routine check for new mail ran.
   useEffect(() => {
@@ -1670,6 +1693,13 @@ export function useSyncAccountLabels(accountIds: string[], enabled: boolean): vo
     }
   }, [enabled, accountIdsKey]);
 
+  useEffect(() => {
+    if (!enabled) return;
+    return listen("gmail:sync-started", () => {
+      void qc.invalidateQueries({ queryKey: ["gmail:syncStatus"] });
+    });
+  }, [enabled, qc]);
+
   const progressKey = results
     .map((r) => {
       const s = r.data as SyncStatus | undefined;
@@ -1687,6 +1717,7 @@ export function useSyncAccountLabels(accountIds: string[], enabled: boolean): vo
       if (shouldRefreshLists(`combined:${accountId}`, status)) {
         anyProgressed = true;
         void qc.invalidateQueries({ queryKey: queryKeys.labels(accountId) });
+        void qc.invalidateQueries({ queryKey: ["gmail:thread", accountId] });
       }
     });
     if (anyProgressed) {

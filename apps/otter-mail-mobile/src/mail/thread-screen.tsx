@@ -2,7 +2,13 @@ import { getAccountColor, getAccountDisplayName } from "@otter/client/mail/accou
 import { pickAdvanceTarget } from "@otter/client/mail/advance-direction";
 import type { ListMessagesResult } from "@otter/client/mail/api";
 import { capabilitiesOf } from "@otter/client/mail/capabilities";
-import { queryKeys, useLabels, useModifyThread, useThread } from "@otter/client/mail/hooks";
+import {
+  queryKeys,
+  useLabels,
+  useModifyThread,
+  useSyncStatus,
+  useThread,
+} from "@otter/client/mail/hooks";
 import type { MessageSummary } from "@otter/client/mail/types";
 import { agentMarkImage } from "@otter/ui-native/components/agent-mark";
 import { Button } from "@otter/ui-native/components/button";
@@ -18,6 +24,8 @@ import { useEffect, useRef, useState } from "react";
 import { LayoutAnimation, ScrollView, StyleSheet, View } from "react-native";
 
 import { CodeCard } from "./code-card.tsx";
+import type { NotificationThreadError } from "../notifications/notification-tap.ts";
+import { retryNotificationTap } from "../notifications/use-mail-notifications.ts";
 import { useFullWidthMessages } from "../settings/preferences.ts";
 import {
   confirmDelete,
@@ -33,12 +41,21 @@ import { MessageCard, type ReplyMode } from "./message-card.tsx";
 import { mailPointer, sendToAgent, useAgentsInstalled } from "./send-to-agent.ts";
 import { useVerificationCode } from "./verification-code.ts";
 
+const NOTIFICATION_SYNC_WAIT_MS = 12_000;
+
 export function ThreadScreen() {
-  const { account, label, thread } = useLocalSearchParams<{
-    account: string;
-    label: string;
-    thread: string;
-  }>();
+  const { account, label, thread, message, full, source, tap, error, errorMessage } =
+    useLocalSearchParams<{
+      account?: string;
+      label?: string;
+      thread?: string;
+      message?: string;
+      full?: string;
+      source?: string;
+      tap?: string;
+      error?: string;
+      errorMessage?: string;
+    }>();
   // The screen stays as it moves to the next conversation: each one is counted.
   useEffect(() => {
     if (!thread) return;
@@ -47,25 +64,67 @@ export function ThreadScreen() {
   }, [thread]);
   return (
     <Conversation
-      key={JSON.stringify([account, thread])}
-      scope={account}
-      label={label}
-      thread={thread}
+      key={JSON.stringify([
+        account ?? "",
+        thread ?? "",
+        thread ? "" : (message ?? ""),
+        error ?? "",
+      ])}
+      scope={account ?? ""}
+      label={label || "INBOX"}
+      thread={thread ?? ""}
+      message={message}
+      fullThread={full === "1"}
+      fromNotification={source === "notification"}
+      tap={tap}
+      routeError={error as NotificationThreadError | undefined}
+      routeErrorMessage={errorMessage}
     />
   );
 }
 
-function Conversation({ scope, label, thread }: { scope: string; label: string; thread: string }) {
+function Conversation({
+  scope,
+  label,
+  thread,
+  message,
+  fullThread,
+  fromNotification,
+  tap,
+  routeError,
+  routeErrorMessage,
+}: {
+  scope: string;
+  label: string;
+  thread: string;
+  message?: string;
+  fullThread: boolean;
+  fromNotification: boolean;
+  tap?: string;
+  routeError?: NotificationThreadError;
+  routeErrorMessage?: string;
+}) {
   const router = useRouter();
   const route = useSegments()[0] === "search" ? "/search/thread" : "/thread";
   const queries = useQueryClient();
   const theme = useTheme();
   const agentImage = useImage(agentMarkImage);
-  const { mailboxes } = useMailboxes();
+  const {
+    mailboxes,
+    isPending: mailboxesPending,
+    isFetching: mailboxesFetching,
+    refetch: refetchMailboxes,
+  } = useMailboxes();
   const mailbox = mailboxes.find(({ look }) => look.id === scope);
   const account = mailbox?.account;
   const alias = mailbox?.alias;
-  const result = useThread(account?.id ?? null, thread, alias);
+  const hasThread = thread.length > 0;
+  const result = useThread(
+    !routeError && account && hasThread ? account.id : null,
+    !routeError && hasThread ? thread : null,
+    alias,
+    fromNotification ? { hydrate: true, fullThread, messageId: message } : undefined,
+  );
   const labels = useLabels(account?.id ?? null, alias);
   const { mutate: modify } = useModifyThread();
   const currentLabels = labels.data ?? [];
@@ -74,12 +133,26 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
   const fullWidth = useFullWidthMessages();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [labelPicker, setLabelPicker] = useState<LabelPicker | null>(null);
+  const [retryingTarget, setRetryingTarget] = useState(false);
+  const [syncWaitExpiredFor, setSyncWaitExpiredFor] = useState<string | null>(null);
   const markedRead = useRef(false);
+  const markedMessage = useRef<string | undefined>(undefined);
+  const lastTap = useRef(tap);
+  const { refetch: refetchThread } = result;
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const messages = result.data ?? [];
   const latest = messages.at(-1);
-  const replyTo = messages.findLast((message) => !message.labelIds.includes("DRAFT"));
+  const effectiveThread = latest?.threadId || thread;
+  const hasNotifiedMessage = !message || messages.some((entry) => entry.id === message);
+  const replyTo = messages.findLast((entry) => !entry.labelIds.includes("DRAFT"));
   const verification = useVerificationCode(account?.id, replyTo);
-  const starred = messages.some((message) => message.starred);
+  const starred = messages.some((entry) => entry.starred);
   const caps = capabilitiesOf(account);
   const flag = caps.stars ? "star" : "flag";
   const bin = label === "TRASH" || label === "SPAM";
@@ -87,19 +160,70 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
   const summary = latest
     ? {
         ...latest,
-        threadLabelIds: [...new Set(messages.flatMap((message) => message.labelIds))],
-        threadUnread: messages.some((message) => message.unread),
+        threadLabelIds: [...new Set(messages.flatMap((entry) => entry.labelIds))],
+        threadUnread: messages.some((entry) => entry.unread),
         threadStarred: starred,
       }
     : null;
+  const waitingForSync = useSyncStatus(
+    fromNotification && !routeError && hasThread && (!latest || (message && !hasNotifiedMessage))
+      ? (account?.id ?? null)
+      : null,
+    (status) => status.syncing,
+  );
+  const syncingEmpty = Boolean(
+    fromNotification && !routeError && hasThread && result.isSuccess && !latest && waitingForSync,
+  );
+  const syncWaitKey = `${thread}:${tap ?? ""}`;
+  const syncWaitExpired = syncWaitExpiredFor === syncWaitKey;
 
   useEffect(() => {
-    if (!account || !result.data?.length || markedRead.current) return;
-    markedRead.current = true;
-    if (result.data.some((message) => message.unread)) {
-      modify({ accountId: account.id, threadId: thread, removeLabelIds: ["UNREAD"] });
+    if (!syncingEmpty) return;
+    const timer = setTimeout(() => setSyncWaitExpiredFor(syncWaitKey), NOTIFICATION_SYNC_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [syncWaitKey, syncingEmpty]);
+
+  useEffect(() => {
+    if (!tap || tap === lastTap.current) return;
+    lastTap.current = tap;
+    markedRead.current = false;
+    markedMessage.current = undefined;
+    if (!routeError && account && hasThread) void refetchThread();
+  }, [account, hasThread, refetchThread, routeError, tap]);
+
+  useEffect(() => {
+    if (!account || !hasThread || !result.data?.length) return;
+    if (fromNotification && message && !hasNotifiedMessage) {
+      if (result.isFetching || waitingForSync) return;
     }
-  }, [account, modify, result.data, thread]);
+    if (markedRead.current && (!fromNotification || !message || markedMessage.current === message))
+      return;
+    markedRead.current = true;
+    if (hasNotifiedMessage && message) markedMessage.current = message;
+    if (result.data.some((entry) => entry.unread)) {
+      modify({ accountId: account.id, threadId: effectiveThread, removeLabelIds: ["UNREAD"] });
+    }
+  }, [
+    account,
+    effectiveThread,
+    fromNotification,
+    hasNotifiedMessage,
+    hasThread,
+    message,
+    modify,
+    result.data,
+    result.isFetching,
+    waitingForSync,
+  ]);
+
+  async function retryTarget() {
+    setRetryingTarget(true);
+    try {
+      await retryNotificationTap();
+    } finally {
+      if (mounted.current) setRetryingTarget(false);
+    }
+  }
 
   function compose(mode: ReplyMode | "draft", message: MessageSummary) {
     router.push({
@@ -255,20 +379,140 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingHorizontal: 0 }]}
       >
-        {result.isPending && <Spinner />}
-        {result.isError ? (
+        {routeError === "missing-account" ? (
+          <EmptyState
+            icon="envelope"
+            title="Mailbox unavailable"
+            description="This mailbox isn't connected on this iPhone."
+            actions={<Button title="Back to Mail" onPress={goBack} />}
+          />
+        ) : routeError === "signed-out" ? (
+          <EmptyState
+            icon="envelope"
+            title="Sign in required"
+            description={
+              account
+                ? `Sign in to ${account.email} in Settings to read this conversation.`
+                : "Sign in to this mailbox in Settings to read this conversation."
+            }
+            actions={
+              account ? (
+                <Button
+                  title="Mailbox settings"
+                  onPress={() =>
+                    router.push(
+                      { pathname: "/settings/mailbox", params: { account: account.id } },
+                      { withAnchor: true },
+                    )
+                  }
+                />
+              ) : (
+                <Button
+                  title="Settings"
+                  onPress={() => router.push("/settings", { withAnchor: true })}
+                />
+              )
+            }
+          />
+        ) : routeError === "unavailable" ? (
+          <EmptyState
+            icon="envelope"
+            title="Conversation unavailable"
+            description="This conversation may have been deleted."
+            actions={<Button title="Back to Mail" onPress={goBack} />}
+          />
+        ) : routeError === "failed" ? (
+          retryingTarget ? (
+            <Spinner />
+          ) : (
+            <EmptyState
+              icon="envelope"
+              title="Couldn't load conversation"
+              description={routeErrorMessage}
+              actions={<Button title="Try again" onPress={() => void retryTarget()} />}
+            />
+          )
+        ) : !mailbox ? (
+          mailboxesPending || mailboxesFetching ? (
+            <Spinner />
+          ) : (
+            <EmptyState
+              icon="envelope"
+              title="Mailbox unavailable"
+              description="This mailbox isn't available right now."
+              actions={<Button title="Try again" onPress={() => void refetchMailboxes()} />}
+            />
+          )
+        ) : !hasThread ? (
+          message ? (
+            <Spinner />
+          ) : (
+            <EmptyState
+              icon="envelope"
+              title="Conversation unavailable"
+              actions={<Button title="Back to Mail" onPress={goBack} />}
+            />
+          )
+        ) : result.isPending || (result.isFetching && !latest) ? (
+          <Spinner />
+        ) : result.isError ? (
           <EmptyState
             icon="envelope"
             title="Couldn't load conversation"
             description={result.error.message}
             actions={<Button title="Try again" onPress={() => void result.refetch()} />}
           />
-        ) : null}
-        {result.isSuccess && !latest ? (
-          <EmptyState icon="envelope" title="Conversation unavailable" />
+        ) : result.isSuccess && !latest ? (
+          account?.signedOut ? (
+            <EmptyState
+              icon="envelope"
+              title="Sign in required"
+              description={`Sign in to ${account.email} in Settings to read this conversation.`}
+              actions={
+                <Button
+                  title="Mailbox settings"
+                  onPress={() =>
+                    router.push(
+                      { pathname: "/settings/mailbox", params: { account: account.id } },
+                      { withAnchor: true },
+                    )
+                  }
+                />
+              }
+            />
+          ) : syncingEmpty && !syncWaitExpired ? (
+            <Spinner />
+          ) : (
+            <EmptyState
+              icon="envelope"
+              title="Conversation unavailable"
+              actions={<Button title="Try again" onPress={() => void result.refetch()} />}
+            />
+          )
         ) : null}
         {latest && account && (
           <>
+            {fromNotification &&
+            message &&
+            result.isSuccess &&
+            !result.isFetching &&
+            !waitingForSync &&
+            !hasNotifiedMessage ? (
+              <View
+                style={[
+                  styles.missingNotice,
+                  {
+                    backgroundColor: theme.colors.surfaceRaised,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                <Text size="sm" color="mutedForeground" style={{ flex: 1 }}>
+                  The notified message isn&apos;t in this conversation yet.
+                </Text>
+                <Button title="Try again" size="sm" onPress={() => void result.refetch()} />
+              </View>
+            ) : null}
             <Text
               accessibilityRole="header"
               size="2xl"
@@ -433,4 +677,15 @@ const styles = StyleSheet.create({
   },
   mailboxDot: { width: 7, height: 7, borderRadius: 4 },
   label: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 9, overflow: "hidden" },
+  missingNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginHorizontal: 20,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
 });

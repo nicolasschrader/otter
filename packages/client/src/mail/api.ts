@@ -73,6 +73,12 @@ export type ModifyThreadParams = {
   from?: string;
 };
 
+export type GetThreadOptions = {
+  hydrate?: boolean;
+  fullThread?: boolean;
+  messageId?: string;
+};
+
 export type SendMessageParams = {
   scheduledAt?: number;
   accountId: string;
@@ -346,8 +352,20 @@ export const mailApi = {
   trashMessage: (accountId: string, messageId: string): Promise<{ ok: boolean }> =>
     ipc("gmail:trashMessage", { accountId, messageId }),
 
-  getThread: (accountId: string, threadId: string, alias?: string): Promise<MessageSummary[]> =>
-    ipc("gmail:getThread", { accountId, threadId, alias }),
+  getThread: (
+    accountId: string,
+    threadId: string,
+    alias?: string,
+    options?: GetThreadOptions,
+  ): Promise<MessageSummary[]> =>
+    ipc("gmail:getThread", {
+      accountId,
+      threadId,
+      alias,
+      ...(options?.hydrate ? { hydrate: true } : {}),
+      ...(options?.fullThread ? { fullThread: true } : {}),
+      ...(options?.messageId ? { messageId: options.messageId } : {}),
+    }),
 
   modifyThread: (params: ModifyThreadParams): Promise<{ ok: boolean }> => {
     countModify(params);
