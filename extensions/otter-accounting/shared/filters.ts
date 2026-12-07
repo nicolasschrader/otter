@@ -1,0 +1,131 @@
+import type { Account, Category, EntryFilter, Workspace } from "./api.ts";
+
+/** Where the workspace is: `/accounting/<location>`, a workspace or one of its accounts. */
+export const HOME = "home";
+
+export type Place = { workspace: string | null; account: string | null };
+
+export function placeOf(location: string): Place {
+  if (location === HOME) return { workspace: null, account: null };
+  const at = location.indexOf(".");
+  return at < 0
+    ? { workspace: location, account: null }
+    : { workspace: location.slice(0, at), account: location.slice(at + 1) };
+}
+
+export const locationOf = (workspace: string, account?: string | null) =>
+  account ? `${workspace}.${account}` : workspace;
+
+/** The workspace shown: the one named, else the user's Personal one. */
+export const currentWorkspace = (list: readonly Workspace[], place: Place) =>
+  list.find((w) => w.id === place.workspace) ?? list.find((w) => w.kind === "personal") ?? list[0];
+
+export const PERIODS = {
+  all: "All time",
+  month: "This month",
+  lastMonth: "Last month",
+  quarter: "Last 3 months",
+  year: "This year",
+} as const;
+export type Period = keyof typeof PERIODS;
+
+export type Filters = {
+  q: string;
+  period: Period;
+  /** A category's id, "none" for what has none yet, or null for any. */
+  category: string | null;
+  direction: "in" | "out" | null;
+  sort: NonNullable<EntryFilter["sort"]>;
+};
+
+export const NO_FILTERS: Filters = {
+  q: "",
+  period: "all",
+  category: null,
+  direction: null,
+  sort: "newest",
+};
+
+export const SORTS: Record<Filters["sort"], string> = {
+  newest: "Newest first",
+  oldest: "Oldest first",
+  highest: "Highest amount",
+  lowest: "Lowest amount",
+};
+
+const day = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+/** Today, as the user's calendar has it. */
+export const today = () => day(new Date());
+
+function range(period: Period, now: Date): { from?: string; to?: string } {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  if (period === "month") return { from: day(new Date(year, month, 1)) };
+  if (period === "lastMonth")
+    return { from: day(new Date(year, month - 1, 1)), to: day(new Date(year, month, 0)) };
+  if (period === "quarter") return { from: day(new Date(year, month - 2, 1)) };
+  if (period === "year") return { from: `${year}-01-01` };
+  return {};
+}
+
+export const filtered = (f: Filters) =>
+  f.q !== "" || f.period !== "all" || f.category !== null || f.direction !== null;
+
+/** What Accounting is asked for a place and its filters. */
+export function entryFilter(account: string | null, f: Filters, now = new Date()): EntryFilter {
+  return {
+    ...(account ? { account } : {}),
+    ...range(f.period, now),
+    ...(f.category ? { category: f.category } : {}),
+    ...(f.direction ? { direction: f.direction } : {}),
+    ...(f.q.trim() ? { q: f.q.trim() } : {}),
+    sort: f.sort,
+  };
+}
+
+export type CategoryNode = Category & { children: Category[] };
+
+/** The categories as they're listed: each with its subcategories, archived ones left out. */
+export function categoryTree(categories: readonly Category[]): CategoryNode[] {
+  const shown = categories.filter((c) => !c.archived);
+  return shown
+    .filter((c) => c.parentId === null)
+    .map((c) => ({ ...c, children: shown.filter((child) => child.parentId === c.id) }));
+}
+
+/** "Food: Groceries" for a subcategory, its own name for a category. */
+export function categoryLabel(categories: readonly Category[], id: string | null): string | null {
+  const found = categories.find((c) => c.id === id);
+  if (!found) return null;
+  const parent = categories.find((c) => c.id === found.parentId);
+  return parent ? `${parent.name}: ${found.name}` : found.name;
+}
+
+export const ACCOUNT_KINDS: Record<Account["kind"], string> = {
+  bank: "Bank account",
+  savings: "Savings",
+  card: "Card",
+  cash: "Cash",
+};
+
+/** A day as a row shows it: "3 Jan", with the year when it isn't this one. */
+export function shortDay(isoDay: string, now = new Date()): string {
+  const [year, month, date] = isoDay.split("-").map(Number) as [number, number, number];
+  return new Date(year, month - 1, date).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    ...(year === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+export function longDay(isoDay: string): string {
+  const [year, month, date] = isoDay.split("-").map(Number) as [number, number, number];
+  return new Date(year, month - 1, date).toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}

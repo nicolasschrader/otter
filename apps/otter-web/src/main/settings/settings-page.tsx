@@ -1,7 +1,7 @@
 import { useLatest } from "@otter/client/use-latest";
 import { DEFAULT_SETTINGS } from "@otter/contracts";
-import { ExtensionCategoryPane } from "../extensions/extensions-pane";
-import { hasCategory } from "../extensions/registry";
+import { ExtensionCategoryPane, ModuleSettingsPane } from "../extensions/extensions-pane";
+import { hasCategory, modulePanes } from "../extensions/registry";
 import { useCallback, useEffect, useState } from "react";
 import { Switch } from "@otter/ui/components/switch";
 import { toast } from "@otter/ui/components/toast";
@@ -219,16 +219,8 @@ function SettingsPane({ route }: { route: SettingsRoute }) {
   if (route.pane === "keybindings") return <KeybindingsPane />;
   if (route.pane === "mail") return <MailPane item={route.item} />;
   if (route.pane === "calendar") return <CalendarPane />;
-  if (route.pane === "drive" && hasCategory("drive"))
-    return (
-      <ExtensionCategoryPane
-        category="drive"
-        item={route.item}
-        title="Drive"
-        description="Your drives' documents in Drive, and the attachments you save from mail."
-        inline
-      />
-    );
+  const module = modulePanes().find((m) => m.id === route.pane);
+  if (module) return <ModuleSettingsPane module={module} />;
   if (route.pane === "agents") return <ProvidersPane item={route.item} />;
   if (route.pane === "integrations" && !hasCategory("integration"))
     return <AccountsPane item={route.item} target={route.target} />;

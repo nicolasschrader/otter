@@ -34,9 +34,9 @@ import { ScrollArea } from "@otter/ui/components/scroll-area";
 import { features } from "../features";
 import { useCommandHandlers } from "../keybindings/dispatch";
 import {
-  MODULE_PANES,
   searchSettings,
-  SETTINGS_SECTION_LABELS,
+  settingsPaneLabel,
+  settingsPanes,
   type SettingsSearchItem,
 } from "./settings-search";
 import { requestProblemReport } from "../support/report-problem";
@@ -51,10 +51,10 @@ import {
 import { HintTooltip } from "@otter/ui/components/tooltip";
 import { IconButton } from "@otter/ui/components/button";
 import { cn } from "@otter/ui/lib/utils";
-import { appApi, type SettingsPane } from "../app-api";
+import { appApi, type AppSettingsPane, type SettingsPane } from "../app-api";
 
 const SETTINGS_SECTION_ICONS: Readonly<
-  Record<SettingsPane, ComponentType<{ className?: string }>>
+  Record<AppSettingsPane, ComponentType<{ className?: string }>>
 > = {
   general: Settings2Icon,
   accounts: CircleUserRoundIcon,
@@ -62,21 +62,19 @@ const SETTINGS_SECTION_ICONS: Readonly<
   keybindings: KeyboardIcon,
   mail: MailOutlineIcon,
   calendar: CalendarOutlineIcon,
-  drive: (props) => <WorkspaceIcon id="drive" {...props} />,
   agents: AgentIcon,
   integrations: PlugIcon,
   browser: GlobeIcon,
 };
 
-const SETTINGS_SECTIONS = (Object.keys(SETTINGS_SECTION_LABELS) as SettingsPane[])
+const sectionIcon = (id: SettingsPane): ComponentType<{ className?: string }> =>
+  (SETTINGS_SECTION_ICONS as Record<string, ComponentType<{ className?: string }>>)[id] ??
+  ((props) => <WorkspaceIcon id={id} {...props} />);
+
+const SETTINGS_SECTIONS = settingsPanes()
   .filter((id) => id !== "browser" || features.browser)
   .filter((id) => id !== "integrations" || hasCategory("integration"))
-  .filter((id) => id !== "drive" || hasCategory("drive"))
-  .map((id) => ({
-    id,
-    label: SETTINGS_SECTION_LABELS[id],
-    icon: SETTINGS_SECTION_ICONS[id],
-  }));
+  .map((id) => ({ id, label: settingsPaneLabel(id), icon: sectionIcon(id) }));
 
 const ROW =
   "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-(--sidebar-row-content-inset) text-left text-body font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring active:bg-sidebar-row-active [&>svg]:size-3.5 [&>svg]:mx-px [&>svg]:shrink-0";
@@ -204,7 +202,7 @@ export function SettingsNav({
               className="flex flex-col gap-0.5"
             >
               {results.map((item, index) => {
-                const Icon = SETTINGS_SECTION_ICONS[item.pane];
+                const Icon = sectionIcon(item.pane);
                 const active = index === activeResultIndex;
                 return (
                   <button
@@ -229,7 +227,7 @@ export function SettingsNav({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{item.title}</span>
                       <span className="block truncate text-xs text-sidebar-muted-foreground">
-                        {SETTINGS_SECTION_LABELS[item.pane]}
+                        {settingsPaneLabel(item.pane)}
                       </span>
                     </span>
                   </button>
@@ -249,7 +247,7 @@ export function SettingsNav({
             const Icon = section.icon;
             const active = section.id === pane;
             const heading =
-              section.id === MODULE_PANES[0] ? (
+              section.id === "mail" ? (
                 <div className="mt-4 flex h-7 items-center px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground">
                   Modules
                 </div>

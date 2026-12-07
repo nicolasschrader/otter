@@ -1,4 +1,5 @@
 {
   "extends": "../tsconfig.json",
-  "include": ["manifest.ts", "core", "shared"]
+  "include": ["manifest.ts", "core", "fake", "shared"],
+  "exclude": ["fake/test"]
 }

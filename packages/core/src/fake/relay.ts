@@ -35,8 +35,8 @@ export const FAKE_RELAY_URL = "https://relay.demo.invalid";
 
 /** Otter Drive's session for the made-up account (`/v1/drive/session`), which the made-up Drive takes. */
 export const DRIVE_TOKEN = "demo-drive";
-/** Otter Accounting's, the same (`/v1/accounting/session`), which the made-up Accounting takes. */
-export const ACCOUNTING_TOKEN = "demo-accounting";
+/** Otter Accounting's, the same (`/v1/accounting/session`): its made-up server is the plugin's own. */
+const ACCOUNTING_TOKEN = "demo-accounting";
 
 export const DEMO_USER: RelayUser = {
   id: "demo-user",

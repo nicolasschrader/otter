@@ -1,15 +1,5 @@
 export type SettingsTarget = {
-  pane?:
-    | "general"
-    | "accounts"
-    | "appearance"
-    | "keybindings"
-    | "mail"
-    | "calendar"
-    | "drive"
-    | "agents"
-    | "integrations"
-    | "browser";
+  pane?: string;
   item?: string;
 };
 

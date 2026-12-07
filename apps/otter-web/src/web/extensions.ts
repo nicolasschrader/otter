@@ -1,6 +1,7 @@
 import calendarInvites from "@otter/extension-calendar-invites/core";
 import hermes from "@otter/extension-hermes/core";
 import openclaw from "@otter/extension-openclaw/core";
+import otterAccounting from "@otter/extension-otter-accounting/core";
 import otterDrive from "@otter/extension-otter-drive/core";
 import todoist from "@otter/extension-todoist/core";
 import translation from "@otter/extension-translation/core";
@@ -13,6 +14,7 @@ const ALL: CoreExtension[] = [
   translation,
   todoist,
   otterDrive,
+  otterAccounting,
   hermes,
   openclaw,
   varys,

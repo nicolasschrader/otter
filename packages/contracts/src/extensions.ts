@@ -35,9 +35,13 @@ export function runsOn(manifest: ExtensionManifest, platform: AppPlatform): bool
   return !manifest.platforms || manifest.platforms.includes(platform);
 }
 
+/**
+ * `module`: a module of its own beside Mail and Calendar (Drive, Accounting). It contributes the
+ * module's workspace, and its settings are the module's page in Settings, named after it.
+ */
 export const EXTENSION_CATEGORIES = {
   mail: "Mail",
-  drive: "Drive",
+  module: "Modules",
   integration: "Integrations",
   connection: "Connections",
   agent: "Agents",
@@ -52,7 +56,7 @@ export function extensionManifest(pkg: { otter?: unknown }): ExtensionManifest {
     throw new Error("An extension's package.json needs otter.id, name, description and dataUse.");
   if (typeof m.category !== "string" || !(m.category in EXTENSION_CATEGORIES))
     throw new Error(
-      `${String(m.id)}: otter.category is mail, drive, integration, connection or agent.`,
+      `${String(m.id)}: otter.category is ${Object.keys(EXTENSION_CATEGORIES).join(", ")}.`,
     );
   const platforms = m.platforms;
   if (
@@ -62,6 +66,8 @@ export function extensionManifest(pkg: { otter?: unknown }): ExtensionManifest {
   )
     throw new Error(`${String(m.id)}: otter.platforms lists ${APP_PLATFORMS.join(", ")}.`);
   const contributes = readContributes(String(m.id), m.contributes);
+  if (m.category === "module" && !contributes?.workspaces?.length)
+    throw new Error(`${String(m.id)}: a module contributes its workspace.`);
   return {
     id: m.id as string,
     name: m.name as string,

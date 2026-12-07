@@ -15,19 +15,8 @@ export function registerHandlers(): void {
   registerBrowserHandlers();
   ipcMain.handle("window:openSettings", async (_event, params: unknown) => {
     const p = params as { pane?: unknown; item?: unknown } | undefined;
-    const pane =
-      p?.pane === "general" ||
-      p?.pane === "accounts" ||
-      p?.pane === "appearance" ||
-      p?.pane === "keybindings" ||
-      p?.pane === "mail" ||
-      p?.pane === "calendar" ||
-      p?.pane === "drive" ||
-      p?.pane === "agents" ||
-      p?.pane === "integrations" ||
-      p?.pane === "browser"
-        ? p.pane
-        : undefined;
+    // A page's name: the window knows which there are (a module brings its own).
+    const pane = typeof p?.pane === "string" && /^[a-z]{1,32}$/.test(p.pane) ? p.pane : undefined;
     const item = pane && typeof p?.item === "string" ? p.item : undefined;
     setSettingsTarget({ pane, item });
     (await focusMainWindow()).webContents.send("settings:open");

@@ -2,7 +2,8 @@ import type { ExtensionManifest } from "@otter/contracts/extensions";
 
 import { handle, registeredHandlers, unhandle, type Handler } from "./ipc.ts";
 import { logger } from "./logger.ts";
-import { registerAgentTools, type AgentTool } from "./services/agent/tools/index.ts";
+import { registerAgentTools } from "./services/agent/tools/contributed.ts";
+import type { AgentTool } from "./services/agent/tools/tool.ts";
 import type { AgentSettings, AgentType } from "./services/agent/types.ts";
 
 export type ExtensionContext = {

@@ -17,6 +17,13 @@ describe("workspaces in the manifest", () => {
     expect(manifest.contributes?.workspaces).toEqual([{ id: "drive", title: "Drive" }]);
   });
 
+  it("is a module, which must bring its workspace", () => {
+    expect(manifest.category).toBe("module");
+    expect(() => extensionManifest({ otter: { ...base, category: "module" } })).toThrow(
+      /contributes its workspace/,
+    );
+  });
+
   it("refuses ids the app's own spaces and routes take, and ones that aren't lowercase", () => {
     for (const id of ["calendar", "chats", "settings", "Drive", "my-drive"])
       expect(() =>

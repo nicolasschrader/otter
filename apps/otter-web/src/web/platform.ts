@@ -170,7 +170,8 @@ export async function webPlatform(page: Page): Promise<Platform> {
   };
   if (!__DEMO__) return platform;
   const { withFakeServices } = await import("@otter/core/fake");
-  return {
-    ...(await withFakeServices(platform)),
-  };
+  const { installFakeAccounting } = await import("@otter/extension-otter-accounting/fake");
+  const fake = await withFakeServices(platform);
+  installFakeAccounting(fake);
+  return fake;
 }

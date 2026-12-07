@@ -2,15 +2,15 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { setPlatform, utf8Decode, utf8Encode } from "@otter/core/extension-kit";
-import { installFakeAccounting } from "@otter/core/fake";
+import { installFakeAccounting } from "../index.ts";
 
-import * as accounting from "./accounting.ts";
+import * as accounting from "../../core/accounting.ts";
 
 let online = true;
 
 vi.mock("@otter/core/extension-kit", async (original) => ({
   ...(await original<typeof import("@otter/core/extension-kit")>()),
-  getOtterUser: () => ({ id: "demo-user" }),
+  getOtterUser: () => ({ id: "demo-user", name: "Robin Otter", email: "demo@otter.example" }),
   relayRequest: async () => ({ token: "demo-accounting", expiresAt: Date.now() + 3_600_000 }),
 }));
 

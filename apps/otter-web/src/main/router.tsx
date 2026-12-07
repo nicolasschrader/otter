@@ -26,6 +26,7 @@ import { SEARCH_MAILBOX } from "@otter/client/mail/gmail-query";
 import { firstLabelOf } from "./mail/spaces";
 import { isWorkspaceSegment } from "./extensions/workspaces";
 import type { SettingsPane } from "./app-api";
+import { settingsPanes } from "./settings/settings-search";
 
 const rootRoute = createRootRouteWithContext<{
   queryClient: QueryClient;
@@ -59,18 +60,7 @@ const indexRoute = createRoute({
   component: () => null,
 });
 
-const SETTINGS_PANES = new Set<string>([
-  "general",
-  "accounts",
-  "appearance",
-  "keybindings",
-  "mail",
-  "calendar",
-  "drive",
-  "agents",
-  "integrations",
-  "browser",
-]);
+const SETTINGS_PANES = new Set<string>(settingsPanes());
 
 export type SettingsSearch = { target?: string };
 

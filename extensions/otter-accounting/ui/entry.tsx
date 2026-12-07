@@ -1,0 +1,459 @@
+import { Button, IconButton } from "@otter/ui/components/button";
+import { DraftInput, Input } from "@otter/ui/components/input";
+import { Textarea } from "@otter/ui/components/textarea";
+import { HintTooltip } from "@otter/ui/components/tooltip";
+import { cn } from "@otter/ui/lib/utils";
+import { ChevronDownIcon, PlusIcon, SplitIcon, XIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import {
+  accountingApi,
+  type Account,
+  type Category,
+  type EntryDetail,
+  type LayerPatch,
+  type Workspace,
+} from "../shared/api";
+import { categoryLabel, longDay } from "../shared/filters";
+import { errorText, useEntry } from "../shared/hooks";
+import { editableMoney, formatMoney, parseMoney } from "../shared/money";
+import { openDialog, useChange } from "./actions";
+import { CategoryPicker } from "./category-picker";
+import { Money } from "./money";
+
+const LABEL = "text-xs text-muted-foreground";
+
+/** An entry beside the ledger: what the bank said, which stays, and what's decided about it. */
+export function EntryPanel({
+  workspace,
+  id,
+  accounts,
+  categories,
+  onClose,
+}: {
+  workspace: Workspace;
+  id: string;
+  accounts: Account[];
+  categories: Category[];
+  onClose: () => void;
+}) {
+  const entry = useEntry(workspace.id, id);
+  return (
+    <aside
+      aria-label="Entry"
+      className="flex w-[23.5rem] shrink-0 flex-col border-l border-border/60"
+    >
+      <div className="flex h-[calc(--spacing(7)+--spacing(2.5))] shrink-0 items-start justify-between px-4">
+        <span className="flex h-7 items-center text-sm font-medium text-foreground">Entry</span>
+        <HintTooltip label="Close">
+          <IconButton label="Close" onClick={onClose}>
+            <XIcon />
+          </IconButton>
+        </HintTooltip>
+      </div>
+      {entry.data ? (
+        <Detail
+          key={entry.dataUpdatedAt}
+          workspace={workspace}
+          entry={entry.data}
+          accounts={accounts}
+          categories={categories}
+          onGone={onClose}
+        />
+      ) : (
+        <p className="px-4 py-6 text-sm text-muted-foreground">
+          {entry.error ? errorText(entry.error) : "Loading…"}
+        </p>
+      )}
+    </aside>
+  );
+}
+
+function Detail({
+  workspace,
+  entry,
+  accounts,
+  categories,
+  onGone,
+}: {
+  workspace: Workspace;
+  entry: EntryDetail;
+  accounts: Account[];
+  categories: Category[];
+  onGone: () => void;
+}) {
+  const change = useChange(workspace.id);
+  const writable = workspace.role !== "viewer";
+  const [splitting, setSplitting] = useState(false);
+  const set = (patch: LayerPatch, done: string) =>
+    void change(() => accountingApi.annotate(workspace.id, [entry.id], patch), done);
+  const account = accounts.find((a) => a.id === entry.accountId);
+  const manual = entry.source === "manual";
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-6">
+      <div className="flex flex-col gap-1">
+        <Money
+          minor={entry.amountMinor}
+          currency={entry.currency}
+          className="text-2xl font-medium tracking-[-0.01em] text-foreground"
+        />
+        <span className="text-sm text-muted-foreground">
+          {longDay(entry.bookedOn)}
+          {account ? ` · ${account.name}` : ""}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        <Labeled label="Merchant">
+          <DraftInput
+            size="sm"
+            value={entry.merchant ?? ""}
+            placeholder={entry.counterparty ?? "A name for it"}
+            disabled={!writable}
+            onCommit={(merchant) => set({ merchant: merchant || null }, "Merchant saved")}
+          />
+        </Labeled>
+        <Labeled label="Category">
+          {entry.splits.length || splitting ? (
+            <Splits
+              entry={entry}
+              categories={categories}
+              writable={writable}
+              onSave={(splits) => {
+                setSplitting(false);
+                set({ splits }, splits.length ? "Split saved" : "Split removed");
+              }}
+              onCancel={() => setSplitting(false)}
+            />
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <CategoryPicker
+                categories={categories}
+                value={entry.categoryId}
+                none="No category"
+                onPick={(categoryId) =>
+                  set(
+                    { categoryId },
+                    categoryId
+                      ? `Categorized as ${categoryLabel(categories, categoryId)}`
+                      : "Category cleared",
+                  )
+                }
+              >
+                <Button size="sm" disabled={!writable} className="min-w-0 flex-1 justify-between">
+                  <span className="truncate">
+                    {categoryLabel(categories, entry.categoryId) ?? "Choose a category"}
+                  </span>
+                  <ChevronDownIcon />
+                </Button>
+              </CategoryPicker>
+              {writable ? (
+                <HintTooltip label="Split across categories">
+                  <IconButton label="Split across categories" onClick={() => setSplitting(true)}>
+                    <SplitIcon />
+                  </IconButton>
+                </HintTooltip>
+              ) : null}
+            </div>
+          )}
+        </Labeled>
+        <Labeled label="Note">
+          <Note
+            value={entry.note}
+            disabled={!writable}
+            onCommit={(note) => set({ note }, "Note saved")}
+          />
+        </Labeled>
+        <Labeled label="Tags">
+          <DraftInput
+            size="sm"
+            value={entry.tags.join(", ")}
+            placeholder="flat, trip to Lisbon"
+            disabled={!writable}
+            onCommit={(text) =>
+              set(
+                {
+                  tags: text
+                    .split(",")
+                    .map((t) => t.trim())
+                    .filter(Boolean),
+                },
+                "Tags saved",
+              )
+            }
+          />
+        </Labeled>
+      </div>
+
+      <Section title={manual ? "Entered by hand" : "From the bank"}>
+        <Fact label="Description">{entry.description}</Fact>
+        <Fact label="Counterparty">{entry.counterparty}</Fact>
+        <Fact label="Their account">{entry.counterpartyAccount}</Fact>
+        <Fact label="Reference">{entry.reference}</Fact>
+        <Fact label="Value date">
+          {entry.valueOn && entry.valueOn !== entry.bookedOn ? longDay(entry.valueOn) : null}
+        </Fact>
+        <Fact label="Statement">{entry.importName}</Fact>
+        {manual && writable ? (
+          <div className="flex gap-1.5 pt-1">
+            <Button size="sm" onClick={() => openDialog({ type: "entry", workspace, entry })}>
+              Edit
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost-destructive"
+              onClick={() =>
+                void change(
+                  () => accountingApi.removeEntry(workspace.id, entry.id),
+                  "Entry deleted",
+                ).then((done) => done && onGone())
+              }
+            >
+              Delete
+            </Button>
+          </div>
+        ) : null}
+      </Section>
+
+      {entry.raw ? (
+        <Section title="The statement's row">
+          {Object.entries(entry.raw)
+            .filter(([, value]) => value !== "")
+            .map(([key, value]) => (
+              <Fact key={key} label={key}>
+                {value}
+              </Fact>
+            ))}
+        </Section>
+      ) : null}
+
+      {entry.history.length ? (
+        <Section title="History">
+          {entry.history.map((step) => (
+            <div key={step.seq} className="flex flex-col text-body">
+              <span className="text-foreground">{describe(step, categories)}</span>
+              <span className={LABEL}>
+                {step.actor.name} ·{" "}
+                {new Date(step.at).toLocaleString(undefined, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </span>
+            </div>
+          ))}
+        </Section>
+      ) : null}
+    </div>
+  );
+}
+
+/** One step of an entry's history, in words. */
+function describe(step: EntryDetail["history"][number], categories: Category[]): string {
+  const undo = step.undoes ? " (undo)" : "";
+  if (step.kind === "line")
+    return `${step.before === null ? "Added" : step.after === null ? "Deleted" : "Edited"}${undo}`;
+  const after = (step.after ?? {}) as LayerPatch;
+  const parts: string[] = [];
+  if (after.splits?.length) parts.push(`split in ${after.splits.length}`);
+  else if ("categoryId" in after)
+    parts.push(
+      after.categoryId
+        ? `category: ${categoryLabel(categories, after.categoryId) ?? "one since removed"}`
+        : "category cleared",
+    );
+  if ("merchant" in after)
+    parts.push(after.merchant ? `merchant: ${after.merchant}` : "merchant cleared");
+  if ("note" in after) parts.push(after.note ? "note changed" : "note cleared");
+  if ("tags" in after)
+    parts.push(after.tags?.length ? `tags: ${after.tags.join(", ")}` : "tags cleared");
+  const text = parts.join(", ") || "edited";
+  return `${text[0]!.toUpperCase()}${text.slice(1)}${undo}`;
+}
+
+function Labeled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className={LABEL}>{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2 border-t border-border/60 pt-4">
+      <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  if (children === null || children === undefined || children === "") return null;
+  return (
+    <div className="flex gap-3 text-body">
+      <span className="w-28 shrink-0 text-muted-foreground">{label}</span>
+      <span className="min-w-0 flex-1 break-words text-foreground select-text">{children}</span>
+    </div>
+  );
+}
+
+function Note({
+  value,
+  disabled,
+  onCommit,
+}: {
+  value: string;
+  disabled: boolean;
+  onCommit: (note: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <Textarea
+      value={draft}
+      disabled={disabled}
+      placeholder="What it was for"
+      className="min-h-9 text-sm"
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => draft.trim() !== value && onCommit(draft.trim())}
+    />
+  );
+}
+
+type Part = { categoryId: string | null; amount: string; note: string };
+
+/** The parts of a split: each a category and its share, adding up to the entry's amount. */
+function Splits({
+  entry,
+  categories,
+  writable,
+  onSave,
+  onCancel,
+}: {
+  entry: EntryDetail;
+  categories: Category[];
+  writable: boolean;
+  onSave: (splits: NonNullable<LayerPatch["splits"]>) => void;
+  onCancel: () => void;
+}) {
+  const sign = entry.amountMinor < 0 ? -1 : 1;
+  const [parts, setParts] = useState<Part[]>(() =>
+    entry.splits.length
+      ? entry.splits.map((s) => ({
+          categoryId: s.categoryId,
+          amount: editableMoney(s.amountMinor, entry.currency),
+          note: s.note,
+        }))
+      : [
+          {
+            categoryId: entry.categoryId,
+            amount: editableMoney(entry.amountMinor, entry.currency),
+            note: "",
+          },
+          { categoryId: null, amount: "", note: "" },
+        ],
+  );
+  const amounts = parts.map((p) => parseMoney(p.amount, entry.currency));
+  const total = amounts.reduce<number>((sum, a) => sum + Math.abs(a ?? 0), 0);
+  const left = Math.abs(entry.amountMinor) - total;
+  const valid = left === 0 && parts.length >= 2 && amounts.every((a) => a !== null && a !== 0);
+  const update = (index: number, patch: Partial<Part>) =>
+    setParts((now) => now.map((p, i) => (i === index ? { ...p, ...patch } : p)));
+  const saved = entry.splits.length > 0;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      {parts.map((part, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- parts have no identity but their place.
+        <div key={index} className="flex items-center gap-1.5">
+          <CategoryPicker
+            categories={categories}
+            value={part.categoryId}
+            none="No category"
+            onPick={(categoryId) => update(index, { categoryId })}
+          >
+            <Button size="sm" disabled={!writable} className="min-w-0 flex-1 justify-between">
+              <span className="truncate">
+                {categoryLabel(categories, part.categoryId) ?? "Category"}
+              </span>
+              <ChevronDownIcon />
+            </Button>
+          </CategoryPicker>
+          <Input
+            size="sm"
+            inputMode="decimal"
+            aria-label="Amount"
+            value={part.amount}
+            disabled={!writable}
+            className="w-24 text-right tabular-nums"
+            onChange={(e) => update(index, { amount: e.target.value })}
+          />
+          {writable ? (
+            <IconButton
+              label="Remove part"
+              disabled={parts.length <= 2}
+              onClick={() => setParts((now) => now.filter((_, i) => i !== index))}
+            >
+              <XIcon />
+            </IconButton>
+          ) : null}
+        </div>
+      ))}
+      {writable ? (
+        <>
+          <div className="flex items-center justify-between">
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={() =>
+                setParts((now) => [
+                  ...now,
+                  {
+                    categoryId: null,
+                    amount: left > 0 ? editableMoney(left, entry.currency) : "",
+                    note: "",
+                  },
+                ])
+              }
+            >
+              <PlusIcon />
+              Add a part
+            </Button>
+            <span
+              className={cn(
+                "text-xs tabular-nums",
+                left === 0 ? LABEL : "text-destructive-foreground",
+              )}
+            >
+              {left === 0
+                ? "Adds up"
+                : `${formatMoney(Math.abs(left), entry.currency)} ${left > 0 ? "left" : "too much"}`}
+            </span>
+          </div>
+          <div className="flex gap-1.5">
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!valid}
+              onClick={() =>
+                onSave(
+                  parts.map((p, i) => ({
+                    categoryId: p.categoryId,
+                    amountMinor: sign * Math.abs(amounts[i]!),
+                    note: p.note,
+                  })),
+                )
+              }
+            >
+              Save split
+            </Button>
+            <Button size="sm" variant="ghost-muted" onClick={saved ? () => onSave([]) : onCancel}>
+              {saved ? "Remove split" : "Cancel"}
+            </Button>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}

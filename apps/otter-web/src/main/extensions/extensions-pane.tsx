@@ -5,12 +5,13 @@ import { ArrowLeftIcon, ChevronRightIcon, PuzzleIcon, ShieldIcon } from "lucide-
 import type { ReactNode } from "react";
 import { Switch } from "@otter/ui/components/switch";
 
-import { SETTINGS_SECTION_LABELS } from "../settings/settings-search";
+import { settingsPaneLabel } from "../settings/settings-search";
 import {
-  CATEGORY_PANE,
   availableExtensions,
   setExtensionEnabled,
+  settingsPaneOf,
   useDisabledExtensions,
+  type ModulePane,
 } from "./registry";
 import type { UiExtension } from "./types";
 import { Button } from "@otter/ui/components/button";
@@ -72,7 +73,6 @@ export function ExtensionCategoryPane({
   title,
   description,
   action,
-  inline,
   children,
 }: {
   category: ExtensionCategory;
@@ -80,24 +80,30 @@ export function ExtensionCategoryPane({
   title: string;
   description: string;
   action?: ReactNode;
-  /** The module is its plugins: their settings are on this page, not a page each. */
-  inline?: boolean;
   children?: ReactNode;
 }) {
   const { entries, setEnabled } = useEntries();
   const plugins = entries.filter((e) => e.extension.manifest.category === category);
   const entry = item ? entries.find((e) => e.extension.manifest.id === item) : undefined;
-  if (entry && hasPage(entry) && !inline)
+  if (entry && hasPage(entry))
     return <ExtensionPage key={item} entry={entry} setEnabled={setEnabled} />;
   return (
     <SettingsPageContainer title={title} description={description} action={action}>
       {children}
-      {inline
-        ? plugins
-            .filter((e) => e.enabled)
-            .map((e) => <ExtensionSettings key={e.extension.manifest.id} entry={e} />)
-        : null}
-      <ExtensionListSection entries={plugins} setEnabled={setEnabled} linked={!inline} />
+      <ExtensionListSection entries={plugins} setEnabled={setEnabled} linked />
+    </SettingsPageContainer>
+  );
+}
+
+/** A module's page (Drive, Accounting): its plugin's settings are the page, not a page of their own. */
+export function ModuleSettingsPane({ module }: { module: ModulePane }) {
+  const { entries, setEnabled } = useEntries();
+  const entry = entries.find((e) => e.extension === module.extension);
+  if (!entry) return null;
+  return (
+    <SettingsPageContainer title={module.title} description={entry.extension.manifest.description}>
+      {entry.enabled ? <ExtensionSettings entry={entry} /> : null}
+      <ExtensionListSection entries={[entry]} setEnabled={setEnabled} linked={false} />
     </SettingsPageContainer>
   );
 }
@@ -115,7 +121,7 @@ function ExtensionListSection({
   return (
     <SettingsSection title="Plugins">
       {entries.map((e) => {
-        const { id, category } = e.extension.manifest;
+        const { id } = e.extension.manifest;
         return (
           <ExtensionListRow
             key={id}
@@ -126,7 +132,7 @@ function ExtensionListSection({
                 ? () =>
                     void navigate({
                       to: "/settings/$pane/$item",
-                      params: { pane: CATEGORY_PANE[category], item: id },
+                      params: { pane: settingsPaneOf(e.extension.manifest), item: id },
                     })
                 : undefined
             }
@@ -199,7 +205,7 @@ function ExtensionPage({
   const navigate = useNavigate();
   const { extension } = entry;
   const { manifest } = extension;
-  const pane = CATEGORY_PANE[manifest.category];
+  const pane = settingsPaneOf(manifest);
 
   return (
     <SettingsPageContainer className="space-y-8">
@@ -211,7 +217,7 @@ function ExtensionPage({
           onClick={() => void navigate({ to: "/settings/$pane", params: { pane } })}
         >
           <ArrowLeftIcon />
-          {SETTINGS_SECTION_LABELS[pane]}
+          {settingsPaneLabel(pane)}
         </Button>
         <header className="flex items-center gap-4">
           <ExtensionIcon extension={extension} size="lg" />

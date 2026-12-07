@@ -3,6 +3,7 @@ import claude from "@otter/extension-claude/ui";
 import codex from "@otter/extension-codex/ui";
 import hermes from "@otter/extension-hermes/ui";
 import openclaw from "@otter/extension-openclaw/ui";
+import otterAccounting from "@otter/extension-otter-accounting/ui";
 import otterDrive from "@otter/extension-otter-drive/ui";
 import signInCodes from "@otter/extension-sign-in-codes/ui";
 import todoist from "@otter/extension-todoist/ui";
@@ -10,7 +11,12 @@ import translation from "@otter/extension-translation/ui";
 import varys from "@otter/extension-varys/ui";
 import { useMemo, useSyncExternalStore } from "react";
 
-import { runsOn, type AppPlatform, type ExtensionCategory } from "@otter/contracts/extensions";
+import {
+  runsOn,
+  type AppPlatform,
+  type ExtensionCategory,
+  type ExtensionManifest,
+} from "@otter/contracts/extensions";
 
 import { setSyncedPreference } from "@otter/client/preferences";
 import type { AgentContribution, UiExtension } from "./types";
@@ -22,6 +28,7 @@ export const EXTENSIONS: readonly UiExtension[] = [
   translation,
   todoist,
   otterDrive,
+  otterAccounting,
   hermes,
   openclaw,
   varys,
@@ -29,13 +36,19 @@ export const EXTENSIONS: readonly UiExtension[] = [
   claude,
 ];
 
-export const CATEGORY_PANE: Record<ExtensionCategory, SettingsPane> = {
+const CATEGORY_PANE: Record<Exclude<ExtensionCategory, "module">, SettingsPane> = {
   agent: "agents",
   integration: "integrations",
   connection: "accounts",
   mail: "mail",
-  drive: "drive",
 };
+
+/** A module's page in Settings is its own, named by its workspace's id (`drive`). */
+const moduleOf = (manifest: ExtensionManifest) => manifest.contributes!.workspaces![0]!;
+
+/** The page of Settings an extension is on. */
+export const settingsPaneOf = (manifest: ExtensionManifest): SettingsPane =>
+  manifest.category === "module" ? moduleOf(manifest).id : CATEGORY_PANE[manifest.category];
 
 const APP_PLATFORM: AppPlatform =
   window.desktopBridge.platform === "web"
@@ -50,6 +63,15 @@ export function availableExtensions(): readonly UiExtension[] {
 
 export function hasCategory(category: ExtensionCategory): boolean {
   return availableExtensions().some((e) => e.manifest.category === category);
+}
+
+export type ModulePane = { id: string; title: string; extension: UiExtension };
+
+/** The modules extensions bring (Drive, Accounting), each a page of Settings. */
+export function modulePanes(): readonly ModulePane[] {
+  return availableExtensions()
+    .filter((e) => e.manifest.category === "module")
+    .map((extension) => ({ ...moduleOf(extension.manifest), extension }));
 }
 
 const DISABLED_KEY = "otter:extensions:disabled";

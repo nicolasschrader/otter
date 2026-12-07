@@ -4,6 +4,7 @@ vi.mock("./logger.ts", () => ({ logger: { error: () => {}, info: () => {} } }));
 
 import { activateExtensions, registeredAgents } from "./extensions.ts";
 import { handle, registeredHandlers } from "./ipc.ts";
+import { agentTools, type AgentTool } from "./services/agent/tools/index.ts";
 import type { AgentType } from "./services/agent/types.ts";
 
 const manifest = (id: string) => ({
@@ -48,5 +49,41 @@ describe("activating extensions", () => {
       },
     ]);
     expect(registeredHandlers().get("taken:channel")!(undefined)).toBe("core's");
+  });
+
+  it("gives every agent an extension's tools, once, and none of one that failed", async () => {
+    const tool = (name: string): AgentTool => ({
+      name,
+      title: name,
+      description: name,
+      input: { type: "object", properties: {} },
+      readOnly: true,
+      run: async () => name,
+    });
+    await activateExtensions([
+      {
+        manifest: manifest("ledger"),
+        activate({ registerTools }) {
+          registerTools([tool("read_ledger")]);
+        },
+      },
+      {
+        manifest: manifest("copycat"),
+        activate({ registerTools }) {
+          registerTools([tool("its_own")]);
+          registerTools([tool("read_ledger")]);
+        },
+      },
+      {
+        manifest: manifest("mail-thief"),
+        activate({ registerTools }) {
+          registerTools([tool("search_mail")]);
+        },
+      },
+    ]);
+    const names = agentTools({ mode: () => "full-access", turn: () => null }).map((t) => t.name);
+    expect(names.filter((n) => n === "read_ledger")).toHaveLength(1);
+    expect(names.filter((n) => n === "search_mail")).toHaveLength(1);
+    expect(names).not.toContain("its_own");
   });
 });

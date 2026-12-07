@@ -1,16 +1,18 @@
 import { ipc, task } from "@otter/client/bridge";
 
-export type SettingsPane =
+/** The app's own pages of Settings. */
+export type AppSettingsPane =
   | "general"
   | "accounts"
   | "appearance"
   | "keybindings"
   | "mail"
   | "calendar"
-  | "drive"
   | "agents"
   | "integrations"
   | "browser";
+/** A page of Settings: the app's own, or a module's (Drive, Accounting), named by its workspace's id. */
+export type SettingsPane = AppSettingsPane | (string & {});
 export type SettingsTarget = { pane?: SettingsPane; item?: string };
 
 export type MailtoTarget = { to: string; cc: string; subject: string; body: string };

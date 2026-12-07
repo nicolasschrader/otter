@@ -1,10 +1,10 @@
 import { errorReportsAvailable } from "../error-reports";
 import { usageAvailable } from "../usage";
 import { features } from "../features";
-import { CATEGORY_PANE, availableExtensions } from "../extensions/registry";
+import { availableExtensions, modulePanes, settingsPaneOf } from "../extensions/registry";
 import { osNames } from "../os-names";
 import { commandLabel, DEFAULT_KEYBINDINGS, KEYBINDING_COMMANDS } from "../keybindings/commands";
-import type { SettingsPane } from "../app-api";
+import type { AppSettingsPane, SettingsPane } from "../app-api";
 
 export interface SettingsSearchItem {
   readonly id: string;
@@ -21,24 +21,33 @@ export interface SettingsSearchItem {
   readonly available?: boolean;
 }
 
-export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPane, string>> = {
+export const SETTINGS_SECTION_LABELS: Readonly<Record<AppSettingsPane, string>> = {
   general: "General",
   accounts: "Accounts",
   appearance: "Appearance",
   keybindings: "Keybindings",
   mail: "Mail",
   calendar: "Calendar",
-  drive: "Drive",
   agents: "Agents",
   integrations: "Integrations",
   browser: "Browser",
 };
 
-/** The modules' panes, after the app's own: the nav sets them apart. */
-export const MODULE_PANES: readonly SettingsPane[] = [
+/** A page's name: the app's own, or the module's whose page it is. */
+export const settingsPaneLabel = (pane: SettingsPane): string =>
+  (SETTINGS_SECTION_LABELS as Record<string, string>)[pane] ??
+  modulePanes().find((m) => m.id === pane)?.title ??
+  SETTINGS_SECTION_LABELS.general;
+
+/** Every page in the nav's order: the app's own, then the modules', which the nav sets apart from `mail` on. */
+export const settingsPanes = (): readonly SettingsPane[] => [
+  "general",
+  "accounts",
+  "appearance",
+  "keybindings",
   "mail",
   "calendar",
-  "drive",
+  ...modulePanes().map((m) => m.id),
   "agents",
   "integrations",
   "browser",
@@ -620,9 +629,11 @@ function extensionSearchItems(): SettingsSearchItem[] {
   return availableExtensions().map(({ manifest }) => ({
     id: `extension-${manifest.id}`,
     title: manifest.name,
-    pane: CATEGORY_PANE[manifest.category],
-    // An agent's page is each agent's you add, not its kind's.
-    ...(manifest.category === "agent" ? {} : { item: manifest.id }),
+    pane: settingsPaneOf(manifest),
+    // An agent's page is each agent's you add, not its kind's; a module's is the pane itself.
+    ...(manifest.category === "agent" || manifest.category === "module"
+      ? {}
+      : { item: manifest.id }),
     searchTerms: [`${manifest.description} extension`],
   }));
 }
@@ -640,7 +651,7 @@ export function searchSettings(
       const title = normalizeSearchText(item.title);
       const fields = [
         title,
-        normalizeSearchText(SETTINGS_SECTION_LABELS[item.pane]),
+        normalizeSearchText(settingsPaneLabel(item.pane)),
         ...(item.searchTerms ?? []).map(normalizeSearchText),
       ];
       if (item.available === false) return [];

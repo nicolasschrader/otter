@@ -60,34 +60,34 @@ device, notifications, name, color, signature and removal; Add account offers Go
 or IMAP; accounts used only for Calendar aren't listed), Appearance, Modules (Mail; Agents and
 Drive), each a page with its settings, then Privacy and About.
 
-| Feature                                                                                                                                                                                                                                                              | Mac                | Web                                 | iPhone                                    |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------- | ----------------------------------------- |
-| Add a Gmail mailbox (Google sign-in)                                                                                                                                                                                                                                 | ✓ (loopback OAuth) | ✓ (popup; tokens kept by the relay) | ✓ (PKCE)                                  |
-| Add an IMAP mailbox, servers discovered                                                                                                                                                                                                                              | ✓                  | ✓ (no domain autoconfig file: CORS) | ✓                                         |
-| Add an Outlook mailbox (Microsoft sign-in)                                                                                                                                                                                                                           | ✓ (loopback OAuth) | ✓ (popup; tokens kept by the relay) | ✓ (PKCE)                                  |
-| Provider icons in mailbox settings (Gmail, Outlook, iCloud, IMAP)                                                                                                                                                                                                    | ✓                  | ✓                                   | ✓ (iCloud's: IMAP's)                      |
-| IMAP through the relay tunnel                                                                                                                                                                                                                                        | — (direct)         | ✓ (TLS 1.3 servers only)            | — (direct)                                |
-| Several mailboxes: on/off, reorder (drag them in the sidebar, all together; alias mailboxes anywhere)                                                                                                                                                                | ✓                  | ✓                                   | ✓ (aliases by parent)                     |
-| One sidebar: a mailbox at a time with a switcher, or all together with their folders, each closing to its row (Settings › Appearance)                                                                                                                                | ✓                  | ✓                                   | — (bar menu)                              |
-| Modes in the rail down the window's left edge, beside the sidebar and shown when it's hidden: Mail, Calendar, Drive, Agent (G M, G C, G D, G A); each its own sidebar, back where it was; drag to reorder (this computer); Settings and a waiting update at its foot | ✓                  | ✓                                   | —                                         |
-| ⌘-click a place (folder, conversation, chat, mode, Settings), or right-click → Open in New Window: a new window                                                                                                                                                      | ✓                  | ✓ (browser window)                  | —                                         |
-| Sidebar: each mailbox opens to its folders and labels                                                                                                                                                                                                                | ✓                  | ✓                                   | — (bar menu)                              |
-| Custom mailboxes: several mailboxes as one (every mailbox, or those picked), their folders combined; in the switcher, ⌘1…⌘9 and ⌘K                                                                                                                                   | ✓                  | ✓                                   | ✓ (made on the Mac or the web)            |
-| Customize sidebar: folders' order, Always show / Show when badged / Don't show (the rest under More), for every mailbox or one; count or dot badges                                                                                                                  | ✓                  | ✓                                   | —                                         |
-| Sidebar hidden: hover the window's edge to peek                                                                                                                                                                                                                      | ✓                  | ✓                                   | —                                         |
-| Rename and color a mailbox (synced)                                                                                                                                                                                                                                  | ✓                  | ✓                                   | ✓                                         |
-| Own mailbox for a Send from address (IMAP): a tab, filtered folders, name, color, signature; synced                                                                                                                                                                  | ✓                  | ✓                                   | ✓ (made on Mac, web)                      |
-| A message Bcc'd to two of your addresses: a copy in each alias mailbox, shown once elsewhere                                                                                                                                                                         | ✓                  | ✓                                   | ✓                                         |
-| The parent without its alias mailboxes' mail (a switch; synced)                                                                                                                                                                                                      | ✓                  | ✓                                   | —                                         |
-| Google profile picture per mailbox                                                                                                                                                                                                                                   | ✓ (kept current)   | ✓ (kept current)                    | ✓                                         |
-| Your own picture for a mailbox (Settings › Accounts; synced, over Google's)                                                                                                                                                                                          | ✓                  | ✓                                   | shown                                     |
-| Your own picture for an alias mailbox (its settings; synced with its parent)                                                                                                                                                                                         | ✓                  | ✓                                   | shown                                     |
-| Remove a mailbox (unlinks it everywhere)                                                                                                                                                                                                                             | ✓                  | ✓                                   | ✓                                         |
-| Mailbox linked elsewhere shows "signed out"                                                                                                                                                                                                                          | ✓                  | ✓                                   | ✓                                         |
-| Sync health at the foot of the sidebar, Sync now                                                                                                                                                                                                                     | ✓                  | ✓                                   | ✓ (in the folders sheet; pull to refresh) |
-| Refused sign-in: toast and card to sign in again                                                                                                                                                                                                                     | ✓                  | ✓                                   | ✓ (banner on the list)                    |
-| Missing permission (calendar, Gmail signatures): "Needs permission", Settings › Access, an Allow button                                                                                                                                                              | ✓                  | ✓                                   | —                                         |
-| Demo mailbox                                                                                                                                                                                                                                                         | —                  | `pnpm dev:fake` only                | TestFlight / Xcode only                   |
+| Feature                                                                                                                                                                                                                                                                          | Mac                | Web                                 | iPhone                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------- | ----------------------------------------- |
+| Add a Gmail mailbox (Google sign-in)                                                                                                                                                                                                                                             | ✓ (loopback OAuth) | ✓ (popup; tokens kept by the relay) | ✓ (PKCE)                                  |
+| Add an IMAP mailbox, servers discovered                                                                                                                                                                                                                                          | ✓                  | ✓ (no domain autoconfig file: CORS) | ✓                                         |
+| Add an Outlook mailbox (Microsoft sign-in)                                                                                                                                                                                                                                       | ✓ (loopback OAuth) | ✓ (popup; tokens kept by the relay) | ✓ (PKCE)                                  |
+| Provider icons in mailbox settings (Gmail, Outlook, iCloud, IMAP)                                                                                                                                                                                                                | ✓                  | ✓                                   | ✓ (iCloud's: IMAP's)                      |
+| IMAP through the relay tunnel                                                                                                                                                                                                                                                    | — (direct)         | ✓ (TLS 1.3 servers only)            | — (direct)                                |
+| Several mailboxes: on/off, reorder (drag them in the sidebar, all together; alias mailboxes anywhere)                                                                                                                                                                            | ✓                  | ✓                                   | ✓ (aliases by parent)                     |
+| One sidebar: a mailbox at a time with a switcher, or all together with their folders, each closing to its row (Settings › Appearance)                                                                                                                                            | ✓                  | ✓                                   | — (bar menu)                              |
+| Modes in the rail down the window's left edge, beside the sidebar and shown when it's hidden: Mail, Calendar, Drive, Accounting, Agent (G M, G C, G D, G A); each its own sidebar, back where it was; drag to reorder (this computer); Settings and a waiting update at its foot | ✓                  | ✓                                   | —                                         |
+| ⌘-click a place (folder, conversation, chat, mode, Settings), or right-click → Open in New Window: a new window                                                                                                                                                                  | ✓                  | ✓ (browser window)                  | —                                         |
+| Sidebar: each mailbox opens to its folders and labels                                                                                                                                                                                                                            | ✓                  | ✓                                   | — (bar menu)                              |
+| Custom mailboxes: several mailboxes as one (every mailbox, or those picked), their folders combined; in the switcher, ⌘1…⌘9 and ⌘K                                                                                                                                               | ✓                  | ✓                                   | ✓ (made on the Mac or the web)            |
+| Customize sidebar: folders' order, Always show / Show when badged / Don't show (the rest under More), for every mailbox or one; count or dot badges                                                                                                                              | ✓                  | ✓                                   | —                                         |
+| Sidebar hidden: hover the window's edge to peek                                                                                                                                                                                                                                  | ✓                  | ✓                                   | —                                         |
+| Rename and color a mailbox (synced)                                                                                                                                                                                                                                              | ✓                  | ✓                                   | ✓                                         |
+| Own mailbox for a Send from address (IMAP): a tab, filtered folders, name, color, signature; synced                                                                                                                                                                              | ✓                  | ✓                                   | ✓ (made on Mac, web)                      |
+| A message Bcc'd to two of your addresses: a copy in each alias mailbox, shown once elsewhere                                                                                                                                                                                     | ✓                  | ✓                                   | ✓                                         |
+| The parent without its alias mailboxes' mail (a switch; synced)                                                                                                                                                                                                                  | ✓                  | ✓                                   | —                                         |
+| Google profile picture per mailbox                                                                                                                                                                                                                                               | ✓ (kept current)   | ✓ (kept current)                    | ✓                                         |
+| Your own picture for a mailbox (Settings › Accounts; synced, over Google's)                                                                                                                                                                                                      | ✓                  | ✓                                   | shown                                     |
+| Your own picture for an alias mailbox (its settings; synced with its parent)                                                                                                                                                                                                     | ✓                  | ✓                                   | shown                                     |
+| Remove a mailbox (unlinks it everywhere)                                                                                                                                                                                                                                         | ✓                  | ✓                                   | ✓                                         |
+| Mailbox linked elsewhere shows "signed out"                                                                                                                                                                                                                                      | ✓                  | ✓                                   | ✓                                         |
+| Sync health at the foot of the sidebar, Sync now                                                                                                                                                                                                                                 | ✓                  | ✓                                   | ✓ (in the folders sheet; pull to refresh) |
+| Refused sign-in: toast and card to sign in again                                                                                                                                                                                                                                 | ✓                  | ✓                                   | ✓ (banner on the list)                    |
+| Missing permission (calendar, Gmail signatures): "Needs permission", Settings › Access, an Allow button                                                                                                                                                                          | ✓                  | ✓                                   | —                                         |
+| Demo mailbox                                                                                                                                                                                                                                                                     | —                  | `pnpm dev:fake` only                | TestFlight / Xcode only                   |
 
 ## Reading
 
@@ -137,9 +137,9 @@ its folder. Deleting an Outlook folder moves it and its mail to Deleted Items.
 
 ## Extensions
 
-Sign-in codes, Calendar invites, Translation, Todoist, Otter Drive and the kinds of agent (Hermes,
+Sign-in codes, Calendar invites, Translation, Todoist, Otter Drive, Otter Accounting and the kinds of agent (Hermes,
 OpenClaw, varys, Claude, Codex) are built-in extensions (`extensions/`), the plugins. Settings lists
-each with the module it's for: Mail's plugins in Mail, Drive's settings in Drive, the agents in Agents
+each with the module it's for: Mail's plugins in Mail, Drive's settings in Drive, Accounting's in Accounting, the agents in Agents
 (the agents you added, with chat's own settings below them), Integrations (hidden while it has none),
 each row with its switch; a service you sign in to (Todoist) is a connection, listed in Accounts
 beside the mail accounts. One with something to set up opens to its page: its switch, where its data
@@ -247,6 +247,62 @@ never cookies).
 | New shared drive, delete a drive                    | ✓   | ✓   | —      |
 | API keys and CLI setup for agents                   | ✓   | ✓   | —      |
 | Save an attachment or the email to a drive          | ✓   | ✓   | —      |
+
+## Otter Accounting
+
+Implementation boundaries and removal steps: [Otter Accounting feature guide](integrations/otter-accounting.md).
+On Mac, Linux and web; not on iPhone. Its server isn't deployed yet: for now it runs on the
+made-up data (`pnpm dev:fake`).
+
+Accounting is a workspace beside Mail, Calendar, Drive and Agent (its mark in the rail, ⌘K's
+"Open Accounting", `/accounting/<workspace>.<account>/<entry>`). It is your Otter account's, with
+no sign-in of its own (the relay trades the Otter session for Accounting's).
+
+- **Workspaces.** Personal, and any you add (a Holding, a flat), each with its own accounts,
+  ledger, categories, history and exports: nothing in one counts in another. The sidebar's
+  picker switches between them and makes a new one; a workspace is renamed, exported and (typing
+  its name) deleted from its More menu or Settings → Accounting.
+- **Accounts.** Bank accounts, savings, cards and cash, each with a currency, an opening balance
+  and, for a bank's, its name and IBAN. The sidebar lists them with their balances (opening
+  balance plus every entry), All accounts with the total per currency, and Uncategorized with
+  how many entries have no category. An account is edited and archived from More.
+- **The ledger.** Every entry of the place, a page at a time as it scrolls: its day, the
+  merchant's name over the bank's own words, its category, account and amount (money in green,
+  with a plus). Search finds words in merchants, counterparties, the bank's description,
+  references, notes and tags, and an amount typed as one ("62,10"). Filters: a period (this
+  month, last month, last 3 months, this year), a category with its subcategories, uncategorized,
+  money in or out; sorted newest, oldest, highest or lowest. The foot shows how many match and
+  their money in, out and net.
+- **Categories.** Two levels, a new workspace starting with a set for its kind (a holding's are a
+  company's). An entry's category is picked from a searchable list in its row; selecting several
+  entries categorizes them at once. Categories are renamed, added and archived in Categories.
+- **An entry.** Opens beside the ledger: its merchant (your name for it, beside the bank's
+  description, which stays), category, note and tags; a split across categories, whose parts
+  must add up to the amount; what the bank said (counterparty, their account, reference, value
+  date, the statement it came from and that statement's own row); and its history.
+- **Importing a statement.** CSV, Excel or Belgian CODA, picked or dropped; read on the device.
+  A table's columns are matched to the ledger's (date, amount or money out and in, description,
+  counterparty, their account, reference, value date, the bank's id), guessed from headers in
+  English, Dutch, French and German and corrected in place, with the date order, the decimal
+  mark and whether money out is written positive; a CODA statement names its account. Before
+  anything is added the lines are checked against the ledger: what it already holds is left out
+  (a line a statement holds twice is kept twice), so overlapping statements and a repeated
+  import add nothing twice.
+- **Entries by hand.** Add entry (the sidebar, the title bar, ⌘K) for cash: money out or in, an
+  amount, what for, the account (the wallet first), the day and a category. A manual entry is
+  edited and deleted; a statement's line never is. Made while Accounting can't be reached, it is
+  kept on the device, shown as waiting, and sent once when it can.
+- **Undo and history.** Every change says so with Undo. History lists every change to the
+  workspace, newest first, each undone or redone from there; undoing a bulk edit leaves alone
+  what has been changed again since.
+- **Export.** The entries shown, as CSV (a split as a row per part); or the whole workspace, its
+  accounts, categories, entries with their statements' rows and its history, as JSON.
+- **⌘K** finds entries in every workspace and opens them.
+- **Agents** read the ledger with two tools, `list_ledger_accounts` and `search_ledger_entries`
+  (the agents the app runs: Claude, Codex); nothing lets an agent change it yet.
+
+Accounting keeps a little on the device: the lists last seen (not searches) show at once and stay
+when it can't be reached. Signing out of Otter clears them.
 
 ## Chats
 

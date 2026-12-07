@@ -22,6 +22,7 @@ const NOT_DESKTOP = [
   "apps/otter-drive-server/",
   "apps/otter-drive-cli/",
   "apps/otter-accounts-server/",
+  "apps/otter-accounting-server/",
   "apps/otter-server/",
   "apps/website/",
   "packages/mobile/",

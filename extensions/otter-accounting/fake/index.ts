@@ -1,10 +1,10 @@
 /**
- * The made-up Otter Accounting (index.ts): accounting.otterware.app as Accounting's plugin asks
- * it (extensions/otter-accounting/core/accounting.ts). It runs the real ledger (@otter/ledger),
- * a workspace each in the app's own database, so what the app shows is what the server would
- * answer. Robin's Personal workspace (a main account, savings, a card and a wallet, six months of
- * statements, most of it categorized) and their Holding. Its session is the made-up Otter
- * account's, from the made-up relay.
+ * The made-up Otter Accounting for `pnpm dev:fake` (beside core's made-up services, which the
+ * shells install it with): accounting.otterware.app as `core/accounting.ts` asks it. It runs the
+ * real ledger (@otter/ledger), a workspace each in the app's own database, so what the app shows
+ * is what the server would answer. The made-up account's Personal workspace (a main account,
+ * savings, a card and a wallet, six months of statements, most of it categorized) and their
+ * Holding. Its session is the made-up relay's: any token is whoever is signed in to Otter.
  */
 import {
   API_VERSION,
@@ -25,16 +25,14 @@ import {
   type SqlRow,
   type SqlValue,
 } from "@otter/ledger";
-import { utf8Decode } from "../bytes.ts";
-import type { Platform } from "../platform.ts";
-import { ACCOUNTING_TOKEN, DEMO_USER } from "./relay.ts";
+import { getOtterUser, utf8Decode, type Platform } from "@otter/core/extension-kit";
 
 const FILE = "demo-accounting.json";
 /** Seeds again when the seed changes. */
 const STATE_VERSION = 1;
 const LATENCY_MS = 30;
 const DAY = 86_400_000;
-const ROBIN = { id: DEMO_USER.id, name: DEMO_USER.name };
+const ROBIN = { id: "demo-user", name: "Robin Otter" };
 
 /** `n` names the workspace's tables: every made-up ledger is in the one database. */
 type Listed = Omit<Workspace, "role"> & { n: number };
@@ -405,13 +403,21 @@ async function answer(
   headers: Headers,
   body: unknown,
 ): Promise<Response> {
-  if (headers.get("authorization") !== `Bearer ${ACCOUNTING_TOKEN}`)
-    return fail(401, "unauthorized", "Not signed in.");
+  const user = getOtterUser();
+  if (!user || !headers.get("authorization")) return fail(401, "unauthorized", "Not signed in.");
+  const actor = { id: user.id, name: user.name ?? user.email };
   const base = `/api/${API_VERSION}/workspaces`;
   if (!url.pathname.startsWith(base)) return fail(404, "not_found", "No such route.");
   const s = await load();
   const [id, ...path] = url.pathname.slice(base.length).split("/").filter(Boolean);
-  const shown = ({ n: _, ...w }: Listed): Workspace => ({ ...w, role: "owner" });
+  const shown = ({ id, name, kind, currency, createdAt }: Listed): Workspace => ({
+    id,
+    name,
+    kind,
+    currency,
+    createdAt,
+    role: "owner",
+  });
 
   if (!id) {
     if (method === "GET") return json({ data: s.workspaces.map(shown) });
@@ -454,7 +460,7 @@ async function answer(
     path: path.map(decodeURIComponent),
     query: url.searchParams,
     body,
-    actor: ROBIN,
+    actor,
     role: "owner",
     workspace,
   });
