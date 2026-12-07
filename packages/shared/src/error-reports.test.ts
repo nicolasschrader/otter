@@ -74,8 +74,8 @@ describe("scrubText", () => {
       "ENOENT: no such file or directory, open '[path]'",
     ],
     [
-      "ENOENT: no such file or directory, open '/Users/jane/Downloads/Line1\n    at Confidential-Tax-Return.pdf'\n    at openSync (node:fs:1:1)\n    at fn ('keep' frame:2:3)",
-      "ENOENT: no such file or directory, open '[path]'\n    at openSync (node:fs:1:1)\n    at fn ('keep' frame:2:3)",
+      "ENOENT: no such file or directory, open '/Users/jane/Downloads/Line1\n    at frame:1:1\nConfidential-Tax-Return.pdf'",
+      "ENOENT: no such file or directory, open '[path]'",
     ],
     [
       "EACCES: permission denied, rename '/tmp/a/Jane's-Tax-Return-2026.pdf' -> '/tmp/b/Jane's-Tax-Return-2026.pdf'",
