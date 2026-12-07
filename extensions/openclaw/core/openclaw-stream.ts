@@ -54,6 +54,7 @@ function stripEmittedSegments(segments: string[], text: string): string {
     }
     remaining = next;
     matched = true;
+    if (!remaining) return "";
   }
   if (matched) return remaining;
   const last = nonEmpty.at(-1);
@@ -155,7 +156,7 @@ export class OpenClawText {
     this.held = hold && (this.said || this.rawSaid) ? "" : undefined;
   }
 
-  private updatePriorItem(id: string, text: string, ended = false): void {
+  private updatePriorItem(id: string, text: string, ended = false, strip = true): void {
     const entry = this.items.get(id);
     if (!entry) return;
     if (!text) {
@@ -166,9 +167,8 @@ export class OpenClawText {
       }
       return;
     }
-    const candidate = entry.stripPrefix
-      ? (stripCumulativePrefix(entry.stripPrefix, text) ?? text)
-      : text;
+    const candidate =
+      strip && entry.stripPrefix ? (stripCumulativePrefix(entry.stripPrefix, text) ?? text) : text;
     if (ended) {
       if (candidate !== entry.text) {
         this.emit({
@@ -266,10 +266,15 @@ export class OpenClawText {
     const id = typeof data.itemId === "string" ? data.itemId : undefined;
     if (id && id !== this.itemId && this.items.has(id)) {
       if (text !== undefined) {
-        this.updatePriorItem(id, text, Boolean(data.replace));
+        this.updatePriorItem(id, text, Boolean(data.replace), true);
       } else if (delta) {
         const entry = this.items.get(id)!;
-        this.updatePriorItem(id, data.replace ? delta : entry.text + delta, Boolean(data.replace));
+        this.updatePriorItem(
+          id,
+          data.replace ? delta : entry.text + delta,
+          Boolean(data.replace),
+          false,
+        );
       }
       return;
     }
@@ -299,9 +304,10 @@ export class OpenClawText {
         strippedChatCandidate !== undefined &&
         strippedChatCandidate !== text
       ) {
-        const priorPrefix = chatPrior.findLast(Boolean) ?? "";
-        if (priorPrefix && stripCumulativePrefix(priorPrefix, text) !== null) {
-          this.stripPrefix = priorPrefix;
+        const prefixLen = text.length - strippedChatCandidate.length;
+        const exactPrefix = text.slice(0, prefixLen).trimEnd();
+        if (exactPrefix && stripCumulativePrefix(exactPrefix, text) === strippedChatCandidate) {
+          this.stripPrefix = exactPrefix;
         }
       }
       this.rawText = this.stream.text;

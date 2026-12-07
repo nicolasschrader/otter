@@ -426,5 +426,35 @@ describe("OpenClaw text projections", () => {
     t7.boundary();
     t7.chat({ message: { content: "First update." } }, true);
     expect(transcript(n7)).toEqual(["First update.", "Second update."]);
+
+    // N5 (multi-preamble): two completed preambles stripped by chat, then raw cumulative assistant adopts
+    const n5m: ChatEvent[] = [];
+    const t5m = new OpenClawText("n5m", (e) => n5m.push(e));
+    t5m.preamble("p1", "Step one.", true);
+    t5m.preamble("p2", "Step two.", true);
+    t5m.chat({ message: { content: "Step one.\n\nStep two.\n\nThe answer" } });
+    t5m.assistant({ itemId: "a1", text: "Step one.\n\nStep two.\n\nThe answer is ready." });
+    expect(transcript(n5m)).toEqual(["Step one.", "Step two.", "The answer is ready."]);
+
+    // N6 (repeated text on stripped item): late delta does not re-strip visible suffix
+    const n6r: ChatEvent[] = [];
+    const t6r = new OpenClawText("n6r", (e) => n6r.push(e));
+    t6r.assistant({ itemId: "a1", text: "Only this batch." });
+    t6r.assistant({ itemId: "a2", text: "Only this batch.\n\nOnly this" });
+    t6r.boundary();
+    t6r.assistant({ itemId: "a2", delta: " batch. All done." });
+    expect(transcript(n6r)).toEqual(["Only this batch.", "Only this batch. All done."]);
+
+    // N8: final containing A\n\nB after emitting A, B, C across boundaries does not duplicate A\n\nB
+    const n8: ChatEvent[] = [];
+    const t8 = new OpenClawText("n8", (e) => n8.push(e));
+    t8.assistant({ itemId: "a1", text: "A" });
+    t8.boundary();
+    t8.assistant({ itemId: "a2", text: "B" });
+    t8.boundary();
+    t8.assistant({ itemId: "a3", text: "C" });
+    t8.boundary();
+    t8.chat({ message: { content: "A\n\nB" } }, true);
+    expect(transcript(n8)).toEqual(["A", "B", "C"]);
   });
 });
