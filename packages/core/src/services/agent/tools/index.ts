@@ -14,6 +14,7 @@ import { turnChat } from "../turn-chats.ts";
 import type { ApprovalDecision, ApprovalRequest } from "../types.ts";
 import { browserTools, hasBrowser } from "./browser.ts";
 import { calendarTools } from "./calendar.ts";
+import { contributedTools, reserveToolNames } from "./contributed.ts";
 import { mailTools } from "./mail.ts";
 import { themeTools } from "./themes.ts";
 import type { AgentTool, ToolArgs, ToolCaller } from "./tool.ts";
@@ -22,24 +23,7 @@ export type { AgentTool, ToolCaller, ToolFiles } from "./tool.ts";
 
 const TOOLS: AgentTool[] = [...mailTools, ...calendarTools, ...themeTools, ...browserTools];
 
-/** What the extensions here add (Accounting's ledger): theirs while they run. */
-const contributed: AgentTool[] = [];
-
-/**
- * Adds an extension's tools to what every agent gets. A name is taken once. Returns how to take
- * them back, for an extension that fails to start.
- */
-export function registerAgentTools(tools: readonly AgentTool[]): () => void {
-  const taken = new Set([...TOOLS, ...contributed].map((t) => t.name));
-  for (const tool of tools) {
-    if (taken.has(tool.name)) throw new Error(`The tool ${tool.name} is already registered.`);
-    taken.add(tool.name);
-  }
-  contributed.push(...tools);
-  return () => {
-    for (const tool of tools) contributed.splice(contributed.indexOf(tool), 1);
-  };
-}
+reserveToolNames(TOOLS.map((t) => t.name));
 
 export const OTTER_TOOLS_SERVER = "otter";
 
@@ -47,7 +31,7 @@ export const OTTER_TOOLS_SERVER = "otter";
 export const agentToolNames = (): string[] => TOOLS.map((t) => t.name);
 
 export function toolTitle(name: string): string | undefined {
-  return [...TOOLS, ...contributed].find((t) => t.name === name)?.title;
+  return [...TOOLS, ...contributedTools].find((t) => t.name === name)?.title;
 }
 
 const hasMail = () => runs("mail") && isUserModuleEnabled("mail");
@@ -70,7 +54,7 @@ export function hostsTools(): boolean {
 /** The tools a caller can use: attachments need files on the device, and its access may leave out changes. */
 export function agentTools(caller: ToolCaller): AgentTool[] {
   const access = caller.access?.() ?? "full-access";
-  return [...TOOLS.filter(available), ...contributed, ...(caller.tools ?? [])].filter(
+  return [...TOOLS.filter(available), ...contributedTools, ...(caller.tools ?? [])].filter(
     (t) =>
       (!t.needsFiles || caller.files) &&
       (t.readOnly || access === "full-access" || (access === "safe" && !t.permanent)),

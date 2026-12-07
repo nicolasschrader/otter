@@ -22,6 +22,7 @@
     "@otter/extension-codex": "workspace:*",
     "@otter/extension-hermes": "workspace:*",
     "@otter/extension-openclaw": "workspace:*",
+    "@otter/extension-otter-accounting": "workspace:*",
     "@otter/extension-otter-drive": "workspace:*",
     "@otter/extension-todoist": "workspace:*",
     "@otter/extension-translation": "workspace:*",

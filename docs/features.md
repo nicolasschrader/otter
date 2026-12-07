@@ -138,11 +138,13 @@ its folder. Deleting an Outlook folder moves it and its mail to Deleted Items.
 
 ## Modules, connections & Labs
 
-Sign-in codes, Calendar invites, Translation, Todoist, Otter Drive and the kinds of agent (Hermes,
+Sign-in codes, Calendar invites, Translation, Todoist, Otter Drive, Otter Accounting and the kinds
+of agent (Hermes,
 OpenClaw, varys, Claude, Codex) live in `extensions/` as an internal package boundary. Settings
 surfaces each by what it is rather than as "Plugins": **Settings › Modules** turns rail modules on
 or off (including opt-in modules); **Settings › Mail** holds Mail's features (Sign-in codes,
-Calendar invites, Translation) directly; **Settings › Drive** holds Drive's settings; **Settings ›
+Calendar invites, Translation) directly; **Settings › Drive** holds Drive's settings and **Settings ›
+Accounting** Accounting's; **Settings ›
 Agents** holds the agents you added and chat settings; **Settings › Accounts** holds connections
 you sign in to (Todoist) beside your mail accounts; and **Settings › Labs** holds beta and alpha
 experimental toggles and selects (filtered by release channel). Turning a module or feature off
@@ -251,6 +253,62 @@ never cookies).
 | New shared drive, delete a drive                    | ✓   | ✓   | —      |
 | API keys and CLI setup for agents                   | ✓   | ✓   | —      |
 | Save an attachment or the email to a drive          | ✓   | ✓   | —      |
+
+## Otter Accounting
+
+Implementation boundaries and removal steps: [Otter Accounting feature guide](integrations/otter-accounting.md).
+On Mac, Linux and web; not on iPhone. Its server isn't deployed yet: for now it runs on the
+made-up data (`pnpm dev:fake`).
+
+Accounting is a workspace beside Mail, Calendar, Drive and Agent (its mark in the rail, ⌘K's
+"Open Accounting", `/accounting/<workspace>.<account>/<entry>`). It is your Otter account's, with
+no sign-in of its own (the relay trades the Otter session for Accounting's).
+
+- **Workspaces.** Personal, and any you add (a Holding, a flat), each with its own accounts,
+  ledger, categories, history and exports: nothing in one counts in another. The sidebar's
+  picker switches between them and makes a new one; a workspace is renamed, exported and (typing
+  its name) deleted from its More menu or Settings → Accounting.
+- **Accounts.** Bank accounts, savings, cards and cash, each with a currency, an opening balance
+  and, for a bank's, its name and IBAN. The sidebar lists them with their balances (opening
+  balance plus every entry), All accounts with the total per currency, and Uncategorized with
+  how many entries have no category. An account is edited and archived from More.
+- **The ledger.** Every entry of the place, a page at a time as it scrolls: its day, the
+  merchant's name over the bank's own words, its category, account and amount (money in green,
+  with a plus). Search finds words in merchants, counterparties, the bank's description,
+  references, notes and tags, and an amount typed as one ("62,10"). Filters: a period (this
+  month, last month, last 3 months, this year), a category with its subcategories, uncategorized,
+  money in or out; sorted newest, oldest, highest or lowest. The foot shows how many match and
+  their money in, out and net.
+- **Categories.** Two levels, a new workspace starting with a set for its kind (a holding's are a
+  company's). An entry's category is picked from a searchable list in its row; selecting several
+  entries categorizes them at once. Categories are renamed, added and archived in Categories.
+- **An entry.** Opens beside the ledger: its merchant (your name for it, beside the bank's
+  description, which stays), category, note and tags; a split across categories, whose parts
+  must add up to the amount; what the bank said (counterparty, their account, reference, value
+  date, the statement it came from and that statement's own row); and its history.
+- **Importing a statement.** CSV, Excel or Belgian CODA, picked or dropped; read on the device.
+  A table's columns are matched to the ledger's (date, amount or money out and in, description,
+  counterparty, their account, reference, value date, the bank's id), guessed from headers in
+  English, Dutch, French and German and corrected in place, with the date order, the decimal
+  mark and whether money out is written positive; a CODA statement names its account. Before
+  anything is added the lines are checked against the ledger: what it already holds is left out
+  (a line a statement holds twice is kept twice), so overlapping statements and a repeated
+  import add nothing twice.
+- **Entries by hand.** Add entry (the sidebar, the title bar, ⌘K) for cash: money out or in, an
+  amount, what for, the account (the wallet first), the day and a category. A manual entry is
+  edited and deleted; a statement's line never is. Made while Accounting can't be reached, it is
+  kept on the device, shown as waiting, and sent once when it can.
+- **Undo and history.** Every change says so with Undo. History lists every change to the
+  workspace, newest first, each undone or redone from there; undoing a bulk edit leaves alone
+  what has been changed again since.
+- **Export.** The entries shown, as CSV (a split as a row per part); or the whole workspace, its
+  accounts, categories, entries with their statements' rows and its history, as JSON.
+- **⌘K** finds entries in every workspace and opens them.
+- **Agents** read the ledger with two tools, `list_ledger_accounts` and `search_ledger_entries`
+  (the agents the app runs: Claude, Codex); nothing lets an agent change it yet.
+
+Accounting keeps a little on the device: the lists last seen (not searches) show at once and stay
+when it can't be reached. Signing out of Otter clears them.
 
 ## Chats
 

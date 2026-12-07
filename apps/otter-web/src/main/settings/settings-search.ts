@@ -60,6 +60,7 @@ const CATEGORY_PANE: Readonly<Record<ExtensionCategory, SettingsPane>> = {
   connection: "accounts",
   mail: "mail",
   drive: "drive",
+  accounting: "accounting",
 };
 
 export function keybindingSearchAnchorId(command: string) {

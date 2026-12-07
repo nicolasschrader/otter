@@ -1,0 +1,26 @@
+import type { UiExtension } from "@otter/otter-web/extension-kit";
+
+import { manifest } from "../manifest";
+import { OtterAccountingDialogs } from "./dialogs";
+import { AccountingGlyph, OtterAccountingIcon } from "./glyph";
+import { commands, paletteSearch } from "./search";
+import { OtterAccountingSettingsPane } from "./settings";
+import { AccountingMain, AccountingSidebar, HOME } from "./workspace";
+
+export default {
+  manifest,
+  Icon: OtterAccountingIcon,
+  workspaces: [
+    {
+      id: "accounting",
+      Icon: AccountingGlyph,
+      home: HOME,
+      Sidebar: AccountingSidebar,
+      Main: AccountingMain,
+    },
+  ],
+  commands,
+  Dialogs: OtterAccountingDialogs,
+  paletteSearch,
+  Settings: OtterAccountingSettingsPane,
+} satisfies UiExtension;

@@ -304,7 +304,7 @@ describe("the list", () => {
       expect(new Set(seen).size).toBe(25);
       expect(seen).toHaveLength(25);
       const sorted = order.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-      expect(order).toEqual(sort === "newest" || sort === "highest" ? sorted.reverse() : sorted);
+      expect(order).toEqual(sort === "newest" || sort === "highest" ? sorted.toReversed() : sorted);
     }
   });
 
