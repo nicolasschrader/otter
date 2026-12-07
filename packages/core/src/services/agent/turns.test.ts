@@ -96,7 +96,7 @@ describe("an agent's turn", () => {
   });
 
   it("reports a crash by a stable code without its message or cause, and tells the chat", async () => {
-    const crash = new Error("gateway rejected Synthetic-Tax-Return-2026.pdf", {
+    const crash = new Error("gateway rejected\n    at Synthetic-Tax-Return-2026.pdf:1:1", {
       cause: new Error("detail Confidential-Board-Deck.xlsx"),
     });
     await send("e", crash);

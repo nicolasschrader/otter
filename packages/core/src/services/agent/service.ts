@@ -490,9 +490,12 @@ function reportTurnError(kind: string, error: string): void {
 function turnCrash(error: unknown): Error {
   const copy = new Error("turn_crashed");
   if (error instanceof Error && error.stack) {
-    const frames = error.stack.indexOf("\n    at ");
+    const header = error.message ? `${error.name}: ${error.message}` : error.name;
+    const rest = error.stack.startsWith(header) ? error.stack.slice(header.length) : null;
     copy.stack =
-      frames === -1 ? "Error: turn_crashed" : `Error: turn_crashed${error.stack.slice(frames)}`;
+      rest !== null && (rest === "" || rest.startsWith("\n"))
+        ? `Error: turn_crashed${rest}`
+        : "Error: turn_crashed";
   }
   return copy;
 }

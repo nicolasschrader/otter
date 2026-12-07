@@ -58,12 +58,20 @@ describe("scrubText", () => {
       "read /u/.otter/userdata/assistant-attachments/[file]",
     ],
     [
+      "file:///u/.otter/userdata/assistant-attachments/1a2b3c4d-Synthetic%20Tax%20Return.pdf",
+      "file:///u/.otter/userdata/assistant-attachments/[file]",
+    ],
+    [
       "ENOENT: no such file or directory, open '/Users/jane/Downloads/Confidential-Board-Deck.xlsx'",
       "ENOENT: no such file or directory, open '[path]'",
     ],
     [
       "ENOENT: no such file or directory, open '/Users/jane/Downloads/Jane's Confidential Tax Return.pdf'",
       "ENOENT: no such file or directory, open '[path]'",
+    ],
+    [
+      "ENOENT: no such file or directory, open '/Users/jane/Downloads/Line1\nSynthetic-Tax-Return.pdf'\n    at openSync (node:fs:1:1)",
+      "ENOENT: no such file or directory, open '[path]'\n    at openSync (node:fs:1:1)",
     ],
     [
       "EACCES: permission denied, rename '/tmp/a/Jane's-Tax-Return-2026.pdf' -> '/tmp/b/Jane's-Tax-Return-2026.pdf'",

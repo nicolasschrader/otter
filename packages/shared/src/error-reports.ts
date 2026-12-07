@@ -127,9 +127,9 @@ const SCRUBBED: [RegExp, string][] = [
   // Microsoft Graph's paging tokens, on their own when a query string is reported apart.
   [/((?:\$|%24)(?:delta|skip)token=)[^\s&"'<>#]+/gi, "$1[redacted]"],
   // A staged chat attachment's file is named after the user's file (core's `safeName`).
-  [/(assistant-attachments[\\/])[\w.\- ()]+/g, "$1[file]"],
-  // Node's file errors quote the path(s) they failed on: `ENOENT: …, open '/…/Chris's return.pdf'`.
-  [/\b(E[A-Z]{2,}: [^,\n]+, \w+) '[^\n]*'/g, "$1 '[path]'"],
+  [/(assistant-attachments[\\/])[\w.%\-+@, ()]+/g, "$1[file]"],
+  // Node's file errors quote the path(s) they failed on: `ENOENT: …, open '/…/Jane's return.pdf'`.
+  [/\b(E[A-Z]{2,}: [^,\n]+, \w+) '(?:(?!\n\s+at )[\s\S])*'/g, "$1 '[path]'"],
   [/[\w+=-]{48,}[\w+=.-]*/g, "[redacted]"],
 ];
 
