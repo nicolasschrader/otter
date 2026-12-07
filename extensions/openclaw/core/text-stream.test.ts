@@ -375,4 +375,56 @@ describe("OpenClaw text projections", () => {
     expect(out.match(/1\.png/g)).toHaveLength(1);
     expect(out.match(/2\.png/g)).toHaveLength(1);
   });
+
+  it("handles successive replace chat snapshots, post-boundary retraction, chat-stripped assistant adoption, delta-only prior updates, and first-item final echo", () => {
+    // S1: two successive cumulative replace:true chat snapshots after a completed preamble
+    const s1: ChatEvent[] = [];
+    const t1 = new OpenClawText("s1b", (e) => s1.push(e));
+    t1.preamble("p1", "Checking the index.", true);
+    t1.chat({ deltaText: "Checking the index.\n\nThe index", replace: true });
+    t1.chat({ deltaText: "Checking the index.\n\nThe index is current.", replace: true }, true);
+    expect(transcript(s1)).toEqual(["Checking the index.", "The index is current."]);
+
+    // N2: post-boundary terminal preamble retraction and empty terminal snapshot
+    const n2: ChatEvent[] = [];
+    const t2 = new OpenClawText("n2b", (e) => n2.push(e));
+    t2.preamble("p1", "Checking every index.", false);
+    t2.boundary();
+    t2.preamble("p1", "Checking", true);
+    expect(transcript(n2)).toEqual(["Checking"]);
+    const n2Empty: ChatEvent[] = [];
+    const t2e = new OpenClawText("n2e", (e) => n2Empty.push(e));
+    t2e.preamble("p1", "Temporary note.", false);
+    t2e.preamble("p1", "", true);
+    expect(transcript(n2Empty)).toEqual([""]);
+
+    // N5: chat strips preamble to partial answer, then raw cumulative assistant adopts it
+    const n5: ChatEvent[] = [];
+    const t5 = new OpenClawText("n5", (e) => n5.push(e));
+    t5.preamble("p1", "Checking the index.", true);
+    t5.chat({ message: { content: "Checking the index.\n\nThe index" } });
+    t5.assistant({
+      itemId: "a1",
+      text: "Checking the index.\n\nThe index is current.",
+    });
+    expect(transcript(n5)).toEqual(["Checking the index.", "The index is current."]);
+
+    // N6: delta-only update to known prior item after boundary
+    const n6: ChatEvent[] = [];
+    const t6 = new OpenClawText("n6", (e) => n6.push(e));
+    t6.assistant({ itemId: "a1", text: "Checking" });
+    t6.boundary();
+    t6.assistant({ itemId: "a1", delta: " the index." });
+    expect(transcript(n6)).toEqual(["Checking the index."]);
+
+    // N7: chat final echoing only first of two completed items does not duplicate
+    const n7: ChatEvent[] = [];
+    const t7 = new OpenClawText("n7", (e) => n7.push(e));
+    t7.assistant({ itemId: "a1", text: "First update." });
+    t7.boundary();
+    t7.assistant({ itemId: "a2", text: "Second update." });
+    t7.boundary();
+    t7.chat({ message: { content: "First update." } }, true);
+    expect(transcript(n7)).toEqual(["First update.", "Second update."]);
+  });
 });
