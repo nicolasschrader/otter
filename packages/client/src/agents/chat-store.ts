@@ -108,6 +108,8 @@ export type ChatsState = {
   found: { turnId: string; query: string } | null;
   /** Failed answers (by turn id) that sending their message again could fix. */
   retries: Record<string, Outgoing>;
+  /** Derived chat IDs superseded by the synced original chat for the same session. */
+  replacedIds: Record<string, string>;
 };
 
 const ACTIVE_KEY = "gmail:chat-active";
@@ -372,6 +374,7 @@ export const useChats = create<ChatsState>(() => ({
   citations: {},
   found: null,
   retries: {},
+  replacedIds: {},
 }));
 
 const { getState: get, setState: set } = useChats;
@@ -382,6 +385,7 @@ const chatsApi = {
   search: (query: string) => ipc<ChatMessageMatch[]>("chats:search", { query }),
   save: (save: ChatSave) => ipc<void>("chats:save", save),
   delete: (id: string) => ipc<void>("chats:delete", { id }),
+  adopt: (from: string, into: string) => ipc<Chat | null>("chats:adopt", { from, into }),
 };
 
 export const searchChatMessages = chatsApi.search;
@@ -396,9 +400,14 @@ const coreIds = new Set<string>();
 const fromCore = new WeakSet<Conversation>();
 /** Turns as core has them, by chat (a fork shares its source's turns): a save sends the others. */
 const stored = new WeakMap<ChatTurn, string>();
+/** The turns core has of each chat, as far as this window knows: a save removes only those it took out. */
+const coreTurns = new Map<string, Set<string>>();
 const asLoaded = (c: Conversation) => {
   fromCore.add(c);
-  if (c.loaded) for (const turn of c.turns) stored.set(turn, c.id);
+  if (c.loaded) {
+    for (const turn of c.turns) stored.set(turn, c.id);
+    coreTurns.set(c.id, new Set(c.turns.map((t) => t.id)));
+  }
   return c;
 };
 
@@ -425,14 +434,21 @@ function saveChat(id: string): void {
   }
   const { openRequest: _open, loaded: _loaded, lastMessageAt: _last, turns, ...chat } = convo;
   const changed = turns.filter((turn) => stored.get(turn) !== id);
+  const turnIds = turns.map((t) => t.id);
+  const known = coreTurns.get(id) ?? new Set<string>();
+  const kept = new Set(turnIds);
+  const removed = [...known].filter((turnId) => !kept.has(turnId));
+  coreTurns.set(id, new Set([...known, ...turnIds].filter((turnId) => !removed.includes(turnId))));
   saving.add(id);
   const save: Promise<void> = chatsApi
-    .save({ chat, turnIds: turns.map((t) => t.id), turns: changed, settled: !get().runs[id] })
+    .save({ chat, turnIds, turns: changed, removed, settled: !get().runs[id] })
     .then(() => {
       changed.forEach((turn) => stored.set(turn, id));
       unsaved.delete(id);
     })
     .catch((error: unknown) => {
+      // Taken out still: the next save removes them.
+      for (const turnId of removed) coreTurns.get(id)?.add(turnId);
       unsaved.add(id);
       console.log("[AgentChat:save] failed", { error: String(error) });
     })
@@ -528,6 +544,22 @@ async function loadChats(): Promise<void> {
     for (const c of s.conversations) {
       if (!listed.has(c.id) && (!known.has(c.id) || s.runs[c.id])) conversations.push(c);
     }
+    // A derived chat (made by a tap's catch-up) gives way to the original chat for its session
+    // once that syncs, unless removing it now would lose what it holds.
+    const originals = new Map<string, string>();
+    for (const c of conversations) {
+      if (c.sessionId && c.id !== deliveredChatId(c.provider, c.sessionId)) {
+        originals.set(`${c.provider}:${c.sessionId}`, c.id);
+      }
+    }
+    heldDerived.clear();
+    for (const c of conversations) {
+      if (!c.sessionId || c.id !== deliveredChatId(c.provider, c.sessionId)) continue;
+      const original = originals.get(`${c.provider}:${c.sessionId}`);
+      if (!original) continue;
+      if (derivedBusy(s, c)) heldDerived.add(c.id);
+      else adoptSoon.set(c.id, original);
+    }
     const unseen = new Set([...s.unseen].filter((id) => conversations.some((c) => c.id === id)));
     conversations.sort((a, b) => b.updatedAt - a.updatedAt);
     let activeId = s.activeId;
@@ -539,6 +571,88 @@ async function loadChats(): Promise<void> {
     }
     return { conversations, device, ready: true, activeId, unseen };
   });
+  for (const [id, original] of adoptSoon) void adoptDerived(id, original);
+  adoptSoon.clear();
+}
+
+const adoptSoon = new Map<string, string>();
+
+/** Derived chats kept beside their original while they're busy: looked at again once they aren't. */
+const heldDerived = new Set<string>();
+const adopting = new Set<string>();
+
+/** What removing a derived chat would lose now: its run, a draft, a queued message. */
+function derivedBusy(s: ChatsState, c: Conversation): boolean {
+  return Boolean(
+    s.runs[c.id] ||
+    c.openRequest ||
+    hasDraft(s.drafts, c.id) ||
+    s.queue.some((m) => m.convoId === c.id) ||
+    s.editingQueued?.convoId === c.id,
+  );
+}
+
+/**
+ * Moves a derived chat into its original, in core: saved there before the derived chat is
+ * deleted, and neither changed here until it is. One that fails stays, to try again.
+ */
+async function adoptDerived(id: string, originalId: string): Promise<void> {
+  if (adopting.has(id)) return;
+  adopting.add(id);
+  try {
+    if (saveTimers.has(id) || unsaved.has(id)) {
+      clearTimeout(saveTimers.get(id));
+      saveChat(id);
+    }
+    await Promise.all(saves);
+    const derived = get().conversations.find((c) => c.id === id);
+    if (!derived || unsaved.has(id) || saveTimers.has(id) || derivedBusy(get(), derived)) return;
+    const into = await chatsApi.adopt(id, originalId);
+    if (!into) return;
+    coreIds.delete(id);
+    coreTurns.delete(id);
+    set((s) => {
+      const draft = s.drafts[id];
+      return {
+        conversations: s.conversations.flatMap((c) => {
+          if (c.id === id) return s.runs[id] ? [c] : [];
+          if (c.id !== originalId || !c.loaded) return [c];
+          const have = new Set(c.turns.map((t) => t.id));
+          const added = into.turns.filter((t) => !have.has(t.id));
+          const adopted = new Map(into.turns.map((t) => [t.id, t]));
+          // A turn this window hasn't changed since core had it takes what the move made of it.
+          const turns = c.turns.map((t) =>
+            stored.get(t) === originalId ? (adopted.get(t.id) ?? t) : t,
+          );
+          const updated = turns.some((t, i) => t !== c.turns[i]);
+          if (added.length === 0 && !updated && c.updatedAt >= into.updatedAt) return [c];
+          for (const turn of [...turns.filter((t, i) => t !== c.turns[i]), ...added])
+            stored.set(turn, originalId);
+          const known = coreTurns.get(originalId);
+          for (const turn of into.turns) known?.add(turn.id);
+          // Core has these already: not a change of this window's to save.
+          const next = {
+            ...c,
+            turns: [...turns, ...added],
+            updatedAt: Math.max(c.updatedAt, into.updatedAt),
+          };
+          fromCore.add(next);
+          return [next];
+        }),
+        activeId: s.activeId === id ? originalId : s.activeId,
+        watched: s.watched === id ? originalId : s.watched,
+        replacedIds: { ...s.replacedIds, [id]: originalId },
+        unseen: new Set([...s.unseen].filter((u) => u !== id)),
+        ...(draft && !hasDraft(s.drafts, originalId)
+          ? { drafts: { ...s.drafts, [originalId]: draft } }
+          : {}),
+      };
+    });
+  } catch (error) {
+    console.log("[AgentChat:adopt] failed", { error: String(error) });
+  } finally {
+    adopting.delete(id);
+  }
 }
 
 /** Loads under way: whoever asks while one is going waits for it, so nothing is added to a chat it then replaces. */
@@ -1662,6 +1776,7 @@ function notifyAsk(
       title,
       body,
       chat: run.convoId,
+      ...(convo?.sessionId ? { session: convo.sessionId } : {}),
       chatTitle: convo?.title,
       options,
       ...senderOf(run.provider, convo?.sessionId),
@@ -1699,6 +1814,7 @@ function notifyFinished(run: Run): void {
       kind: delivered ? "message" : "finished",
       title: delivered?.title ?? convo.title,
       chat: run.convoId,
+      ...(convo.sessionId ? { session: convo.sessionId } : {}),
       chatTitle: delivered?.title ?? convo.title,
       taskName: delivered?.taskName,
       body: text.length > 200 ? `${text.slice(0, 200)}…` : text,
@@ -2057,6 +2173,13 @@ export function startChats(): void {
 
 let reloadTimer: ReturnType<typeof setTimeout> | null = null;
 
+function reloadSoon(): void {
+  reloadTimer ??= setTimeout(() => {
+    reloadTimer = null;
+    void loadChats().catch(() => {});
+  }, 200);
+}
+
 /** The agents as listed now: chats picked up again, and sessions watched for runs of their own. */
 export function followAgents(providers: ProviderSnapshot[]): () => void {
   knownAgents = providers;
@@ -2100,10 +2223,13 @@ export function followChats(): () => void {
       for (const c of get().conversations)
         if (ids.includes(c.id) && !saving.has(c.id))
           for (const turn of c.turns) stored.delete(turn);
-      reloadTimer ??= setTimeout(() => {
-        reloadTimer = null;
-        void loadChats().catch(() => {});
-      }, 200);
+      reloadSoon();
+    }),
+    // A derived chat held beside its original gives way once its run, draft or queue is done.
+    useChats.subscribe((s) => {
+      if (reloadTimer || heldDerived.size === 0) return;
+      for (const c of s.conversations)
+        if (heldDerived.has(c.id) && !derivedBusy(s, c)) return reloadSoon();
     }),
   ];
   return () => offs.forEach((off) => off());

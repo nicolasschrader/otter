@@ -403,9 +403,9 @@ export interface ChatProvider<S extends AgentSettings = AgentSettings> {
   ): void;
   /**
    * The agent's gateway says it delivered something to Otter (relay.ts's `AgentPointer`): catch
-   * up now, on `sessionKey` too when no chat has it yet.
+   * up now, on `sessionKey` too when no chat has it yet. `kind` is passed only for explicit taps.
    */
-  delivered?(settings: S, sessionKey?: string): void;
+  delivered?(settings: S, sessionKey?: string, kind?: string): void;
   cancel(requestId: string): void;
   /** Adds a message to the running turn; false when it can't (then queue it). */
   steer(requestId: string, input: string): Promise<boolean>;

@@ -18,7 +18,15 @@ function save(value: unknown): ChatSave {
   if (!Array.isArray(p.turnIds) || !p.turnIds.every((id) => typeof id === "string"))
     throw new Error('Invalid parameter: "turnIds".');
   if (!Array.isArray(p.turns)) throw new Error('Invalid parameter: "turns".');
-  return { chat: c, turnIds: p.turnIds, turns: p.turns, settled: p.settled !== false };
+  if (!Array.isArray(p.removed) || !p.removed.every((id) => typeof id === "string"))
+    throw new Error('Invalid parameter: "removed".');
+  return {
+    chat: c,
+    turnIds: p.turnIds,
+    turns: p.turns,
+    removed: p.removed,
+    settled: p.settled !== false,
+  };
 }
 
 export function registerChatHandlers(): void {
@@ -29,5 +37,9 @@ export function registerChatHandlers(): void {
     return chats.searchChats(typeof query === "string" ? query : "");
   });
   handle("chats:save", (params: unknown) => chats.saveChat(save(params)));
+  handle("chats:adopt", (params: unknown) => {
+    const p = params as Params;
+    return chats.adoptChat(str(p?.from, "from"), str(p?.into, "into"));
+  });
   handle("chats:delete", (params: unknown) => chats.deleteChat(str((params as Params)?.id, "id")));
 }

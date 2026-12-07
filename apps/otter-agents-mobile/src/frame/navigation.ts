@@ -5,9 +5,13 @@ import { router, useNavigationContainerRef } from "expo-router";
 import { useEffect } from "react";
 
 type Container = ReturnType<typeof useNavigationContainerRef>;
+type State = ReturnType<Container["getRootState"]>;
 
 let container: Container | null = null;
-const presented = new Set<string>();
+/** Settings is the root stack's modal; the rest are the tab stacks' (`presents`). */
+const presented = new Set<string>(["settings"]);
+const CHAT = "agents/[id]/index";
+const reopened = new Set<(id: string) => void>();
 
 /** A tab's stack says which of its routes present (sheets, covers): `TabStack`'s `presented`. */
 export function presents(names: string[]): void {
@@ -23,31 +27,101 @@ export function useFollowNavigation(): void {
 }
 
 /**
- * Closes the sheets and covers in front, so what opens next isn't left behind them (a link, a
- * notification's chat, `openChat`): they're the routes on top of the stack in front that
- * present.
+ * The screen in front once the sheets and covers are closed, and the stacks on the way to it
+ * whose top routes present them.
  */
-export function closeSheets(): void {
-  if (!container?.isReady()) return;
-  let state = container.getRootState();
-  for (;;) {
-    const route = state.routes[state.index ?? state.routes.length - 1];
-    if (!route?.state) break;
-    state = route.state as typeof state;
+function front(): { route?: State["routes"][number]; sheets: { key: string; count: number }[] } {
+  const sheets: { key: string; count: number }[] = [];
+  let route: State["routes"][number] | undefined;
+  let state: State | undefined = container?.isReady() ? container.getRootState() : undefined;
+  while (state) {
+    const top = state.index ?? state.routes.length - 1;
+    let under = top;
+    while (under > 0 && presented.has(state.routes[under].name)) under -= 1;
+    if (under < top) sheets.push({ key: state.key, count: top - under });
+    route = state.routes[under];
+    state = route?.state as State | undefined;
   }
-  let count = 0;
-  for (let i = state.routes.length - 1; i > 0 && presented.has(state.routes[i].name); i -= 1)
-    count += 1;
-  if (count > 0) router.dismiss(count);
+  return { route, sheets };
 }
 
-/** Opens a chat in the Chats tab, over its list, from wherever you are. */
-export function openChat(id: string, { morph = false }: { morph?: boolean } = {}): void {
+/**
+ * Closes the sheets and covers in front, Settings among them, so what opens next isn't left
+ * behind them (a link, a notification's chat, `openChat`).
+ */
+export function closeSheets(): void {
+  for (const { key, count } of front().sheets)
+    container?.dispatch({ type: "POP", payload: { count }, target: key });
+}
+
+/** The chat on screen hears it was opened again (a notification's), to show its end. */
+export function onChatReopened(listener: (id: string) => void): () => void {
+  reopened.add(listener);
+  return () => reopened.delete(listener);
+}
+
+/** A chat waiting for the sheets in front of it to close, to open once they have. */
+let waiting: { cancel: () => void } | null = null;
+
+/** Gives up on the chat waiting to open: the sheet in front stayed ("Keep editing"). */
+export function cancelPendingOpen(): void {
+  waiting?.cancel();
+}
+
+const sheetCount = () => front().sheets.reduce((sum, { count }) => sum + count, 0);
+
+/**
+ * Opens a chat in the Chats tab, over its list, from wherever you are: in place of the chat on
+ * screen, or, when it's that chat, at its end. With sheets in front, once they've closed: false
+ * when one stays (a dirty Scheduled editor kept) or you go elsewhere first.
+ */
+export function openChat(
+  id: string,
+  { morph = false }: { morph?: boolean } = {},
+): boolean | Promise<boolean> {
+  cancelPendingOpen();
+  if (front().sheets.length === 0) return show(id, morph);
+  const before = sheetCount();
   closeSheets();
-  router.navigate({
-    pathname: "/agents/[id]",
-    params: morph ? { id, focusComposer: "manual", entrance: "ask" } : { id },
+  if (!container || front().sheets.length === 0) return show(id, morph);
+  // Expo Router applies the POP later, and a guarded sheet asks first: wait for it to close.
+  const nav = container;
+  return new Promise<boolean>((resolve, reject) => {
+    const off = nav.addListener("state", () => {
+      const left = sheetCount();
+      if (left > 0) return left > before ? finish(false) : undefined;
+      let opened: boolean;
+      try {
+        opened = show(id, morph);
+      } catch (error) {
+        stop();
+        return reject(error);
+      }
+      finish(opened);
+    });
+    const stop = () => {
+      off();
+      waiting = null;
+    };
+    const finish = (opened: boolean) => {
+      stop();
+      resolve(opened);
+    };
+    waiting = { cancel: () => finish(false) };
   });
+}
+
+function show(id: string, morph: boolean): boolean {
+  const { route } = front();
+  const shown = route?.name === CHAT ? (route.params as { id?: string } | undefined)?.id : null;
+  if (shown === id) {
+    for (const listener of reopened) listener(id);
+    return true;
+  }
+  const params = morph ? { id, focusComposer: "manual", entrance: "ask" } : { id };
+  if (shown) router.replace({ pathname: "/agents/[id]", params });
+  else router.navigate({ pathname: "/agents/[id]", params });
+  return true;
 }
 
 /** New chat with the selected agent, or agent setup when there isn't one yet. */

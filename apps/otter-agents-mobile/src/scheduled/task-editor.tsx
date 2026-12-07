@@ -28,6 +28,7 @@ import { useRef, useState } from "react";
 import { ActionSheetIOS, ScrollView, View } from "react-native";
 
 import { agentTraits } from "../agents/registry.ts";
+import { cancelPendingOpen } from "../frame/navigation.ts";
 import { DateCell, FieldCell, PickerCell, SegmentedCell, StepperCell } from "./form.tsx";
 
 /** Makes a scheduled task, or changes one (TaskEditor.swift): who runs it, what it does, when, and where its results go. */
@@ -104,7 +105,7 @@ function Editor({
         cancelButtonIndex: 1,
       },
       (index) => {
-        if (index !== 0) return;
+        if (index !== 0) return cancelPendingOpen();
         setChanged(false);
         repeat();
       },

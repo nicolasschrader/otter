@@ -1,7 +1,17 @@
 import { useAgentProviders } from "@otter/client/agents/agent-providers";
 import { useAgentNotificationsMode } from "@otter/client/agents/agent-settings";
 import { useChats } from "@otter/client/agents/chat-store";
-import { pushPointer, pushShows, pushedChat } from "@otter/client/agents/notifications";
+import {
+  followTaps,
+  localChat,
+  localSession,
+  pushPointer,
+  pushShows,
+  pushedChat,
+  tapId,
+  type PushFailure,
+} from "@otter/client/agents/notifications";
+import { host } from "@otter/client/host";
 import { pushTrigger, setAgentNotificationPolicy } from "@otter/mobile/notifications";
 import {
   DEFAULT_ACTION_IDENTIFIER,
@@ -14,7 +24,7 @@ import { useRootNavigationState } from "expo-router";
 import { useEffect } from "react";
 
 import { FAKE } from "../core.ts";
-import { openChat } from "../frame/navigation.ts";
+import { cancelPendingOpen, openChat } from "../frame/navigation.ts";
 import { deviceNotificationsEnabled, followDeviceRegistration } from "./device.ts";
 import { followNotificationFaces } from "./faces.ts";
 import { notificationsNative } from "./native.ts";
@@ -64,36 +74,25 @@ export function useFollowAgentNotifications(userId: string | null | undefined) {
 
   useEffect(() => {
     if (userId === undefined || !navigationKey) return;
-    let active = true;
-    let opened: string | undefined;
+    const taps = followTaps({ open: openChat, failed: tapFailed, cancelOpen: cancelPendingOpen });
     function tapped(response: NotificationResponse) {
-      clearLastNotificationResponse();
       if (!userId || response.actionIdentifier !== DEFAULT_ACTION_IDENTIFIER) return;
       const { notification } = response;
-      if (notification.request.identifier === opened) return;
       const data = notification.request.content.data;
-      const push = pushTrigger(notification);
-      if (!push) {
-        if (typeof data?.chat === "string" && data.userId === userId) {
-          opened = notification.request.identifier;
-          openChat(data.chat);
-        }
-        return;
-      }
-      const pointer = pushPointer(push.payload?.otter, userId);
-      if (!pointer) return;
-      const id = (opened = notification.request.identifier);
-      void pushedChat(pointer)
-        .then((chat) => {
-          if (active && id === opened && chat) openChat(chat.id);
-        })
-        .catch(report);
+      const metadata = pushTrigger(notification)?.payload?.otter ?? data?.otter;
+      const pointer = pushPointer(metadata, userId);
+      const chat = data?.userId === userId && typeof data.chat === "string" ? data.chat : null;
+      if (!pointer && !chat) return;
+      clearLastNotificationResponse();
+      const id = tapId(notification.request.identifier, notification.date, metadata);
+      if (pointer) taps.tap(id, () => pushedChat(pointer));
+      else if (chat) taps.tap(id, () => localChat(chat, localSession(data)));
     }
     const subscription = addNotificationResponseReceivedListener(tapped);
     const last = getLastNotificationResponse();
     if (last) tapped(last);
     return () => {
-      active = false;
+      taps.stop();
       subscription.remove();
     };
   }, [userId, navigationKey]);
@@ -123,6 +122,21 @@ export function AgentNotificationDevice({ userId }: { userId: string }) {
   }, []);
 
   return null;
+}
+
+function tapFailed(failure: PushFailure, retry: () => void) {
+  if (failure.failure === "failed") report(failure.error);
+  host().notice({
+    tone: "error",
+    title: "Couldn't open the chat",
+    body:
+      failure.failure === "missing"
+        ? "This notification isn't about a chat."
+        : failure.failure === "timeout"
+          ? "Your agent hasn't shared it yet."
+          : "Your agent couldn't be reached.",
+    ...(failure.failure !== "missing" && { action: { label: "Try again", run: retry } }),
+  });
 }
 
 const report = (error: unknown) => console.warn("Agent notifications", error);

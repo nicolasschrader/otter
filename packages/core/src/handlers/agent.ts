@@ -192,7 +192,8 @@ export function registerAgentHandlers(): void {
 
   // A push tapped for a session with no chat here yet (the phone): the agents catch up on it, as on the relay's event.
   handle("agent:delivered", async (params: unknown) => {
-    await agent.agentDelivered(str((params as Params)?.sessionKey) || undefined);
+    const p = params as Params;
+    await agent.agentDelivered(str(p?.sessionKey) || undefined, str(p?.kind) || undefined);
     return { ok: true };
   });
 
@@ -231,6 +232,7 @@ export function registerAgentHandlers(): void {
       title,
       body: str(p?.body) || undefined,
       chat: str(p?.chat) || undefined,
+      session: str(p?.session) || undefined,
       chatTitle: str(p?.chatTitle) || undefined,
       taskName: str(p?.taskName) || undefined,
       options: Array.isArray(p?.options)

@@ -106,7 +106,13 @@ export async function searchChats(query: string): Promise<ChatMessageMatch[]> {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** A Claude or Codex chat is the device's that started it. */
-export async function saveChat({ chat, turnIds, turns, settled }: ChatSave): Promise<void> {
+export async function saveChat({
+  chat,
+  turnIds,
+  turns,
+  removed: taken,
+  settled,
+}: ChatSave): Promise<void> {
   if (!getOtterUser()) return;
   const before = entry<ChatRecord>(chatKey(chat.id));
   if (before === null) return;
@@ -122,7 +128,8 @@ export async function saveChat({ chat, turnIds, turns, settled }: ChatSave): Pro
     : next;
   const stored = before ? turnsOf(chat.id).map((t) => t.id) : [];
   const order = new Set(turnIds);
-  const removed = stored.filter((id) => !order.has(id));
+  const gone = new Set(taken);
+  const removed = stored.filter((id) => gone.has(id) && !order.has(id));
   const reordered = stored.length !== turnIds.length || stored.some((id, i) => id !== turnIds[i]);
   await mutate(
     [
@@ -143,6 +150,80 @@ export async function saveChat({ chat, turnIds, turns, settled }: ChatSave): Pro
     ],
     settled ? 100 : STREAMING_PUSH_MS,
   );
+}
+
+/** The run a turn is of: an agent's own run (`a-run:<id>`) and the reply that started it (`a-<id>`) are one. */
+const runOf = (turn: ChatTurn) =>
+  turn.role === "assistant" ? turn.id.replace(/^a-/, "").replace(/^run:/, "") : null;
+
+/** How far along a turn is: finished first, then the more it shows. */
+const progress = (turn: ChatTurn) => [
+  turn.finishedAt === undefined ? 0 : 1,
+  turn.items?.length ?? 0,
+  turn.text.length,
+];
+const further = (a: ChatTurn, b: ChatTurn) => {
+  const [x, y] = [progress(a), progress(b)];
+  const i = x.findIndex((n, j) => n !== y[j]);
+  return i >= 0 && x[i] > y[i];
+};
+
+/**
+ * Moves a chat made for a session that had none here (a derived chat) into that session's chat
+ * (`into`): what `from` holds that `into` doesn't (by turn, or by the run an agent's turn is of)
+ * goes after `into`'s turns, and a run `from` has further along takes the place of `into`'s,
+ * under `into`'s id; then `from` goes, in one write, so neither is lost if it fails. Its turns
+ * another device wrote that this one hasn't heard of yet go into `into` too, on the relay.
+ * Read and written in one go, it keeps whatever `into` has by then. Null when `from` is gone.
+ */
+export async function adoptChat(fromId: string, intoId: string): Promise<Chat | null> {
+  if (!getOtterUser()) throw new Error("Not signed in.");
+  const into = entry<ChatRecord>(chatKey(intoId));
+  if (!into) throw new Error(`No chat ${intoId} to move ${fromId} into.`);
+  const from = entry<ChatRecord>(chatKey(fromId));
+  const kept = turnsOf(intoId);
+  if (!from) return { ...into, turns: kept };
+  const ids = new Set(kept.map((t) => t.id));
+  const runs = new Map<string, string>();
+  for (const t of kept) {
+    const run = runOf(t);
+    if (run !== null) runs.set(run, t.id);
+  }
+  const merged = new Map<string, ChatTurn>();
+  const moved = turnsOf(fromId);
+  const added = moved.filter((turn) => {
+    const run = runOf(turn);
+    const same = run === null ? undefined : runs.get(run);
+    if (same !== undefined) {
+      const current = merged.get(same) ?? kept.find((t) => t.id === same)!;
+      if (turn.id !== same && further(turn, current)) merged.set(same, { ...turn, id: same });
+      return false;
+    }
+    if (ids.has(turn.id)) return false;
+    ids.add(turn.id);
+    if (run !== null) runs.set(run, turn.id);
+    return true;
+  });
+  const updatedAt = Math.max(into.updatedAt, from.updatedAt);
+  const turns = [...kept.map((t) => merged.get(t.id) ?? t), ...added];
+  const put = [...merged.values(), ...added];
+  await mutate(
+    [
+      ...(updatedAt !== into.updatedAt
+        ? [{ op: "chat.set" as const, chat: { id: intoId, updatedAt } }]
+        : []),
+      ...(put.length > 0
+        ? [{ op: "turns" as const, chat: intoId, put, order: turns.map((t) => t.id) }]
+        : []),
+      {
+        op: "chat.delete" as const,
+        id: fromId,
+        into: { chat: intoId, known: moved.map((t) => t.id) },
+      },
+    ],
+    100,
+  );
+  return { ...into, updatedAt, turns };
 }
 
 export async function deleteChat(id: string): Promise<void> {

@@ -766,7 +766,11 @@ const mutation = z.discriminatedUnion("op", [
   }),
   z.object({ op: z.literal("select"), id: id.nullable() }),
   z.object({ op: z.literal("chat.set"), chat: chatRecord, ifNewer: z.literal(true).optional() }),
-  z.object({ op: z.literal("chat.delete"), id }),
+  z.object({
+    op: z.literal("chat.delete"),
+    id,
+    into: z.object({ chat: id, known: z.array(z.string().max(200)).max(20_000) }).optional(),
+  }),
   z.object({
     op: z.literal("turns"),
     chat: id,
