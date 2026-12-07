@@ -1,5 +1,5 @@
 import { splitAnswer } from "@otter/client/agents/chat-runs";
-import { loadChat, useChats } from "@otter/client/agents/chat-store";
+import { loadChat, retainChat, useChats } from "@otter/client/agents/chat-store";
 import { Markdown } from "@otter/ui-native/components/markdown";
 import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
@@ -11,6 +11,7 @@ export function ChatPreview({ id }: { id: string }) {
   const theme = useTheme();
   const chat = useChats((s) => s.conversations.find((c) => c.id === id));
   const loaded = chat?.loaded ?? true;
+  useEffect(() => retainChat(id), [id]);
   useEffect(() => {
     if (!loaded) void loadChat(id);
   }, [id, loaded]);

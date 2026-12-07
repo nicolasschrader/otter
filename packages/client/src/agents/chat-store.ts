@@ -545,6 +545,17 @@ async function loadChats(): Promise<void> {
 const loading = new Map<string, Promise<void>>();
 const MAX_HYDRATED_CHATS = 8;
 const hydratedOrder: string[] = [];
+const retainedChats = new Map<string, number>();
+
+/** Mounted previews reload on eviction, so keep their turns until the previews unmount. */
+export function retainChat(id: string): () => void {
+  retainedChats.set(id, (retainedChats.get(id) ?? 0) + 1);
+  return () => {
+    const remaining = retainedChats.get(id)! - 1;
+    if (remaining === 0) retainedChats.delete(id);
+    else retainedChats.set(id, remaining);
+  };
+}
 
 function touchHydrated(id: string): void {
   const idx = hydratedOrder.indexOf(id);
@@ -569,13 +580,18 @@ async function readChat(id: string): Promise<void> {
   set((s) => {
     const evict = new Set<string>();
     while (hydratedOrder.length > MAX_HYDRATED_CHATS) {
-      const oldest = hydratedOrder.shift()!;
-      if (oldest !== id && oldest !== s.activeId && !s.runs[oldest]) {
-        evict.add(oldest);
-      } else {
-        hydratedOrder.push(oldest);
-        break;
-      }
+      const oldest = hydratedOrder.findIndex(
+        (candidate) =>
+          candidate !== id &&
+          candidate !== s.activeId &&
+          !s.runs[candidate] &&
+          !retainedChats.has(candidate) &&
+          !saveTimers.has(candidate) &&
+          !saving.has(candidate) &&
+          !unsaved.has(candidate),
+      );
+      if (oldest === -1) break;
+      evict.add(hydratedOrder.splice(oldest, 1)[0]!);
     }
     return {
       conversations: s.conversations.map((c) => {

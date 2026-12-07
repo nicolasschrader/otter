@@ -149,6 +149,43 @@ afterEach(() => {
 });
 
 describe("the chat store", () => {
+  it("keeps mounted chat previews loaded when they exceed the cache limit", async () => {
+    const listings: ChatListing[] = Array.from({ length: 10 }, (_, index) => ({
+      id: `chat-${index}`,
+      title: `Chat ${index}`,
+      provider: agent.id,
+      sessionId: null,
+      sessionOwned: true,
+      lastResponseId: null,
+      device: null,
+      createdAt: 1,
+      updatedAt: 1,
+      tabs: [],
+    }));
+    core.answers["chats:list"] = () => ({ chats: listings, device: { id: "mac", name: "Mac" } });
+    core.answers["chats:get"] = ({ id }) => ({
+      ...listings.find((listing) => listing.id === id),
+      turns: [],
+    });
+    core.emit("chats:changed", {});
+    await vi.advanceTimersByTimeAsync(200);
+
+    const previews = listings.slice(0, 9);
+    const releases = previews.map(({ id }) => store.retainChat(id));
+    const releaseLongPress = store.retainChat("chat-0");
+    await Promise.all(previews.map(({ id }) => store.loadChat(id)));
+    expect(previews.every(({ id }) => chat(id).loaded)).toBe(true);
+
+    releases.forEach((release) => release());
+    await store.loadChat("chat-9");
+    expect(chat("chat-0").loaded).toBe(true);
+    expect(chat("chat-1").loaded).toBe(false);
+
+    releaseLongPress();
+    await store.loadChat("chat-1");
+    expect(chat("chat-0").loaded).toBe(false);
+  });
+
   it("starts a turn, names the chat, and follows its events to the finished reply", async () => {
     const { id, request } = await running("Plan my week");
     expect(core.calls("agent:send")).toEqual([
