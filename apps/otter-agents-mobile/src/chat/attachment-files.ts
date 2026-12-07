@@ -1,12 +1,14 @@
 import type { AttachmentFiles, PickedFile } from "@otter/client/agents/chat-attachments";
 import { MAX_ATTACHMENTS } from "@otter/client/agents/chat-attachments";
 import { fileBytes } from "@otter/mobile/file-bytes";
+import { imageThumbnail } from "@otter/mobile/image-thumbnail";
+import { native } from "@otter/mobile/native";
 import { CameraView } from "expo-camera";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 
-/** A file the phone handed the composer: a `file://` URL, or a pasted image's `data:` URL. */
+/** A file the phone handed the composer: a `file://` URL, or a pasted image's `data:` URL in an app built before `pasteboardImages`. */
 export type PhoneFile = PickedFile & { uri: string };
 
 // VisionKit requires a camera on iPhone. CameraView.isAvailableAsync only exists on web.
@@ -14,13 +16,14 @@ export const cameraAvailable = CameraView.isDocumentScannerAvailable;
 
 const base64Bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
-/** What `useChatAttachments` asks of the phone: a file's bytes, and an image's picture while it's in the composer. */
+/** What `useChatAttachments` asks of the phone: a file's bytes, an image's picture while it's in the composer, and the small one its message keeps. */
 export const phoneFiles: AttachmentFiles<PhoneFile> = {
   bytes: (file) =>
     file.uri.startsWith("data:")
       ? Promise.resolve(base64Bytes(file.uri.slice(file.uri.indexOf(",") + 1)))
       : fileBytes(file.uri),
   preview: (file) => file.uri,
+  thumbnail: imageThumbnail,
 };
 
 const photo = (asset: ImagePicker.ImagePickerAsset): PhoneFile => ({
@@ -62,16 +65,22 @@ export async function pickDocuments(): Promise<PhoneFile[]> {
       }));
 }
 
-/** The image on the clipboard, when there is one. */
+/** The images on the clipboard, asking to paste them. */
 export async function pastedImage(): Promise<PhoneFile[]> {
-  const image = await Clipboard.getImageAsync({ format: "png" });
+  const images = native.pasteboardImages ? await native.pasteboardImages() : await clipboardImage();
+  if (images.length === 0) throw new Error("There's no image on the clipboard to paste.");
+  return images;
+}
+
+async function clipboardImage(): Promise<PhoneFile[]> {
+  const image = await Clipboard.getImageAsync({ format: "jpeg", jpegQuality: 0.85 });
   if (!image) return [];
   const base64 = image.data.slice(image.data.indexOf(",") + 1);
   return [
     {
       uri: image.data,
-      name: "Pasted image.png",
-      type: "image/png",
+      name: "Pasted image.jpg",
+      type: "image/jpeg",
       size: Math.floor((base64.length * 3) / 4),
     },
   ];

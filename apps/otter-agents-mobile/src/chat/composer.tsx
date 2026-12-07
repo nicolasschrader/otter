@@ -29,6 +29,7 @@ import {
   useSkills,
 } from "@otter/client/agents/composer";
 import { host } from "@otter/client/host";
+import { ImagePaste } from "@otter/mobile/image-paste";
 import { phoneTalkAudio } from "@otter/mobile/talk-audio";
 import { Glass, GlassGroup } from "@otter/ui-native/components/glass";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
@@ -51,6 +52,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  AppState,
   Keyboard,
   Pressable,
   ScrollView,
@@ -117,6 +119,16 @@ export function Composer({
   useEffect(() => () => cancelQueuedEdit(chatId), [chatId]);
   useEffect(() => {
     if (panel) return () => clearTimeout(panelFocus.current);
+  }, [panel]);
+  // Whether the clipboard holds an image, never what: that would ask to paste.
+  useEffect(() => {
+    if (!panel) return;
+    const check = () => void Clipboard.hasImageAsync().then(setCanPaste, () => setCanPaste(false));
+    check();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") check();
+    });
+    return () => subscription.remove();
   }, [panel]);
 
   const controls = composerControls(agent.provider, agent.traits);
@@ -191,7 +203,6 @@ export function Composer({
     haptics.tap();
     // The keyboard comes up over the panel; the panel leaves once it's there.
     if (panel) return input.current?.focus();
-    void Clipboard.hasImageAsync().then(setCanPaste, () => setCanPaste(false));
     setPanel(true);
   };
 
@@ -346,41 +357,49 @@ export function Composer({
               }}
             />
           ) : null}
-          <TextInput
-            ref={input}
-            autoFocus={focusOnOpen}
-            value={draft}
-            onChangeText={type}
-            onFocus={() => {
-              // No keyboard comes (a hardware one): the panel goes anyway.
-              if (panel)
-                panelFocus.current = setTimeout(() => {
-                  if (input.current?.isFocused() && !Keyboard.isVisible()) setPanel(false);
-                }, 600);
-            }}
-            onBlur={() => clearTimeout(panelFocus.current)}
-            onKeyPress={(e) => {
-              if (e.nativeEvent.key === "Backspace" && draft === "" && skill) setSkill(null);
-            }}
-            placeholder="Message"
-            placeholderTextColor={theme.colors.mutedForeground}
-            accessibilityLabel="Message"
-            multiline
-            selectionColor={theme.colors.ring}
-            style={[
-              typeStyle(theme, "base"),
-              {
-                flex: 1,
-                color: theme.colors.foreground,
-                lineHeight: LINE,
-                // The native multiline measurement can outlive a cleared draft.
-                height: empty ? Math.ceil(LINE * fontScale) + INPUT_PADDING_Y * 2 : undefined,
-                maxHeight: LINE * 6 + INPUT_PADDING_Y * 2,
-                paddingLeft: 16,
-                paddingVertical: INPUT_PADDING_Y,
-              },
-            ]}
-          />
+          <ImagePaste
+            style={{ flex: 1, flexDirection: "row" }}
+            onPasteImage={(event) => void files.add([event.nativeEvent])}
+            onPasteFailed={(event) =>
+              host().notice({ tone: "error", title: event.nativeEvent.message })
+            }
+          >
+            <TextInput
+              ref={input}
+              autoFocus={focusOnOpen}
+              value={draft}
+              onChangeText={type}
+              onFocus={() => {
+                // No keyboard comes (a hardware one): the panel goes anyway.
+                if (panel)
+                  panelFocus.current = setTimeout(() => {
+                    if (input.current?.isFocused() && !Keyboard.isVisible()) setPanel(false);
+                  }, 600);
+              }}
+              onBlur={() => clearTimeout(panelFocus.current)}
+              onKeyPress={(e) => {
+                if (e.nativeEvent.key === "Backspace" && draft === "" && skill) setSkill(null);
+              }}
+              placeholder="Message"
+              placeholderTextColor={theme.colors.mutedForeground}
+              accessibilityLabel="Message"
+              multiline
+              selectionColor={theme.colors.ring}
+              style={[
+                typeStyle(theme, "base"),
+                {
+                  flex: 1,
+                  color: theme.colors.foreground,
+                  lineHeight: LINE,
+                  // The native multiline measurement can outlive a cleared draft.
+                  height: empty ? Math.ceil(LINE * fontScale) + INPUT_PADDING_Y * 2 : undefined,
+                  maxHeight: LINE * 6 + INPUT_PADDING_Y * 2,
+                  paddingLeft: 16,
+                  paddingVertical: INPUT_PADDING_Y,
+                },
+              ]}
+            />
+          </ImagePaste>
           {choosesModel ? (
             <Pressable
               accessibilityRole="button"

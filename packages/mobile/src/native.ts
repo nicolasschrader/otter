@@ -3,6 +3,8 @@ import { requireNativeModule } from "expo";
 
 export type MailOAuthProvider = "gmail" | "outlook";
 type MailSignIn = { email: string; name: string; picture?: string };
+/** An image pasted into the app, written to its temporary folder (ios/ChatImages.swift). */
+export type PastedImage = { uri: string; name: string; type: string; size: number };
 
 /** Our module (ios/OtterMobileModule.swift). Bytes cross it as base64. */
 export const native = requireNativeModule<{
@@ -40,6 +42,9 @@ export const native = requireNativeModule<{
   existingMailDrafts(userId: string): Promise<string[]>;
   existingMailDraftAttachment(folder: string, filename: string): Promise<string>;
   makeAgentPicture(uri: string, maxLength: number): Promise<string>;
+  /** Optional: an app built before them runs without. */
+  makeImageThumbnail?(uri: string, maxSide: number): Promise<string | null>;
+  pasteboardImages?(): Promise<PastedImage[]>;
   ed25519Generate(): { privateKey: string; publicKey: string };
   ed25519Sign(privateKey: string, data: string): Promise<string>;
   existingAgentOutbox(userId: string): Promise<string | null>;

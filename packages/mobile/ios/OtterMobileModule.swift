@@ -22,6 +22,10 @@ public class OtterMobileModule: Module {
       }
     }
 
+    View(ImagePasteView.self) {
+      Events("onPasteImage", "onPasteFailed")
+    }
+
     View(LiquidTabControlView.self) {
       Events("onSelect", "onLongPress")
       Prop("items") { (view, items: [LiquidTabItemRecord]) in
@@ -177,6 +181,18 @@ public class OtterMobileModule: Module {
         throw AgentPicture.Failure(message: "Couldn't read that image. Choose a PNG, JPEG or WebP.")
       }
       return try AgentPicture.make(from: data, maxLength: maxLength)
+    }
+
+    AsyncFunction("makeImageThumbnail") { (uri: String, maxSide: Int) -> String? in
+      ChatImages.thumbnail(of: uri, maxSide: maxSide)
+    }
+
+    AsyncFunction("pasteboardImages") { () async throws -> [[String: Any]] in
+      var files: [[String: Any]] = []
+      for provider in UIPasteboard.general.itemProviders where ChatImages.isImage(provider) {
+        files.append(try await ChatImages.file(from: provider))
+      }
+      return files
     }
 
     // Ed25519 for Web Crypto's `subtle` (polyfills.ts), in base64.
