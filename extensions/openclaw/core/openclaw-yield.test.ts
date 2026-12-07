@@ -32,11 +32,12 @@ vi.mock("@openclaw/gateway-client/browser", () => ({
     request = fixture.request;
   },
 }));
-const { createOpenClaw, agentRunsSince, scheduleText, turnRows, waitingOnYield } =
+const { createOpenClaw, agentRunsSince, lastShownRun, scheduleText, turnRows, waitingOnYield } =
   await import("./openclaw.ts");
 const settings = { url: "wss://gateway.test" } as OpenClawSettings;
 let openclaw = createOpenClaw(testAgent());
 afterEach(() => {
+  vi.useRealTimers();
   openclaw.shutdown();
   openclaw = createOpenClaw(testAgent());
   fixture.request.mockReset();
@@ -699,6 +700,22 @@ describe("runs the agent starts on its own", () => {
   });
 });
 
+describe("lastShownRun", () => {
+  it("is the last run or delivery with something to show, its own message's included", () => {
+    const delivery = {
+      role: "assistant",
+      content: [{ type: "text", text: "Daily summary." }],
+      model: "automation-result",
+      __openclaw: { id: "d-1", recordTimestampMs: 1 },
+    };
+    const reply = row("req-1", [{ type: "text", text: "Done." }]);
+    const silent = row("wake-1", []);
+    expect(lastShownRun([delivery, sent, reply])).toBe("req-1");
+    expect(lastShownRun([sent, reply, delivery, silent])).toBe("delivery:d-1");
+    expect(lastShownRun([sent])).toBeUndefined();
+  });
+});
+
 describe("waitingOnYield", () => {
   it("is true only while nothing has come after an accepted yield", () => {
     expect(waitingOnYield([sent, yieldCall, yieldResult])).toBe(true);
@@ -1109,6 +1126,119 @@ describe("what an agent delivers to Otter", () => {
         },
       ]),
     );
+  });
+
+  describe("a session a tapped push points at", () => {
+    const now = Date.now();
+    const key = "agent:main:otter-mail:far";
+    const others = Array.from({ length: 200 }, (_, i) => ({
+      key: `agent:main:otter-mail:other-${i}`,
+      lastActivityAt: now,
+    }));
+    const read = { sessionKey: key, limit: 200 };
+    const reads = () =>
+      fixture.request.mock.calls.filter(
+        ([method, params]) => method === "chat.history" && params.sessionKey === key,
+      ).length;
+
+    async function point(history: () => unknown, listed: object[] = others) {
+      gateway((method, params) => {
+        if (method === "sessions.list") return { sessions: listed.map((s) => ({ ...s })) };
+        if (method === "agents.list")
+          return { agents: [{ id: "main", identity: { name: "Rowan" } }] };
+        if (method === "chat.history")
+          return (params as { sessionKey: string }).sessionKey === key
+            ? history()
+            : { messages: [] };
+        return undefined;
+      });
+      const started: AgentRun[] = [];
+      openclaw.watch!(settings, [], (run) => started.push(run));
+      await vi.waitFor(() =>
+        expect(fixture.request).toHaveBeenCalledWith("sessions.list", { limit: 200 }),
+      );
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      openclaw.delivered!(settings, key);
+      return started;
+    }
+
+    it("is read by its key past the list's first 200, now and once the delivery is written", async () => {
+      let messages: unknown[] = [];
+      const started = await point(() => ({ messages }));
+      await vi.waitFor(() => expect(reads()).toBe(1));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(fixture.request).toHaveBeenCalledWith("chat.history", read);
+      expect(started).toEqual([]);
+
+      messages = [delivered("d-far", "Your report is ready.", now)];
+      await vi.advanceTimersByTimeAsync(3000);
+      await vi.waitFor(() =>
+        expect(started).toEqual([
+          {
+            sessionId: key,
+            requestId: "run:delivery:d-far",
+            chat: { title: "Rowan" },
+            deliveredAt: now,
+            delivery: { kind: "automation" },
+          },
+        ]),
+      );
+      expect(reads()).toBe(2);
+    });
+
+    it("starts its chat at once when what was delivered is there already", async () => {
+      const started = await point(() => ({
+        messages: [delivered("d-far", "Your report is ready.", now)],
+      }));
+      await vi.waitFor(() =>
+        expect(started.map((run) => run.requestId)).toEqual(["run:delivery:d-far"]),
+      );
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(started).toHaveLength(1);
+    });
+
+    it("starts its chat from its last run once the delivery has had time, however old or whoever sent it", async () => {
+      const old = now - 3 * 24 * 60 * 60 * 1000;
+      const started = await point(
+        () => ({
+          messages: [
+            sent,
+            row("req-1", [{ type: "text", text: "All checks passed." }], {
+              recordTimestampMs: old,
+            }),
+          ],
+        }),
+        [...others, { key, lastActivityAt: old, displayName: "Watch the checks" }],
+      );
+      await vi.waitFor(() => expect(reads()).toBe(1));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(started).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(3000);
+      await vi.waitFor(() =>
+        expect(started).toEqual([
+          { sessionId: key, requestId: "run:req-1", chat: { title: "Watch the checks" } },
+        ]),
+      );
+    });
+
+    it("is let go once the delayed read can't find it, without holding up the others", async () => {
+      const started = await point(() => {
+        throw new Error("session not found");
+      });
+      await vi.waitFor(() => expect(reads()).toBe(1));
+      await vi.advanceTimersByTimeAsync(3000);
+      await vi.waitFor(() => expect(reads()).toBe(2));
+      await vi.advanceTimersByTimeAsync(10);
+
+      openclaw.delivered!(settings);
+      await vi.advanceTimersByTimeAsync(3010);
+      expect(reads()).toBe(2);
+      expect(started).toEqual([]);
+      expect(fixture.request.mock.calls.filter(([m]) => m === "sessions.subscribe")).toHaveLength(
+        1,
+      );
+    });
   });
 
   it("says it's a message the agent sent when the message tool delivered it", async () => {

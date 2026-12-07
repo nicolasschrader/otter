@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   clearedSession,
+  followTaps,
   noticeShows,
   pointerChat,
   pushPointer,
@@ -71,32 +72,170 @@ describe("a tapped push", () => {
     resolved: false,
   };
 
+  const bridge = (invoke: (...args: unknown[]) => Promise<unknown>) => {
+    const spy = vi.fn(invoke);
+    (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke: spy };
+    return spy;
+  };
+
   it("opens the chat the agent makes for a session that had none", async () => {
     const made = {
       id: "scout-agent-scout-otter-new",
       sessionId: pointer.sessionKey,
     } as Conversation;
-    const invoke = vi.fn(async () => {
+    const invoke = bridge(async () => {
       useChats.setState({ conversations: [made] });
       return { ok: true };
     });
-    (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke };
-    expect(await pushedChat(pointer)).toBe(made);
+    expect(await pushedChat(pointer)).toEqual({ chat: made });
     expect(invoke).toHaveBeenCalledWith("agent:delivered", { sessionKey: pointer.sessionKey });
   });
 
-  it("opens one already here without asking, and gives up on one that never comes", async () => {
+  it("opens one already here without asking", async () => {
     const here = { id: "c", sessionId: pointer.sessionKey } as Conversation;
-    const invoke = vi.fn(async () => ({ ok: true }));
-    (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke };
+    const invoke = bridge(async () => ({ ok: true }));
     useChats.setState({ conversations: [here] });
-    expect(await pushedChat(pointer)).toBe(here);
+    expect(await pushedChat(pointer)).toEqual({ chat: here });
     expect(invoke).not.toHaveBeenCalled();
+  });
 
-    useChats.setState({ conversations: [] });
+  it("says it points at no session, without asking", async () => {
+    const invoke = bridge(async () => ({ ok: true }));
+    useChats.setState({ conversations: [{ id: "c", sessionId: "other" } as Conversation] });
+    expect(await pushedChat({ ...pointer, sessionKey: null })).toEqual({ failure: "missing" });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a chat that never comes after 15 seconds, and never opens another", async () => {
+    bridge(async () => {
+      useChats.setState({
+        conversations: [{ id: "other", sessionId: "agent:scout:otter:other" } as Conversation],
+      });
+      return { ok: true };
+    });
     vi.useFakeTimers();
-    const none = pushedChat(pointer);
-    await vi.advanceTimersByTimeAsync(15_000);
-    expect(await none).toBeNull();
+    let result: unknown;
+    void pushedChat(pointer).then((r) => (result = r));
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toEqual({ failure: "timeout" });
+  });
+
+  it("says why when the agent can't be asked to catch up", async () => {
+    const error = new Error("No gateway");
+    bridge(async () => {
+      throw error;
+    });
+    expect(await pushedChat(pointer)).toEqual({ failure: "failed", error });
+
+    delete (globalThis as { desktopBridge?: unknown }).desktopBridge;
+    expect(await pushedChat(pointer)).toMatchObject({ failure: "failed" });
+  });
+
+  it("still opens the chat the account brings while the agent can't be asked", async () => {
+    const synced = { id: "c", sessionId: pointer.sessionKey } as Conversation;
+    bridge(async () => {
+      useChats.setState({ conversations: [synced] });
+      throw new Error("No gateway");
+    });
+    expect(await pushedChat(pointer)).toEqual({ chat: synced });
+  });
+});
+
+describe("taps on notifications", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    useChats.setState({ conversations: [], watched: null });
+    delete (globalThis as { desktopBridge?: unknown }).desktopBridge;
+  });
+
+  const later = <T>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+  const follow = () => {
+    const open = vi.fn<(id: string) => void>();
+    const failed = vi.fn<(failure: unknown, retry: () => void) => void>();
+    return { open, failed, taps: followTaps({ open, failed }) };
+  };
+
+  it("open the latest tap's chat, never an earlier one that comes later", async () => {
+    const { open, failed, taps } = follow();
+    const first = later<{ chat: { id: string } }>();
+    const second = later<{ chat: { id: string } }>();
+    taps.tap("n-1", () => first.promise);
+    taps.tap("n-2", () => second.promise);
+    second.resolve({ chat: { id: "b" } });
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith("b"));
+    first.resolve({ chat: { id: "a" } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(open.mock.calls).toEqual([["b"]]);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("don't open the same notification twice, nor start it again while it's being found", async () => {
+    const { open, taps } = follow();
+    const found = later<{ chat: { id: string } }>();
+    const chat = vi.fn(() => found.promise);
+    taps.tap("n-1", chat);
+    taps.tap("n-1", chat);
+    found.resolve({ chat: { id: "a" } });
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    taps.tap("n-1", chat);
+    expect(chat).toHaveBeenCalledTimes(1);
+  });
+
+  it("say why one failed, and can try it again, or be tapped again", async () => {
+    const { open, failed, taps } = follow();
+    let result: { chat: { id: string } } | { failure: "timeout" } = { failure: "timeout" };
+    const chat = vi.fn(async () => result);
+    taps.tap("n-1", chat);
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+    expect(failed.mock.calls[0][0]).toEqual({ failure: "timeout" });
+    expect(open).not.toHaveBeenCalled();
+
+    taps.tap("n-1", chat);
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(2));
+
+    result = { chat: { id: "a" } };
+    failed.mock.calls[1][1]();
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith("a"));
+  });
+
+  it("report a chat that couldn't be looked for as failed", async () => {
+    const { failed, taps } = follow();
+    const error = new Error("No gateway");
+    taps.tap("n-1", () => Promise.reject(error));
+    await vi.waitFor(() =>
+      expect(failed).toHaveBeenCalledWith({ failure: "failed", error }, expect.any(Function)),
+    );
+  });
+
+  it("open the chat already on screen, for the app to show its end", async () => {
+    const chat = { id: "c", sessionId: "agent:scout:otter:plan" } as Conversation;
+    useChats.setState({ conversations: [chat], watched: chat.id });
+    const { open, taps } = follow();
+    const pointer = pushPointer(
+      {
+        kind: "agent",
+        userId: "u",
+        pointer: { kind: "message", agentId: "scout", sessionKey: chat.sessionId },
+      },
+      "u",
+    )!;
+    taps.tap("n-1", () => pushedChat(pointer));
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith("c"));
+  });
+
+  it("open nothing once stopped", async () => {
+    const { open, taps } = follow();
+    const found = later<{ chat: { id: string } }>();
+    taps.tap("n-1", () => found.promise);
+    taps.stop();
+    found.resolve({ chat: { id: "a" } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(open).not.toHaveBeenCalled();
   });
 });
