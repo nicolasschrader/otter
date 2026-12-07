@@ -148,6 +148,17 @@ export function useWaiting(workspace: string | undefined) {
   });
 }
 
+/** Pairs of entries that look like one transfer each. */
+export function useTransfers(workspace: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: [KEY, "transfers", workspace],
+    queryFn: () => accountingApi.transfers(workspace!),
+    enabled: enabled && Boolean(workspace),
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
 export function useHistory(workspace: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: [KEY, "history", workspace],

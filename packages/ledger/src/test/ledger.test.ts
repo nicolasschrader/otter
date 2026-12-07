@@ -311,7 +311,7 @@ describe("the list", () => {
   it("filters by day, direction and amount, with totals of all that match", () => {
     const { ledger } = imported();
     expect(list(ledger, { direction: "in" }).totals).toEqual([
-      { currency: "EUR", count: 1, inMinor: 3200_00, outMinor: 0 },
+      { currency: "EUR", count: 1, inMinor: 3200_00, outMinor: 0, transfers: 0 },
     ]);
     expect(list(ledger, { from: "2026-01-04", to: "2026-01-27" }).data).toHaveLength(1);
     expect(list(ledger, { max: -5_00 }).data).toHaveLength(1);
@@ -320,6 +320,119 @@ describe("the list", () => {
       inMinor: 3200_00,
       outMinor: -71_10,
     });
+  });
+});
+
+describe("a transfer between two accounts", () => {
+  function twoAccounts() {
+    const made = setup();
+    const { ledger, account } = made;
+    const savings = ledger.createAccount(robin, {
+      name: "Savings",
+      kind: "savings",
+      currency: "EUR",
+      institution: null,
+      number: null,
+      openingMinor: 0,
+    }).data;
+    const send = (accountId: string, key: string, lines: ReturnType<typeof line>[]) =>
+      ledger.importLines(robin, { accountId, name: `${key}.csv`, format: "csv", lines, key });
+    send(account.id, "main-statement", [
+      line("2026-03-02", -300_00, "Transfer to savings"),
+      line("2026-03-06", -50_00, "ATM WITHDRAWAL"),
+      line("2026-03-09", -20_00, "Bookshop"),
+      line("2026-03-28", 3200_00, "Salary"),
+    ]);
+    const arrived = send(savings.id, "savings-statement", [
+      line("2026-03-03", 300_00, "From main account"),
+    ]);
+    const find = (q: string) => list(ledger, { q }).data[0]!;
+    return { ...made, savings, arrived, find };
+  }
+
+  it("is suggested where money left one account as it arrived in another", () => {
+    const { ledger, find } = twoAccounts();
+    expect(ledger.overview().transfersToPair).toBe(1);
+    expect(ledger.suggestedTransfers().map((s) => [s.out.id, s.in.id])).toEqual([
+      [find("transfer to savings").id, find("from main account").id],
+    ]);
+  });
+
+  it("counts as neither spending nor income once paired, and comes apart again", () => {
+    const { ledger, find } = twoAccounts();
+    const out = find("transfer to savings");
+    const into = find("from main account");
+    const done = ledger.pairTransfers(robin, [[out.id, into.id]]);
+    expect(ledger.entry(out.id).pairedWith).toBe(into.id);
+    expect(ledger.entry(into.id).pairedWith).toBe(out.id);
+    expect(list(ledger).totals).toEqual([
+      { currency: "EUR", count: 5, inMinor: 3200_00, outMinor: -70_00, transfers: 2 },
+    ]);
+    expect(ledger.overview()).toMatchObject({ uncategorized: 3, transfersToPair: 0 });
+    expect(list(ledger, { transfers: "only" }).data).toHaveLength(2);
+    expect(list(ledger, { transfers: "hide" }).data).toHaveLength(3);
+    expect(() => ledger.pairTransfers(robin, [[out.id, find("salary").id]])).toThrow(
+      "one side of one transfer",
+    );
+
+    ledger.undo(robin, done.batch!);
+    expect(ledger.entry(out.id).pairedWith).toBeNull();
+    ledger.pairTransfers(robin, [[out.id, into.id]]);
+    ledger.unpairTransfer(robin, into.id);
+    expect(ledger.entry(out.id).pairedWith).toBeNull();
+    expect(ledger.overview().transfersToPair).toBe(1);
+  });
+
+  it("refuses what isn't one: the same account, the same direction, amounts that differ", () => {
+    const { ledger, find } = twoAccounts();
+    const pair = (a: string, b: string) => () =>
+      ledger.pairTransfers(robin, [[find(a).id, find(b).id]]);
+    expect(pair("atm", "bookshop")).toThrow("between two accounts");
+    expect(pair("bookshop", "from main account")).toThrow("leaves one account as it arrives");
+  });
+
+  it("is whole only while both sides are there", () => {
+    const { ledger, find, arrived } = twoAccounts();
+    const out = find("transfer to savings");
+    ledger.pairTransfers(robin, [[out.id, find("from main account").id]]);
+    const undone = ledger.undo(robin, arrived.batch!);
+    expect(ledger.entry(out.id).pairedWith).toBeNull();
+    expect(list(ledger).totals[0]).toMatchObject({ outMinor: -370_00, transfers: 0 });
+    ledger.undo(robin, undone.batch!);
+    expect(ledger.entry(out.id).pairedWith).not.toBeNull();
+  });
+
+  it("gets its other side by hand where an account has no statements, as one change", () => {
+    const { ledger, find } = twoAccounts();
+    const wallet = ledger.createAccount(robin, {
+      name: "Wallet",
+      kind: "cash",
+      currency: "EUR",
+      institution: null,
+      number: null,
+      openingMinor: 0,
+    }).data;
+    const atm = find("atm withdrawal");
+    const done = ledger.addCounterpart(robin, atm.id, wallet.id);
+    expect(done.data).toMatchObject({
+      accountId: wallet.id,
+      amountMinor: 50_00,
+      description: "From Main",
+      source: "manual",
+      pairedWith: atm.id,
+    });
+    expect(ledger.accounts().find((a) => a.id === wallet.id)!.balanceMinor).toBe(50_00);
+    expect(ledger.history(1)[0]!.summary).toBe("Recorded a transfer to Wallet");
+
+    // Deleting the cash side leaves the withdrawal an entry of its own.
+    ledger.removeEntry(robin, done.data.id);
+    expect(ledger.entry(atm.id).pairedWith).toBeNull();
+    ledger.undo(robin, ledger.history(1)[0]!.batch);
+    expect(ledger.entry(atm.id).pairedWith).toBe(done.data.id);
+
+    ledger.undo(robin, done.batch!);
+    expect(() => ledger.entry(done.data.id)).toThrow("isn't there");
+    expect(ledger.entry(atm.id).pairedWith).toBeNull();
   });
 });
 

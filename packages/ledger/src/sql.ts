@@ -112,6 +112,10 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     `CREATE INDEX ledger_changes_by_batch ON ledger_changes (batch)`,
     `CREATE INDEX ledger_changes_by_target ON ledger_changes (target)`,
   ],
+  [
+    `ALTER TABLE ledger_layer ADD COLUMN paired_with TEXT`,
+    `CREATE INDEX ledger_lines_by_amount ON ledger_lines (amount_minor, booked_on)`,
+  ],
 ];
 
 /**

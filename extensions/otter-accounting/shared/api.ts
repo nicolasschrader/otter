@@ -19,6 +19,7 @@ import type {
   ImportRequest,
   LayerPatch,
   Overview,
+  TransferSuggestion,
   UpdateAccount,
   UpdateCategory,
   Workspace,
@@ -39,6 +40,7 @@ export type {
   ImportPreview,
   LayerPatch,
   Overview,
+  TransferSuggestion,
   Workspace,
 };
 
@@ -114,6 +116,18 @@ export const accountingApi = {
   ): Promise<ImportPreview> => call("previewImport", { workspace, input }),
   importLines: (workspace: string, input: ImportRequest): Promise<ApiChanged<Import>> =>
     call("importLines", { workspace, input }),
+
+  /** Entries that look like the two sides of one transfer, not yet paired. */
+  transfers: (workspace: string): Promise<TransferSuggestion[]> => call("transfers", { workspace }),
+  pairTransfers: (
+    workspace: string,
+    pairs: [string, string][],
+  ): Promise<ApiChanged<{ paired: number }>> => call("pairTransfers", { workspace, pairs }),
+  unpairTransfer: (workspace: string, id: string): Promise<ApiChanged<null>> =>
+    call("unpairTransfer", { workspace, id }),
+  /** Adds an entry's other side by hand in `accountId` (a wallet has no statement) and pairs them. */
+  addCounterpart: (workspace: string, id: string, accountId: string): Promise<ApiChanged<Entry>> =>
+    call("addCounterpart", { workspace, id, accountId }),
 
   undo: (
     workspace: string,

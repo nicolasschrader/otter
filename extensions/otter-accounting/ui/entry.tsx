@@ -3,7 +3,22 @@ import { DraftInput, Input } from "@otter/ui/components/input";
 import { Textarea } from "@otter/ui/components/textarea";
 import { HintTooltip } from "@otter/ui/components/tooltip";
 import { cn } from "@otter/ui/lib/utils";
-import { ChevronDownIcon, PlusIcon, SplitIcon, XIcon } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@otter/ui/components/dropdown-menu";
+import {
+  ArrowLeftRightIcon,
+  ChevronDownIcon,
+  PlusIcon,
+  SplitIcon,
+  WalletIcon,
+  XIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -14,8 +29,8 @@ import {
   type LayerPatch,
   type Workspace,
 } from "../shared/api";
-import { categoryLabel, longDay } from "../shared/filters";
-import { errorText, useEntry } from "../shared/hooks";
+import { categoryLabel, longDay, shortDay } from "../shared/filters";
+import { errorText, useEntry, useTransfers } from "../shared/hooks";
 import { editableMoney, formatMoney, parseMoney } from "../shared/money";
 import { openDialog, useChange } from "./actions";
 import { CategoryPicker } from "./category-picker";
@@ -30,12 +45,14 @@ export function EntryPanel({
   accounts,
   categories,
   onClose,
+  onOpen,
 }: {
   workspace: Workspace;
   id: string;
   accounts: Account[];
   categories: Category[];
   onClose: () => void;
+  onOpen: (id: string) => void;
 }) {
   const entry = useEntry(workspace.id, id);
   return (
@@ -59,6 +76,7 @@ export function EntryPanel({
           accounts={accounts}
           categories={categories}
           onGone={onClose}
+          onOpen={onOpen}
         />
       ) : (
         <p className="px-4 py-6 text-sm text-muted-foreground">
@@ -75,12 +93,14 @@ function Detail({
   accounts,
   categories,
   onGone,
+  onOpen,
 }: {
   workspace: Workspace;
   entry: EntryDetail;
   accounts: Account[];
   categories: Category[];
   onGone: () => void;
+  onOpen: (id: string) => void;
 }) {
   const change = useChange(workspace.id);
   const writable = workspace.role !== "viewer";
@@ -114,50 +134,66 @@ function Detail({
             onCommit={(merchant) => set({ merchant: merchant || null }, "Merchant saved")}
           />
         </Labeled>
-        <Labeled label="Category">
-          {entry.splits.length || splitting ? (
-            <Splits
+        {entry.pairedWith ? (
+          <Labeled label="Transfer">
+            <PairedWith
+              workspace={workspace}
               entry={entry}
-              categories={categories}
-              writable={writable}
-              onSave={(splits) => {
-                setSplitting(false);
-                set({ splits }, splits.length ? "Split saved" : "Split removed");
-              }}
-              onCancel={() => setSplitting(false)}
+              other={entry.pairedWith}
+              accounts={accounts}
+              onOpen={onOpen}
             />
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <CategoryPicker
+          </Labeled>
+        ) : null}
+        {entry.pairedWith && !entry.categoryId && !entry.splits.length ? null : (
+          <Labeled label="Category">
+            {entry.splits.length || splitting ? (
+              <Splits
+                entry={entry}
                 categories={categories}
-                value={entry.categoryId}
-                none="No category"
-                onPick={(categoryId) =>
-                  set(
-                    { categoryId },
-                    categoryId
-                      ? `Categorized as ${categoryLabel(categories, categoryId)}`
-                      : "Category cleared",
-                  )
-                }
-              >
-                <Button size="sm" disabled={!writable} className="min-w-0 flex-1 justify-between">
-                  <span className="truncate">
-                    {categoryLabel(categories, entry.categoryId) ?? "Choose a category"}
-                  </span>
-                  <ChevronDownIcon />
-                </Button>
-              </CategoryPicker>
-              {writable ? (
-                <HintTooltip label="Split across categories">
-                  <IconButton label="Split across categories" onClick={() => setSplitting(true)}>
-                    <SplitIcon />
-                  </IconButton>
-                </HintTooltip>
-              ) : null}
-            </div>
-          )}
-        </Labeled>
+                writable={writable}
+                onSave={(splits) => {
+                  setSplitting(false);
+                  set({ splits }, splits.length ? "Split saved" : "Split removed");
+                }}
+                onCancel={() => setSplitting(false)}
+              />
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <CategoryPicker
+                  categories={categories}
+                  value={entry.categoryId}
+                  none="No category"
+                  onPick={(categoryId) =>
+                    set(
+                      { categoryId },
+                      categoryId
+                        ? `Categorized as ${categoryLabel(categories, categoryId)}`
+                        : "Category cleared",
+                    )
+                  }
+                >
+                  <Button size="sm" disabled={!writable} className="min-w-0 flex-1 justify-between">
+                    <span className="truncate">
+                      {categoryLabel(categories, entry.categoryId) ?? "Choose a category"}
+                    </span>
+                    <ChevronDownIcon />
+                  </Button>
+                </CategoryPicker>
+                {writable ? (
+                  <HintTooltip label="Split across categories">
+                    <IconButton label="Split across categories" onClick={() => setSplitting(true)}>
+                      <SplitIcon />
+                    </IconButton>
+                  </HintTooltip>
+                ) : null}
+              </div>
+            )}
+          </Labeled>
+        )}
+        {writable && !entry.pairedWith ? (
+          <TransferMenu workspace={workspace} entry={entry} accounts={accounts} />
+        ) : null}
         <Labeled label="Note">
           <Note
             value={entry.note}
@@ -248,13 +284,131 @@ function Detail({
   );
 }
 
+/** The other side of a transfer: where the money went, or came from. */
+function PairedWith({
+  workspace,
+  entry,
+  other,
+  accounts,
+  onOpen,
+}: {
+  workspace: Workspace;
+  entry: EntryDetail;
+  other: string;
+  accounts: Account[];
+  onOpen: (id: string) => void;
+}) {
+  const side = useEntry(workspace.id, other).data;
+  const change = useChange(workspace.id);
+  const account = accounts.find((a) => a.id === side?.accountId);
+  return (
+    <div className="flex items-center gap-1.5">
+      <Button size="sm" className="min-w-0 flex-1 justify-start" onClick={() => onOpen(other)}>
+        <ArrowLeftRightIcon />
+        <span className="truncate">
+          {entry.amountMinor < 0 ? "To" : "From"} {account?.name ?? "another account"}
+          {side ? `, ${shortDay(side.bookedOn)}` : ""}
+        </span>
+      </Button>
+      {workspace.role === "viewer" ? null : (
+        <Button
+          size="sm"
+          variant="ghost-muted"
+          onClick={() =>
+            void change(
+              () => accountingApi.unpairTransfer(workspace.id, entry.id),
+              "Transfer unpaired",
+            )
+          }
+        >
+          Unpair
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Says an entry only moved money: pairs it with the entry that looks like its other side, or
+ * adds that side by hand to a cash account, which has no statement to bring it.
+ */
+function TransferMenu({
+  workspace,
+  entry,
+  accounts,
+}: {
+  workspace: Workspace;
+  entry: EntryDetail;
+  accounts: Account[];
+}) {
+  const change = useChange(workspace.id);
+  const match = (useTransfers(workspace.id, true).data ?? []).find(
+    (t) => t.out.id === entry.id || t.in.id === entry.id,
+  );
+  const other = match ? (match.out.id === entry.id ? match.in : match.out) : null;
+  const out = entry.amountMinor < 0;
+  const wallets = accounts.filter(
+    (a) =>
+      a.kind === "cash" && !a.archived && a.id !== entry.accountId && a.currency === entry.currency,
+  );
+  if (!other && !wallets.length) return null;
+  const name = (id: string) => accounts.find((a) => a.id === id)?.name ?? "another account";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button size="xs" variant="ghost-muted" className="self-start" />}
+      >
+        <ArrowLeftRightIcon />
+        It's a transfer…
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-64">
+        {other ? (
+          <DropdownMenuItem
+            icon={<ArrowLeftRightIcon />}
+            onClick={() =>
+              void change(
+                () =>
+                  accountingApi.pairTransfers(workspace.id, [
+                    out ? [entry.id, other.id] : [other.id, entry.id],
+                  ]),
+                "Transfer paired",
+              )
+            }
+          >
+            {out ? "To" : "From"} {name(other.accountId)}, {shortDay(other.bookedOn)}
+          </DropdownMenuItem>
+        ) : null}
+        {other && wallets.length ? <DropdownMenuSeparator /> : null}
+        {wallets.length ? (
+          <DropdownMenuLabel>{out ? "Cash, put in" : "Cash, taken from"}</DropdownMenuLabel>
+        ) : null}
+        {wallets.map((wallet) => (
+          <DropdownMenuItem
+            key={wallet.id}
+            icon={<WalletIcon />}
+            onClick={() =>
+              void change(
+                () => accountingApi.addCounterpart(workspace.id, entry.id, wallet.id),
+                `Recorded in ${wallet.name}`,
+              )
+            }
+          >
+            {wallet.name}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** One step of an entry's history, in words. */
 function describe(step: EntryDetail["history"][number], categories: Category[]): string {
   const undo = step.undoes ? " (undo)" : "";
   if (step.kind === "line")
     return `${step.before === null ? "Added" : step.after === null ? "Deleted" : "Edited"}${undo}`;
-  const after = (step.after ?? {}) as LayerPatch;
+  const after = (step.after ?? {}) as LayerPatch & { pairedWith?: string | null };
   const parts: string[] = [];
+  if ("pairedWith" in after) parts.push(after.pairedWith ? "paired as a transfer" : "unpaired");
   if (after.splits?.length) parts.push(`split in ${after.splits.length}`);
   else if ("categoryId" in after)
     parts.push(

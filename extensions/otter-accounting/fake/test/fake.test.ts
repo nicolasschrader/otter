@@ -68,6 +68,9 @@ describe("the made-up Otter Accounting", () => {
       ["Wallet", "cash"],
     ]);
     expect(personal.uncategorized).toBeGreaterThan(0);
+    expect(personal.transfersToPair).toBeGreaterThan(0);
+    const paired = await accounting.entries(PERSONAL, { transfers: "only", limit: 1 });
+    expect(paired.totals[0]!.transfers).toBeGreaterThan(20);
     const holding = await accounting.overview("ws-holding");
     expect(holding.accounts.map((a) => a.institution)).toEqual(["KBC"]);
   });

@@ -52,6 +52,9 @@ All under `/api/v1`, with `Authorization: Bearer <session>`:
 | `GET, PATCH, DELETE …/entries/:id`         | one entry with its history; a manual entry's own facts       |
 | `POST …/imports/preview`, `POST …/imports` | which lines the ledger already holds; add the rest (`key`)   |
 | `GET …/imports`, `GET …/history`           | imports; batches, newest first                               |
+| `GET, POST …/transfers`                    | entries that look like one transfer; pair them               |
+| `DELETE …/transfers/:id`                   | unpair                                                       |
+| `POST …/transfers/counterpart`             | add an entry's other side to an account and pair them        |
 | `POST …/undo`                              | reverse a batch                                              |
 | `GET …/changes?since=`                     | the change log                                               |
 | `GET …/export?format=csv\|json`            | the entries a filter matches; or the whole workspace         |
