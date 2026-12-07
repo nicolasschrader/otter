@@ -322,6 +322,27 @@ const NODE_BROWSER_UNSUPPORTED =
 
 const EXISTING_CHROME_BROWSER_UNSUPPORTED =
   "Live view isn't available for an existing Chrome session.";
+const PLAYWRIGHT_BROWSER_UNSUPPORTED =
+  "Live view isn't available because Playwright isn't installed on this OpenClaw gateway.";
+const GENERIC_BROWSER_UNSUPPORTED = "Live view isn't available for this browser session.";
+
+function screencastUnsupportedReason(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const err = error as { details?: unknown; cause?: unknown };
+  if (err.details && typeof err.details === "object") {
+    const reason = (err.details as { reason?: unknown }).reason;
+    if (typeof reason === "string" && reason.trim()) return reason.trim();
+  }
+  return err.cause !== undefined ? screencastUnsupportedReason(err.cause) : undefined;
+}
+
+function screencastUnsupportedMessage(error: unknown): string {
+  const reason = screencastUnsupportedReason(error);
+  const text = `${reason ?? ""} ${String(error ?? "")}`;
+  if (/playwright/i.test(text)) return PLAYWRIGHT_BROWSER_UNSUPPORTED;
+  if (/existing|chrome|attach/i.test(text)) return EXISTING_CHROME_BROWSER_UNSUPPORTED;
+  return GENERIC_BROWSER_UNSUPPORTED;
+}
 
 function isScreencastUnsupported(error: unknown): boolean {
   if (!error) return false;
@@ -439,14 +460,22 @@ function browserToolCallOf(part: Record<string, unknown>):
   )
     ?.trim()
     .toLowerCase();
+  const rawRequestKind = (args?.request as Record<string, unknown> | undefined)?.kind;
+  const requestKind = isNonEmptyString(rawRequestKind)
+    ? rawRequestKind.trim().toLowerCase()
+    : undefined;
+  const closesTab = Boolean(
+    (action && CLOSE_BROWSER_ACTIONS.has(action)) || (action === "act" && requestKind === "close"),
+  );
+  const changesTab = Boolean(closesTab || (action && TAB_CHANGING_BROWSER_ACTIONS.has(action)));
   return {
     target: isNodeBrowserTarget(args?.target, args?.node) ? "node" : "host",
     url,
     callId: isNonEmptyString(part.id) ? part.id : undefined,
     targetId: isNonEmptyString(args?.targetId) ? args.targetId : undefined,
     profile: isNonEmptyString(args?.profile) ? args.profile : undefined,
-    changesTab: Boolean(action && TAB_CHANGING_BROWSER_ACTIONS.has(action)),
-    closesTab: Boolean(action && CLOSE_BROWSER_ACTIONS.has(action)),
+    changesTab,
+    closesTab,
   };
 }
 
@@ -832,9 +861,16 @@ export function sessionBrowserTargetOf(rows: Record<string, unknown>[]): Session
     }
 
     if (matched?.closesTab && matched.target === "host" && !isToolResultError(row)) {
+      const resultTargetId = isNonEmptyString(
+        (row.details as { targetId?: unknown } | undefined)?.targetId,
+      )
+        ? ((row.details as { targetId: string }).targetId as string)
+        : typeof tab?.targetId === "string" && !isNodeTab
+          ? tab.targetId
+          : undefined;
       const closedId =
+        resultTargetId ??
         matched.targetId ??
-        (typeof tab?.targetId === "string" && !isNodeTab ? tab.targetId : undefined) ??
         (matched.profile
           ? openHostTabs.findLast((t) => t.profile === matched.profile)?.targetId
           : undefined) ??
@@ -850,9 +886,12 @@ export function sessionBrowserTargetOf(rows: Record<string, unknown>[]): Session
       continue;
     }
 
-    if (isNodeTab) {
+    if (isNodeTab || (!tab && matched?.target === "node")) {
       markBatchResolved(i, matched);
-      latestResolved = { kind: "node", url: typeof tab?.url === "string" ? tab.url : undefined };
+      latestResolved = {
+        kind: "node",
+        url: typeof tab?.url === "string" ? tab.url : matched?.url,
+      };
       continue;
     }
 
@@ -3393,7 +3432,7 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       }
       if (target.kind !== "host") return null;
       if (target.targetId === except) return { targetId: target.targetId, url: null };
-      let screencastUnsupported = false;
+      let screencastUnsupported: string | undefined;
       const view = await g.client
         .request<{ wsPath: string; targetId?: string; url?: string }>("browser.request", {
           method: "POST",
@@ -3404,7 +3443,7 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         })
         .catch((error: unknown) => {
           if (isScreencastUnsupported(error)) {
-            screencastUnsupported = true;
+            screencastUnsupported = screencastUnsupportedMessage(error);
             return null;
           }
           // Its tabs are cleaned up after a while, or the browser was stopped.
@@ -3416,7 +3455,7 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
           url: null,
           page: target.url,
           profile: target.profile,
-          unsupported: EXISTING_CHROME_BROWSER_UNSUPPORTED,
+          unsupported: screencastUnsupported,
         } satisfies BrowserView;
       }
       if (!view) return null;

@@ -1441,19 +1441,36 @@ describe("an OpenClaw chat's browser", () => {
     expect(browserCalls).toHaveLength(1);
   });
 
-  it("returns a terminal unsupported view when /screencast rejects with SCREENCAST_UNSUPPORTED (S22)", async () => {
-    const errors = [
-      new GatewayProtocolRequestError({
-        message: "Screencast not supported",
-        details: { code: "SCREENCAST_UNSUPPORTED" },
-      }),
-      new GatewayProtocolRequestError({
-        message: "Unsupported",
-        code: "SCREENCAST_UNSUPPORTED",
-      }),
-      new Error("SCREENCAST_UNSUPPORTED: existing Chrome session"),
+  it("returns a terminal unsupported view with reason-specific copy when /screencast rejects with SCREENCAST_UNSUPPORTED (S22/S25)", async () => {
+    const cases: Array<{ error: unknown; expected: string }> = [
+      {
+        error: new GatewayProtocolRequestError({
+          message: "Screencast not supported",
+          details: { code: "SCREENCAST_UNSUPPORTED", reason: "existing_session" },
+        }),
+        expected: "Live view isn't available for an existing Chrome session.",
+      },
+      {
+        error: new GatewayProtocolRequestError({
+          message: "Screencast not supported",
+          details: { code: "SCREENCAST_UNSUPPORTED", reason: "playwright_missing" },
+        }),
+        expected:
+          "Live view isn't available because Playwright isn't installed on this OpenClaw gateway.",
+      },
+      {
+        error: new GatewayProtocolRequestError({
+          message: "Unsupported",
+          code: "SCREENCAST_UNSUPPORTED",
+        }),
+        expected: "Live view isn't available for this browser session.",
+      },
+      {
+        error: new Error("SCREENCAST_UNSUPPORTED: existing Chrome session"),
+        expected: "Live view isn't available for an existing Chrome session.",
+      },
     ];
-    for (const error of errors) {
+    for (const { error, expected } of cases) {
       gateway((method) => {
         if (method === "chat.history") {
           return {
@@ -1482,7 +1499,7 @@ describe("an OpenClaw chat's browser", () => {
         url: null,
         page: "https://existing-chrome.example",
         profile: "chrome-existing",
-        unsupported: "Live view isn't available for an existing Chrome session.",
+        unsupported: expected,
       });
     }
   });

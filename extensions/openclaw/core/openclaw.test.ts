@@ -301,6 +301,67 @@ describe("OpenClaw", () => {
         closeOk("c-close-b"),
       ]),
     ).toEqual({ kind: "host", targetId: "a", profile: "openclaw", url: "https://a" });
+    // S23: Targetless close whose result reports details.targetId removes the reported tab (A), keeping B.
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        tab("b", "host"),
+        closeCall("c-close-result", "close"),
+        {
+          role: "toolResult",
+          toolCallId: "c-close-result",
+          toolName: "browser",
+          details: { targetId: "a" },
+        },
+      ]),
+    ).toEqual({ kind: "host", targetId: "b", profile: "openclaw", url: "https://b" });
+    // S23: Nested `act` with `request.kind: "close"` also retires the closed tab.
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        tab("b", "host"),
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "c-act-close",
+              name: "browser",
+              arguments: {
+                action: "act",
+                target: "host",
+                targetId: "b",
+                request: { kind: "close" },
+              },
+            },
+          ],
+        },
+        closeOk("c-act-close"),
+      ]),
+    ).toEqual({ kind: "host", targetId: "a", profile: "openclaw", url: "https://a" });
+    // S24: Completed node `tabs` call without details.browserTab keeps node routing instead of older host tab.
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "c-node-tabs",
+              name: "browser",
+              arguments: { action: "tabs", target: "node" },
+            },
+          ],
+        },
+        {
+          role: "toolResult",
+          toolCallId: "c-node-tabs",
+          toolName: "browser",
+          details: { tabs: [{ targetId: "node-1" }] },
+        },
+      ]),
+    ).toEqual({ kind: "node", url: undefined });
     // Omitted targetId close closes the most recent open tab (B), then closing again closes A.
     expect(
       sessionBrowserTargetOf([
