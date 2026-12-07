@@ -12,16 +12,25 @@ export class MessageGone extends Error {
   }
 }
 
-const movedTo = new Map<string, string>();
+const movedTo = new Map<string, Map<string, string>>();
 
-export function rememberMove(fromId: string, toId: string): void {
-  movedTo.set(fromId, toId);
+export function rememberMove(accountId: string, fromId: string, toId: string): void {
+  if (fromId === toId) return;
+  let moves = movedTo.get(accountId);
+  if (!moves) movedTo.set(accountId, (moves = new Map()));
+  moves.set(fromId, toId);
 }
 
-export function currentId(id: string): string {
+export function currentId(accountId: string, id: string): string {
+  const moves = movedTo.get(accountId);
+  if (!moves) return id;
   let current = id;
-  for (let hops = 0; movedTo.has(current) && hops < 10; hops++) current = movedTo.get(current)!;
+  for (let hops = 0; moves.has(current) && hops < 10; hops++) current = moves.get(current)!;
   return current;
+}
+
+export function forgetMoves(accountId: string): void {
+  movedTo.delete(accountId);
 }
 
 async function fetchOne(
@@ -30,7 +39,7 @@ async function fetchOne(
   query: FetchQuery,
   opened?: Opened,
 ): Promise<{ folder: Folder; message: FetchedMessage; uidValidity: number }> {
-  const ref = parseMessageId(currentId(id));
+  const ref = parseMessageId(currentId(accountId, id));
   try {
     return await inFolder(
       accountId,
@@ -52,7 +61,7 @@ async function fetchOne(
 
 export async function getSummaries(accountId: string, ids: string[]): Promise<MessageSummary[]> {
   const summaries: MessageSummary[] = [];
-  for (const [path, refs] of byFolder(ids.map(currentId))) {
+  for (const [path, refs] of byFolder(ids.map((id) => currentId(accountId, id)))) {
     await inFolder(accountId, path, async (client, mailbox) => {
       const folder = (await foldersOf(accountId, client)).get(path);
       const uids = refs.filter((r) => r.uidValidity === mailbox.uidValidity).map((r) => r.uid);

@@ -4,10 +4,26 @@ import { setPlatform, type Platform } from "../../platform.ts";
 import { closeImap, withImap } from "./connection.ts";
 
 const clients: { isOpen: boolean; close: () => void }[] = [];
+let nextConnect:
+  | ((
+      options: { signal?: AbortSignal },
+      signal?: AbortSignal,
+    ) => Promise<{
+      isOpen: boolean;
+      enable: (exts: string[], signal?: AbortSignal) => Promise<void>;
+      logout: () => Promise<void>;
+      close: () => void;
+    }>)
+  | null = null;
 
 vi.mock("../../protocols/index.ts", async (actual) => ({
   ...(await actual<object>()),
-  connectImap: async () => {
+  connectImap: async (options: { signal?: AbortSignal }, signal?: AbortSignal) => {
+    if (nextConnect) {
+      const hook = nextConnect;
+      nextConnect = null;
+      return hook(options, signal);
+    }
     const client = {
       isOpen: true,
       enable: async () => {},
@@ -34,6 +50,7 @@ let resume: () => void;
 
 beforeEach(() => {
   clients.length = 0;
+  nextConnect = null;
   setPlatform({
     asyncContext: () => ({
       run: (_value: unknown, fn: () => unknown) => fn(),
@@ -120,5 +137,38 @@ describe("an IMAP account's command connection", () => {
     expect(retryResult).toBe("ok");
     expect(clients).toHaveLength(2);
     expect(clients[1]!.isOpen).toBe(true);
+  });
+
+  it("threads abort signal into connectImap and closes socket immediately when enable stalls", async () => {
+    let seenSignal: AbortSignal | undefined;
+    let enableSignal: AbortSignal | undefined;
+    nextConnect = async (options, signal) => {
+      seenSignal = signal ?? options.signal;
+      const client = {
+        isOpen: true,
+        enable: (_exts: string[], sig?: AbortSignal) => {
+          enableSignal = sig;
+          return new Promise<void>(() => {});
+        },
+        logout: async () => client.close(),
+        close: () => void (client.isOpen = false),
+      };
+      clients.push(client);
+      return client;
+    };
+
+    const deadline = new AbortController();
+    const opening = withImap(ME, async () => "never", {
+      opened: { signal: deadline.signal, mark: () => {} },
+    });
+    await settle();
+    expect(seenSignal).toBe(deadline.signal);
+    expect(enableSignal).toBe(deadline.signal);
+    expect(clients).toHaveLength(1);
+    expect(clients[0]!.isOpen).toBe(true);
+
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(opening).rejects.toThrow("timed out");
+    expect(clients[0]!.isOpen).toBe(false);
   });
 });

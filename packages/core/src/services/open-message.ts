@@ -59,7 +59,7 @@ async function download(accountId: string, messageId: string): Promise<MessageDe
     outcome = deadline.signal.aborted ? "timedOut" : (provider.errorKind(err) ?? "failed");
     throw err;
   } finally {
-    deadline.done();
+    deadline.abort();
     const ms = Date.now() - startedAt;
     if ((outcome !== "ok" && outcome !== "gone") || ms > SLOW_MS) {
       logger.info("mail", `opening a message: ${outcome}`, { provider: provider.kind, ms, steps });

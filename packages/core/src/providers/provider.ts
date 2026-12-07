@@ -189,6 +189,8 @@ export interface MailProvider {
   watch?(accountId: string, onChange: () => void): () => void;
 
   listLabels(accountId: string): Promise<MailLabel[]>;
+  /** Resolves a message's current id when moves change ids (IMAP). */
+  currentMessageId?(accountId: string, messageId: string): string;
   getSummaries(accountId: string, messageIds: string[]): Promise<MessageSummary[]>;
   getMessage(accountId: string, messageId: string, opened?: Opened): Promise<MessageDetail>;
   getThread?(accountId: string, threadId: string): Promise<MessageDetail[]>;

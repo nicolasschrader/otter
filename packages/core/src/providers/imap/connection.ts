@@ -79,15 +79,39 @@ export function tagFailure(err: unknown, host: string, user: string): unknown {
   return err;
 }
 
-export async function openImap(accountId: string): Promise<ImapClient> {
+export async function openImap(accountId: string, signal?: AbortSignal): Promise<ImapClient> {
+  throwIfAborted(signal);
   const access = await accessFor(accountId);
+  throwIfAborted(signal);
+  let client: ImapClient | null = null;
+  const onAbort = () => client?.close();
+  signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    const client = await connectImap(imapOptions(access));
-    await client.enable(["CONDSTORE", "QRESYNC"]);
+    const options = imapOptions(access);
+    client = await connectImap(signal ? { ...options, signal } : options, signal);
+    throwIfAborted(signal);
+    const enabling = client.enable(["CONDSTORE", "QRESYNC"], signal);
+    if (signal) {
+      void enabling.catch(() => {});
+      await Promise.race([
+        enabling,
+        whenAborted(signal).catch((err) => {
+          client?.close();
+          throw err;
+        }),
+      ]);
+    } else {
+      await enabling;
+    }
+    throwIfAborted(signal);
     return client;
   } catch (err) {
+    client?.close();
+    if (signal?.aborted) throw signal.reason ?? err;
     noteSignInFailure(accountId, access, err);
     throw tagFailure(err, access.settings.imap.host, access.settings.username);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -187,7 +211,7 @@ export async function withImap<T>(
   signal?.addEventListener("abort", onAbort, { once: true });
   const openWithSignal = async () => {
     throwIfAborted(signal);
-    const opening = openImap(accountId);
+    const opening = openImap(accountId, signal);
     const client = signal
       ? await Promise.race([
           opening,

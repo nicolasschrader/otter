@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { setPlatform, type Platform } from "../../platform.ts";
-import { errorKind, forgetGraph, graph, GraphError, tier } from "./graph.ts";
+import { errorKind, forgetGraph, graph, graphBatch, GraphError, tier } from "./graph.ts";
 
 const ME = "me@contoso.test";
 let lane: unknown;
@@ -36,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   forgetGraph(ME);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -157,6 +158,41 @@ describe("Graph's requests in flight", () => {
     await settle();
     expect(pending).toHaveLength(4);
     for (const p of pending) p.answer();
+  });
+
+  it("aborts a /$batch inner 429 Retry-After sleep immediately without leaving dangling timers", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            responses: [
+              {
+                id: "0",
+                status: 429,
+                headers: { "Retry-After": "60" },
+                body: { error: { code: "ApplicationThrottled", message: "Too many requests" } },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const deadline = new AbortController();
+    const running = graphBatch(ME, [{ method: "GET", url: "/me/mailFolders/inbox?$select=id" }], {
+      opened: { signal: deadline.signal, mark: () => {} },
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(running).rejects.toThrow("timed out");
+    expect(vi.getTimerCount()).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

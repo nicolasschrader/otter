@@ -55,6 +55,7 @@ export const imapProvider: MailProvider = {
   async removeAccount(accountId) {
     closeImap(accountId);
     forgetFolders(accountId);
+    reads.forgetMoves(accountId);
   },
 
   sync: syncImap,
@@ -67,6 +68,7 @@ export const imapProvider: MailProvider = {
   watch: watchInbox,
 
   listLabels: readLabels,
+  currentMessageId: reads.currentId,
   getSummaries: reads.getSummaries,
   getMessage: reads.getMessage,
   fetchAttachment: reads.fetchAttachment,

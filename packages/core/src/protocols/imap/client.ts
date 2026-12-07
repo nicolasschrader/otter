@@ -8,6 +8,7 @@
 
 import { utf8Encode } from "../../bytes.ts";
 import type { ByteStream } from "../../platform.ts";
+import { throwIfAborted, whenAborted } from "../../pool.ts";
 import {
   DEFAULT_TIMEOUT_MS,
   errorText,
@@ -159,19 +160,44 @@ type CommandOptions = {
 
 type CommandResult = { tagged: ImapResponse; untagged: ImapResponse[] };
 
-export async function connectImap(options: ImapOptions): Promise<ImapClient> {
+export async function connectImap(options: ImapOptions, signal?: AbortSignal): Promise<ImapClient> {
+  const abortSignal = signal ?? options.signal;
+  throwIfAborted(abortSignal);
   let stream: ByteStream;
   try {
-    stream = await openStream(options);
+    stream = await openStream(abortSignal ? { ...options, signal: abortSignal } : options);
   } catch (err) {
+    if (abortSignal?.aborted) throw abortSignal.reason ?? err;
     throw asImapError(err);
   }
   const client = new ImapClient(stream, options);
+  const onAbort = () => client.close();
+  if (abortSignal?.aborted) {
+    client.close();
+    throwIfAborted(abortSignal);
+  }
+  abortSignal?.addEventListener("abort", onAbort, { once: true });
   try {
-    await client.start();
+    const starting = client.start();
+    if (abortSignal) {
+      void starting.catch(() => {});
+      await Promise.race([
+        starting,
+        whenAborted(abortSignal).catch((err) => {
+          client.close();
+          throw err;
+        }),
+      ]);
+    } else {
+      await starting;
+    }
+    throwIfAborted(abortSignal);
   } catch (err) {
     client.close();
+    if (abortSignal?.aborted) throw abortSignal.reason ?? err;
     throw err;
+  } finally {
+    abortSignal?.removeEventListener("abort", onAbort);
   }
   return client;
 }
@@ -285,9 +311,37 @@ export class ImapClient {
     return this.capabilities;
   }
 
-  async enable(extensions: string[]): Promise<Set<string>> {
+  async enable(extensions: string[], signal?: AbortSignal): Promise<Set<string>> {
+    throwIfAborted(signal);
     const wanted = extensions.filter((name) => this.has(name));
-    if (wanted.length > 0 && this.has("ENABLE")) await this.command(["ENABLE", ...wanted]);
+    if (wanted.length > 0 && this.has("ENABLE")) {
+      const onAbort = () => this.close();
+      signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        const running = this.command(["ENABLE", ...wanted]);
+        if (signal) {
+          void running.catch(() => {});
+          await Promise.race([
+            running,
+            whenAborted(signal).catch((err) => {
+              this.close();
+              throw err;
+            }),
+          ]);
+        } else {
+          await running;
+        }
+        throwIfAborted(signal);
+      } catch (err) {
+        if (signal?.aborted) {
+          this.close();
+          throw signal.reason ?? err;
+        }
+        throw err;
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
+      }
+    }
     return this.enabled;
   }
 

@@ -1,6 +1,7 @@
 import type { MailServer } from "@otter/contracts/mail";
 import { toBase64, utf8Encode } from "../bytes.ts";
 import { platform, type ByteStream } from "../platform.ts";
+import { throwIfAborted, whenAborted } from "../pool.ts";
 
 export type MailAuth = { user: string; pass: string } | { user: string; accessToken: string };
 
@@ -11,6 +12,7 @@ export interface ServerOptions extends Omit<MailServer, "security"> {
   auth: MailAuth;
   timeoutMs?: number;
   connect?: Connector;
+  signal?: AbortSignal;
 }
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
@@ -29,9 +31,11 @@ export class MailProtocolError extends Error {
   }
 }
 
-export function openStream(options: ServerOptions): Promise<ByteStream> {
+export async function openStream(options: ServerOptions): Promise<ByteStream> {
+  const { signal } = options;
+  throwIfAborted(signal);
   const connect = options.connect ?? ((host, port, opts) => platform().connect(host, port, opts));
-  return connect(options.host, options.port, { tls: options.security === "tls" }).catch(
+  const opening = connect(options.host, options.port, { tls: options.security === "tls" }).catch(
     (err: unknown) => {
       throw new MailProtocolError(
         `Couldn't connect to ${options.host}:${options.port}: ${errorText(err)}`,
@@ -40,6 +44,22 @@ export function openStream(options: ServerOptions): Promise<ByteStream> {
       );
     },
   );
+  if (!signal) return opening;
+  const stream = await Promise.race([
+    opening,
+    whenAborted(signal).catch((err) => {
+      void opening.then(
+        (s) => s.close(),
+        () => {},
+      );
+      throw err;
+    }),
+  ]);
+  if (signal.aborted) {
+    stream.close();
+    throwIfAborted(signal);
+  }
+  return stream;
 }
 
 export async function readChunk(

@@ -1,5 +1,6 @@
 import { ARCHIVE_LABEL_ID, SNOOZED_LABEL_ID } from "@otter/contracts";
 
+import { throwIfAborted } from "../../pool.ts";
 import * as store from "../../services/mail-store.ts";
 import type { MailLabel } from "../../types.ts";
 import type { Opened } from "../provider.ts";
@@ -141,7 +142,10 @@ export async function readMailbox(accountId: string, opened?: Opened): Promise<M
         accountId,
         "/me/mailFolders/archive?$select=id",
         init,
-      ).catch(() => null);
+      ).catch((err: unknown) => {
+        if (opened?.signal.aborted) throw err;
+        return null;
+      });
       if (archive?.id) wellKnown.archive = archive.id;
     }
     const missing = RECOVERABLE.filter((name) => !known[name]);
@@ -151,7 +155,10 @@ export async function readMailbox(accountId: string, opened?: Opened): Promise<M
         accountId,
         missing.map((name) => ({ method: "GET", url: `/me/mailFolders/${name}?$select=id` })),
         init,
-      ).catch(() => []);
+      ).catch((err: unknown) => {
+        if (opened?.signal.aborted) throw err;
+        return [];
+      });
       missing.forEach((name, i) => {
         const id = ok(answers[i]) ? (answers[i]!.body as { id?: string }).id : undefined;
         if (id) wellKnown[name] = id;
@@ -185,7 +192,7 @@ export async function readMailbox(accountId: string, opened?: Opened): Promise<M
         init,
       );
     } catch (err) {
-      if (!parent || !isAccessDenied(err)) throw err;
+      if (opened?.signal.aborted || !parent || !isAccessDenied(err)) throw err;
       children = lastListed(accountId, previous, parent);
     }
     for (const child of children) {
@@ -219,8 +226,12 @@ export async function readMailbox(accountId: string, opened?: Opened): Promise<M
         accountId,
         "/me/outlook/masterCategories",
         init,
-      ).catch(() => ({ value: [] }))
+      ).catch((err: unknown) => {
+        if (opened?.signal.aborted) throw err;
+        return { value: [] };
+      })
     ).value?.map((c) => ({ name: c.displayName, color: c.color ?? "none" })) ?? [];
+  throwIfAborted(opened?.signal);
 
   const mailbox: Mailbox = { wellKnown, folders, categories };
   mailboxes.set(accountId, mailbox);

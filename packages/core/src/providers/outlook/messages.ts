@@ -10,6 +10,7 @@ import {
   graphBatch,
   graphBytes,
   GraphError,
+  type GraphInit,
   isAccessDenied,
   isNotFound,
   ok,
@@ -191,8 +192,12 @@ export async function getWebLink(accountId: string, id: string): Promise<string 
 }
 
 /** Whole messages, by MIME source; the cache keeps no copy of it, so attachments re-read it. */
-async function source(accountId: string, id: string, opened?: Opened) {
-  return parseMessage(await graphBytes(accountId, `${messagePath(id)}/$value`, { opened }));
+async function source(
+  accountId: string,
+  id: string,
+  init: Pick<GraphInit, "opened" | "signal"> = {},
+) {
+  return parseMessage(await graphBytes(accountId, `${messagePath(id)}/$value`, init));
 }
 
 export async function getMessage(
@@ -204,10 +209,37 @@ export async function getMessage(
   const knownDraft = getMessageLabelIds(accountId, id)?.includes("DRAFT");
   // Keep phase timings scoped to the body (`/$value`) request so quick metadata/folder calls don't mask MIME waits.
   const quiet = opened ? { signal: opened.signal, mark: () => {} } : undefined;
-  let [message, parsed] = await Promise.all([
-    graph<ApiMessage>(accountId, path, { opened: quiet }),
-    knownDraft ? Promise.resolve(null) : source(accountId, id, opened),
-  ]);
+  let message: ApiMessage;
+  let parsed: Awaited<ReturnType<typeof source>> | null;
+  if (knownDraft) {
+    message = await graph<ApiMessage>(accountId, path, { opened: quiet });
+    parsed = null;
+  } else {
+    const parallel = new AbortController();
+    const forward = () => parallel.abort(opened?.signal.reason);
+    if (opened?.signal.aborted) forward();
+    else opened?.signal.addEventListener("abort", forward, { once: true });
+    const cancelSibling = (err: unknown): never => {
+      if (!parallel.signal.aborted) {
+        parallel.abort(new DOMException("Sibling request failed.", "AbortError"));
+      }
+      throw err;
+    };
+    const metaInit: Pick<GraphInit, "opened" | "signal"> = opened
+      ? { opened: { signal: parallel.signal, mark: () => {} } }
+      : { signal: parallel.signal };
+    const mimeInit: Pick<GraphInit, "opened" | "signal"> = opened
+      ? { opened: { signal: parallel.signal, mark: opened.mark } }
+      : { signal: parallel.signal };
+    try {
+      [message, parsed] = await Promise.all([
+        graph<ApiMessage>(accountId, path, metaInit).catch(cancelSibling),
+        source(accountId, id, mimeInit).catch(cancelSibling),
+      ]);
+    } finally {
+      opened?.signal.removeEventListener("abort", forward);
+    }
+  }
   // Graph still reads deleted mail by its immutable id, from Recoverable Items: it's gone.
   if (!(await stillInMailbox(accountId, message.parentFolderId, quiet))) {
     throw new GraphError(404, "ErrorItemNotFound", "Deleted, in Recoverable Items");
@@ -217,7 +249,7 @@ export async function getMessage(
     // draft between the metadata and MIME reads; never claim the newer key
     // for an older body when the composer checks for conflicts.
     for (let attempt = 0; ; attempt++) {
-      parsed = await source(accountId, id, opened);
+      parsed = await source(accountId, id, { opened });
       const latest = await graph<ApiMessage>(accountId, path, { opened: quiet });
       if (latest.changeKey === message.changeKey) {
         message = latest;
@@ -227,7 +259,7 @@ export async function getMessage(
       message = latest;
     }
   }
-  if (!parsed) parsed = await source(accountId, id, opened);
+  if (!parsed) parsed = await source(accountId, id, { opened });
   const summary = toSummary(accountId, message);
   const attachments = parsed.attachments.map((a, i) => ({
     id: String(i),

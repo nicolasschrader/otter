@@ -786,7 +786,8 @@ export function registerMailHandlers(): void {
     const p = params as Record<string, unknown>;
     const accountId = assertString(p?.accountId, "accountId");
     const messageId = assertString(p?.messageId, "messageId");
-    return mailStore.getMessageLabelIds(accountId, messageId);
+    const current = findProvider(accountId)?.currentMessageId?.(accountId, messageId) ?? messageId;
+    return mailStore.getMessageLabelIds(accountId, current);
   });
 
   handle("gmail:getWebLink", async (params: unknown) => {

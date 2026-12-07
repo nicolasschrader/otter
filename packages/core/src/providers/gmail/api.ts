@@ -15,7 +15,13 @@ import {
 } from "../../google.ts";
 import { logger } from "../../logger.ts";
 import { platform } from "../../platform.ts";
-import { mapPool, requestTimeout, throwIfAborted } from "../../pool.ts";
+import {
+  mapPool,
+  requestTimeout,
+  sleepAbortable,
+  throwIfAborted,
+  whenAborted,
+} from "../../pool.ts";
 import { getAccount } from "../../services/account-store.ts";
 import {
   buildMime,
@@ -53,8 +59,6 @@ const FOREGROUND_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000, 30_000];
 const BACKGROUND_MAX_RETRIES = 6;
 const BACKGROUND_TRANSIENT_RETRIES = 3;
 const REQUEST_TIMEOUT_MS = 90_000;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function isRateLimited(status: number, body: string): boolean {
   if (status === 429) return true;
@@ -194,7 +198,11 @@ async function gmailFetch(
     await acquireQuota(accountId, quotaCost(init.method ?? "GET", path), opened !== undefined);
   }
   opened?.mark("queued");
-  const token = await google.getAccessToken(accountId);
+  const getting = google.getAccessToken(accountId);
+  if (opened?.signal) void getting.catch(() => {});
+  const token = opened?.signal
+    ? await Promise.race([getting, whenAborted(opened.signal)])
+    : await getting;
   opened?.mark("signedIn");
   throwIfAborted(opened?.signal);
   const background = isBackgroundWork();
@@ -213,9 +221,11 @@ async function gmailFetch(
         signal: timeout.signal,
       });
     } catch (err) {
+      throwIfAborted(opened?.signal);
       const tries = attempt.transientRetries ?? 0;
       if (background && tries < BACKGROUND_TRANSIENT_RETRIES && isNetworkError(err)) {
-        await sleep(2000 * 2 ** tries);
+        await sleepAbortable(2000 * 2 ** tries, opened?.signal);
+        throwIfAborted(opened?.signal);
         return gmailFetch(accountId, path, init, retryCount, {
           ...attempt,
           transientRetries: tries + 1,
@@ -227,8 +237,14 @@ async function gmailFetch(
 
     if (!response.ok) {
       const body = await response.text().catch(() => "");
+      throwIfAborted(opened?.signal);
       if (response.status === 401 && !attempt.tokenRefreshed) {
-        await platform().google.getAccessToken(accountId, { forceRefresh: true });
+        const refreshing = platform().google.getAccessToken(accountId, { forceRefresh: true });
+        if (opened?.signal) void refreshing.catch(() => {});
+        await (opened?.signal
+          ? Promise.race([refreshing, whenAborted(opened.signal)])
+          : refreshing);
+        throwIfAborted(opened?.signal);
         return gmailFetch(accountId, path, init, retryCount, { ...attempt, tokenRefreshed: true });
       }
       if (isRateLimited(response.status, body)) {
@@ -249,7 +265,8 @@ async function gmailFetch(
             : FOREGROUND_RETRY_DELAYS_MS[retryCount];
         const canRetry = background ? retryCount < BACKGROUND_MAX_RETRIES : waitMs !== undefined;
         if (canRetry) {
-          await sleep(waitMs);
+          await sleepAbortable(waitMs, opened?.signal);
+          throwIfAborted(opened?.signal);
           return gmailFetch(accountId, path, init, retryCount + 1, attempt);
         }
       }
@@ -259,7 +276,8 @@ async function gmailFetch(
         (response.status >= 500 || isHistoryPreconditionFailure(path, response.status, body)) &&
         tries < BACKGROUND_TRANSIENT_RETRIES
       ) {
-        await sleep(1000 * 2 ** tries);
+        await sleepAbortable(1000 * 2 ** tries, opened?.signal);
+        throwIfAborted(opened?.signal);
         return gmailFetch(accountId, path, init, retryCount, {
           ...attempt,
           transientRetries: tries + 1,

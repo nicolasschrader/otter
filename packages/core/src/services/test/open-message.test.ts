@@ -79,8 +79,13 @@ describe("opening a message", () => {
     ]);
   });
 
-  it("is null once the mailbox no longer has it", async () => {
-    provider.getMessage.mockRejectedValue(new Error("gone"));
+  it("is null once the mailbox no longer has it and aborts any sibling work", async () => {
+    let signal: AbortSignal | undefined;
+    provider.getMessage.mockImplementation((_accountId, _id, opened) => {
+      signal = opened?.signal;
+      return Promise.reject(new Error("gone"));
+    });
     expect(await openMessage(ME, "m4")).toBeNull();
+    expect(signal?.aborted).toBe(true);
   });
 });

@@ -29,17 +29,24 @@ const timedOut = () => new DOMException("The request timed out.", "TimeoutError"
 export function requestTimeout(
   ms: number,
   parent?: AbortSignal,
-): { signal: AbortSignal; done: () => void } {
+): { signal: AbortSignal; done: () => void; abort: (reason?: unknown) => void } {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(timedOut()), ms);
   const follow = () => controller.abort(parent?.reason ?? timedOut());
   if (parent?.aborted) follow();
   else parent?.addEventListener("abort", follow);
+  const done = () => {
+    clearTimeout(timer);
+    parent?.removeEventListener("abort", follow);
+  };
   return {
     signal: controller.signal,
-    done: () => {
-      clearTimeout(timer);
-      parent?.removeEventListener("abort", follow);
+    done,
+    abort: (reason?: unknown) => {
+      done();
+      if (!controller.signal.aborted) {
+        controller.abort(reason ?? new DOMException("The request was cancelled.", "AbortError"));
+      }
     },
   };
 }
@@ -55,5 +62,22 @@ export function whenAborted(signal: AbortSignal): Promise<never> {
     const abort = () => reject(signal.reason ?? timedOut());
     if (signal.aborted) abort();
     else signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+/** Waits `ms`, or rejects immediately when `signal` aborts, clearing the timer and listener. */
+export function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason ?? timedOut());
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? timedOut());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
