@@ -141,8 +141,8 @@ Nothing here is created yet. In order:
    users bring.
 5. Deploy the relay, which gains `ACCOUNTING_ORIGIN` and `/v1/accounting/session`.
 6. Add a Workers Builds trigger for this app, as the other Workers have.
-7. Let released apps have the module: remove the development-only checks (`available` in
-   `extensions/otter-accounting/ui/index.tsx`, and the shells' extension lists).
+7. Let released apps have the Lab: widen the `modules:accounting` flag's `visibility` from `dev`
+   (`LAB_FLAGS` in `packages/contracts/src/flags.ts`) to `nightly` or `all`.
 
 ## Not here yet
 

@@ -7,7 +7,7 @@ like Otter Code (our fork of T3 Code): a pnpm monorepo built with Vite+ (`vp`); 
 ships through GitHub Releases with auto-update.
 
 In product copy (the app, the README, otterware.app) the words are: **modules** (Mail,
-Calendar, Drive, Accounting, Browser, Agents; Tasks and Code soon), **connections** (the services you sign in
+Calendar, Drive, Browser, Agents; Tasks and Code soon), **connections** (the services you sign in
 to: Gmail, Outlook, IMAP, Google Calendar, Todoist, Otter Drive, an OpenClaw gateway, Hermes,
 varys), **Labs** (beta and alpha toggles and selects in Settings → Labs), the user's **agents**
 over all of it, and **Scheduled** for what agents run on a schedule. Never "Otter Mail" for this
@@ -71,8 +71,10 @@ when a feature lands or goes.
   including opt-in modules), **Settings → Labs** (beta/alpha toggles and selects), **Settings →
   Agents**, **Settings → Accounts** (mail accounts and connections like Todoist), **Settings →
   Mail** (Mail features: Sign-in codes, Calendar invites, Translation), **Settings → Drive** and
-  **Settings → Accounting**. Otter Accounting's `./fake` is its made-up server for `pnpm dev:fake`,
-  which the shells install beside core's. A
+  **Settings → Accounting**. Otter Accounting is a Lab (`lab: "modules:accounting"`, on dev runs
+  only until its server is deployed) and opt-in (`defaultEnabled: false`): it is in no rail, ⌘K or
+  agent's tools until both are on. Its `./fake` is its made-up server for `pnpm dev:fake`, which
+  the shells install beside core's. A
   workspace (Otter Drive's Drive) is declared in the manifest's
   `contributes.workspaces` (VS Code's view containers: known without running it) and drawn by the
   `./ui` half: a mode beside Mail, Calendar and Agent at `/<id>/<location>/<item>`, with its own

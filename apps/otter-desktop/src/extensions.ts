@@ -11,7 +11,6 @@ import varys from "@otter/extension-varys/core";
 import { runsOn } from "@otter/contracts/extensions";
 import type { CoreExtension } from "@otter/core";
 
-import { appInfo } from "./backend-protocol.ts";
 import { backendOS } from "./os/backend.ts";
 
 const ALL: CoreExtension[] = [
@@ -27,9 +26,4 @@ const ALL: CoreExtension[] = [
   claude,
 ];
 
-export const desktopExtensions = ALL.filter(
-  (e) =>
-    runsOn(e.manifest, backendOS.platform) &&
-    // accounting.otterware.app isn't deployed yet: development runs only.
-    (e !== otterAccounting || !appInfo().packaged),
-);
+export const desktopExtensions = ALL.filter((e) => runsOn(e.manifest, backendOS.platform));

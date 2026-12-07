@@ -20,9 +20,4 @@ const ALL: CoreExtension[] = [
   varys,
 ];
 
-export const webExtensions = ALL.filter(
-  (e) =>
-    runsOn(e.manifest, "web") &&
-    // accounting.otterware.app isn't deployed yet: development builds only.
-    (e !== otterAccounting || import.meta.env.DEV),
-);
+export const webExtensions = ALL.filter((e) => runsOn(e.manifest, "web"));

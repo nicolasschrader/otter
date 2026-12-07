@@ -40,6 +40,8 @@
     "description": "Your accounts and what moved through them, in an Accounting workspace.",
     "category": "accounting",
     "kind": "module",
+    "defaultEnabled": false,
+    "lab": "modules:accounting",
     "dataUse": "Sends Otter Accounting what you import or enter: your accounts, their statements' lines and what you decide about them, kept in the workspace you choose and seen only by its members. Statements are read on this device; only their lines are sent. Your Otter Accounting sign-in, and the lists last seen, stay on this device.",
     "platforms": [
       "mac",

@@ -257,8 +257,11 @@ never cookies).
 ## Otter Accounting
 
 Implementation boundaries and removal steps: [Otter Accounting feature guide](integrations/otter-accounting.md).
-On Mac, Linux and web; not on iPhone. Its server isn't deployed yet, so it shows in development
-builds only (on the made-up data, `pnpm dev:fake`): a released app doesn't have it.
+On Mac, Linux and web; not on iPhone. It is a Lab, and may not stay: **Settings › Labs ›
+Accounting** makes it available, then **Settings › Modules** turns it on (it is listed there as
+Optional). Off, it is nowhere: not in the rail, ⌘K, Mail's "Send to Accounting" or the agents'
+tools. Its server isn't deployed yet, so the Lab shows on development runs only (on the made-up
+data, `pnpm dev:fake`): a released app doesn't have it.
 
 Accounting is a workspace beside Mail, Calendar, Drive and Agent (its mark in the rail, ⌘K's
 "Open Accounting", `/accounting/<workspace>.<account>/<entry>`). It is your Otter account's, with

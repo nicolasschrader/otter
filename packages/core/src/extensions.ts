@@ -2,6 +2,7 @@ import type { ExtensionManifest } from "@otter/contracts/extensions";
 
 import { handle, registeredHandlers, unhandle, type Handler } from "./ipc.ts";
 import { logger } from "./logger.ts";
+import { isUserExtensionEnabled } from "./modules.ts";
 import { registerAgentTools } from "./services/agent/tools/contributed.ts";
 import type { AgentTool } from "./services/agent/tools/tool.ts";
 import type { AgentSettings, AgentType } from "./services/agent/types.ts";
@@ -10,7 +11,7 @@ export type ExtensionContext = {
   readonly manifest: ExtensionManifest;
   handle(channel: string, handler: Handler): void;
   registerAgent<S extends AgentSettings>(agent: AgentType<S>): void;
-  /** Tools every agent gets beside Otter's own, for what this extension holds. */
+  /** Tools every agent gets beside Otter's own, for what this extension holds, while the user has it on. */
   registerTools(tools: readonly AgentTool[]): void;
 };
 
@@ -49,7 +50,7 @@ export async function activateExtensions(extensions: readonly CoreExtension[]): 
           agent = type.kind;
         },
         registerTools(list) {
-          tools.push(registerAgentTools(list));
+          tools.push(registerAgentTools(list, () => isUserExtensionEnabled(manifest)));
         },
       };
       try {

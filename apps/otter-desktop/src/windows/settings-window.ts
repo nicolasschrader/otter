@@ -7,7 +7,6 @@ export type SettingsTarget = {
     | "mail"
     | "calendar"
     | "drive"
-    | "accounting"
     | "agents"
     | "integrations"
     | "browser";

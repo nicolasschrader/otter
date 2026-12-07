@@ -31,7 +31,7 @@ export const OTTER_TOOLS_SERVER = "otter";
 export const agentToolNames = (): string[] => TOOLS.map((t) => t.name);
 
 export function toolTitle(name: string): string | undefined {
-  return [...TOOLS, ...contributedTools].find((t) => t.name === name)?.title;
+  return [...TOOLS, ...contributedTools()].find((t) => t.name === name)?.title;
 }
 
 const hasMail = () => runs("mail") && isUserModuleEnabled("mail");
@@ -54,7 +54,7 @@ export function hostsTools(): boolean {
 /** The tools a caller can use: attachments need files on the device, and its access may leave out changes. */
 export function agentTools(caller: ToolCaller): AgentTool[] {
   const access = caller.access?.() ?? "full-access";
-  return [...TOOLS.filter(available), ...contributedTools, ...(caller.tools ?? [])].filter(
+  return [...TOOLS.filter(available), ...contributedTools(), ...(caller.tools ?? [])].filter(
     (t) =>
       (!t.needsFiles || caller.files) &&
       (t.readOnly || access === "full-access" || (access === "safe" && !t.permanent)),

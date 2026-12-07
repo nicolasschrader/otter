@@ -23,7 +23,6 @@ export function registerHandlers(): void {
       p?.pane === "mail" ||
       p?.pane === "calendar" ||
       p?.pane === "drive" ||
-      p?.pane === "accounting" ||
       p?.pane === "agents" ||
       p?.pane === "integrations" ||
       p?.pane === "browser"
