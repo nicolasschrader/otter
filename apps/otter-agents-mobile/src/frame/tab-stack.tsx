@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { presents } from "./navigation.ts";
 import { useStackOptions, type ScreenOptions } from "./stack-options.ts";
@@ -24,10 +24,12 @@ export function TabStack({
   tab,
   root,
   presented = noPresentedScreens,
+  children,
 }: {
   tab: Tab;
   root: string;
   presented?: Record<string, ScreenOptions>;
+  children?: ReactNode;
 }) {
   presents(Object.keys(presented));
   return (
@@ -35,6 +37,7 @@ export function TabStack({
       {Object.entries(presented).map(([name, options]) => (
         <Stack.Screen key={name} name={name} options={options} />
       ))}
+      {children}
     </Stack>
   );
 }

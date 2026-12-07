@@ -58,6 +58,7 @@ import {
   Alert,
   Keyboard,
   Pressable,
+  StyleSheet,
   TextInput,
   View,
   type NativeScrollEvent,
@@ -78,6 +79,8 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
+import { useAskMorph } from "../frame/ask-morph.tsx";
+import { KeyboardDock } from "../frame/keyboard-dock.tsx";
 import { useChatAgent } from "./chat-agent.ts";
 import { ChatHeader, leaveChat } from "./chat-header.tsx";
 import { FindBar } from "./find-bar.tsx";
@@ -172,6 +175,7 @@ function Chat({ chat }: { chat: Conversation }) {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const id = chat.id;
+  const morphing = useAskMorph((s) => s.morph?.chatId === id);
   const agents = useAgentProviders().data;
   const run = useChats((s) => s.runs[id]);
   const asking = useChats((s) =>
@@ -452,44 +456,52 @@ function Chat({ chat }: { chat: Conversation }) {
         </View>
       ) : null}
       <Placeholder chat={chat} hydrating={hydrating} />
-      <Animated.View
-        style={[{ position: "absolute", left: 0, right: 0, bottom: 0 }, keyboard.lift]}
+      <KeyboardDock
+        style={StyleSheet.absoluteFill}
+        pointerEvents="box-none"
+        clearance={keyboard.clearance}
       >
-        <VoiceEnded chatId={id} />
-        {turns.length > 0 && !voice ? (
-          <JumpToLatest
-            atEnd={atEnd}
-            onPress={() => {
-              following.current = true;
-              list.current?.scrollToEnd({ animated: true });
+        <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
+          <VoiceEnded chatId={id} />
+          {turns.length > 0 && !voice ? (
+            <JumpToLatest
+              atEnd={atEnd}
+              onPress={() => {
+                following.current = true;
+                list.current?.scrollToEnd({ animated: true });
+              }}
+            />
+          ) : null}
+          <View
+            style={{ paddingBottom: insets.bottom }}
+            onLayout={(e) => {
+              footerHeight.set(e.nativeEvent.layout.height);
+              // What the agent asks takes the composer's place, taller: the end stays in view.
+              requestAnimationFrame(followLatest);
             }}
-          />
-        ) : null}
-        <View
-          style={{ paddingBottom: insets.bottom }}
-          onLayout={(e) => {
-            footerHeight.set(e.nativeEvent.layout.height);
-            // What the agent asks takes the composer's place, taller: the end stays in view.
-            requestAnimationFrame(followLatest);
-          }}
-        >
-          {voice ? (
-            <View style={{ height: VOICE_FOOT_HEIGHT }} />
-          ) : canWrite ? (
-            // The composer sinks away as a call takes its place, and comes back as it ends.
-            <Animated.View
-              entering={SlideInDown.duration(VOICE_SWAP.duration).easing(VOICE_SWAP.easing)}
-              exiting={SlideOutDown.duration(VOICE_SWAP.duration).easing(VOICE_SWAP.easing)}
-            >
-              <ComposerPanelContext value={keyboard.panel}>
-                <ChatFooter chatId={id} input={composer} />
-              </ComposerPanelContext>
-            </Animated.View>
-          ) : (
-            <ReadOnly chat={chat} agents={agents} />
-          )}
+          >
+            {voice ? (
+              <View style={{ height: VOICE_FOOT_HEIGHT }} />
+            ) : canWrite ? (
+              // The composer sinks away as a call takes its place, and comes back as it ends.
+              <Animated.View
+                entering={
+                  morphing
+                    ? undefined
+                    : SlideInDown.duration(VOICE_SWAP.duration).easing(VOICE_SWAP.easing)
+                }
+                exiting={SlideOutDown.duration(VOICE_SWAP.duration).easing(VOICE_SWAP.easing)}
+              >
+                <ComposerPanelContext value={keyboard.panel}>
+                  <ChatFooter chatId={id} input={composer} />
+                </ComposerPanelContext>
+              </Animated.View>
+            ) : (
+              <ReadOnly chat={chat} agents={agents} />
+            )}
+          </View>
         </View>
-      </Animated.View>
+      </KeyboardDock>
       {voice ? <VoiceMode chatId={id} /> : null}
     </View>
   );
@@ -498,17 +510,14 @@ function Chat({ chat }: { chat: Conversation }) {
 function useComposerPosition(bottom: number, footerHeight: SharedValue<number>) {
   const { height, progress } = useReanimatedKeyboardAnimation();
   const [open, setOpenState] = useState(false);
-  const panelHeight = useSharedValue(0);
+  const [panelHeight, setPanelHeight] = useState(0);
   const keyboardLift = useDerivedValue(() => Math.max(0, -height.get() - bottom * progress.get()));
 
-  const setOpen = useCallback(
-    (now: boolean) => {
-      setOpenState(now);
-      if (now) Keyboard.dismiss();
-      else panelHeight.set(0);
-    },
-    [panelHeight],
-  );
+  const setOpen = useCallback((now: boolean) => {
+    setOpenState(now);
+    if (now) Keyboard.dismiss();
+    else setPanelHeight(0);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -516,21 +525,16 @@ function useComposerPosition(bottom: number, footerHeight: SharedValue<number>) 
     return () => shown.remove();
   }, [open, setOpen]);
 
-  const panel = useMemo(
-    () => ({ open, setOpen, setHeight: (height: number) => panelHeight.set(height) }),
-    [open, setOpen, panelHeight],
-  );
-  // The attachment tray already lifts the input by its own height. Only add the
-  // part of the keyboard that rises above the tray while the two are switching.
-  const liftBy = useDerivedValue(() => Math.max(0, keyboardLift.get() - panelHeight.get()));
-  const lift = useAnimatedStyle(() => ({
-    transform: [{ translateY: -liftBy.get() }],
-  }));
+  const panel = useMemo(() => ({ open, setOpen, setHeight: setPanelHeight }), [open, setOpen]);
   const padding = useDerivedValue(
-    () => footerHeight.get() - Math.min(keyboardLift.get(), panelHeight.get()),
+    () => footerHeight.get() - Math.min(keyboardLift.get(), panelHeight),
   );
-  const covered = useCallback(() => footerHeight.get() + liftBy.get(), [footerHeight, liftBy]);
-  return { panel, padding, lift, covered };
+  const covered = useCallback(
+    () => footerHeight.get() + Math.max(0, keyboardLift.get() - panelHeight),
+    [footerHeight, keyboardLift, panelHeight],
+  );
+  // The tray already lifts the field by its height when it takes the keyboard's place.
+  return { panel, padding, clearance: panelHeight, covered };
 }
 
 /** Find in chat's bar, over the transcript: what it goes to shows under it. */

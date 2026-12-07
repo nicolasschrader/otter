@@ -8,6 +8,7 @@ import { StyleSheet, View } from "react-native";
 import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AskMorphOverlay } from "./ask-morph.tsx";
 import { BottomBar, TABS_HEIGHT } from "./bottom-bar.tsx";
 import { showCard, showFinished, useFrame } from "./frame-store.ts";
 import { openChat } from "./navigation.ts";
@@ -56,6 +57,7 @@ export function TabsFrame() {
       </View>
       <CardOverlay />
       <FinishedNotice />
+      <AskMorphOverlay />
     </View>
   );
 }

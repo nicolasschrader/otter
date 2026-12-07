@@ -42,17 +42,20 @@ export function closeSheets(): void {
 }
 
 /** Opens a chat in the Chats tab, over its list, from wherever you are. */
-export function openChat(id: string): void {
+export function openChat(id: string, { morph = false }: { morph?: boolean } = {}): void {
   closeSheets();
-  router.navigate({ pathname: "/agents/[id]", params: { id } });
+  router.navigate({
+    pathname: "/agents/[id]",
+    params: morph ? { id, focusComposer: "manual", entrance: "ask" } : { id },
+  });
 }
 
-/** New chat: a chat with the agent new chats go to, ready to type; with none yet, adding one. */
-export function useAsk(): () => void {
+/** New chat with the selected agent, or agent setup when there isn't one yet. */
+export function useAsk(open: (id: string) => void = openChat): () => void {
   const selected = useAgentProviders().data?.selected;
   return () => {
     haptics.tap();
-    if (selected) openChat(newChat(selected));
+    if (selected) open(newChat(selected));
     else router.navigate("/settings/agents/new");
   };
 }
