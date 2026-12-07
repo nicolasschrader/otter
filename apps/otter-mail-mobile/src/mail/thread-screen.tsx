@@ -492,6 +492,26 @@ function Conversation({
         ) : null}
         {latest && account && (
           <>
+            {fromNotification &&
+            message &&
+            result.isSuccess &&
+            !result.isFetching &&
+            !waitingForSync &&
+            !hasNotifiedMessage ? (
+              <View
+                style={[
+                  styles.missingNotice,
+                  {
+                    backgroundColor: theme.colors.surfaceRaised,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                <Text size="sm" color="mutedForeground">
+                  That message is no longer in this conversation.
+                </Text>
+              </View>
+            ) : null}
             <Text
               accessibilityRole="header"
               size="2xl"
@@ -656,4 +676,12 @@ const styles = StyleSheet.create({
   },
   mailboxDot: { width: 7, height: 7, borderRadius: 4 },
   label: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 9, overflow: "hidden" },
+  missingNotice: {
+    marginHorizontal: 20,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
 });

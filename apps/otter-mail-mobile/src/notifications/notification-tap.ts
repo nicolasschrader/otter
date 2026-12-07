@@ -280,7 +280,7 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
       return true;
     } finally {
       if (inFlightId === input.id) inFlightId = null;
-      if (!succeeded && initialClaimedId === input.id) initialClaimedId = null;
+      if (!succeeded && isCurrent(token) && initialClaimedId === input.id) initialClaimedId = null;
     }
   }
 

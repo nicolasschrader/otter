@@ -709,4 +709,47 @@ describe("createNotificationTapController", () => {
     expect(await h.controller.handle({ ...inputA, fromInitial: false })).toBe(false);
     expect(h.opened.at(-1)).toMatchObject({ thread: "tB", message: "mB" });
   });
+
+  it("ignores a delayed cold-start duplicate of A even when A was superseded while pending", async () => {
+    const lookupA = deferred<{ threadId: string } | null>();
+    const h = makeHarness({
+      getMessage: vi.fn(() => lookupA.promise),
+    });
+    const inputA = {
+      id: "cold-pending-A",
+      isDefaultAction: true,
+      push: {
+        userId: "user-1",
+        email: "alice@gmail.test",
+        message: "mA",
+        enriched: false,
+      },
+      local: null,
+    };
+
+    const pendingA = h.controller.handle({ ...inputA, fromInitial: true });
+    await vi.waitFor(() => expect(h.opened).toHaveLength(1));
+
+    expect(
+      await h.controller.handle({
+        id: "tap-B",
+        isDefaultAction: true,
+        push: {
+          userId: "user-1",
+          email: "alice@gmail.test",
+          thread: "tB",
+          message: "mB",
+          enriched: true,
+        },
+        local: null,
+      }),
+    ).toBe(true);
+
+    lookupA.resolve({ threadId: "tA" });
+    expect(await pendingA).toBe(false);
+
+    // Delayed listener delivery of cold-start A must still be ignored.
+    expect(await h.controller.handle({ ...inputA, fromInitial: false })).toBe(false);
+    expect(h.opened.at(-1)).toMatchObject({ thread: "tB", message: "mB" });
+  });
 });
