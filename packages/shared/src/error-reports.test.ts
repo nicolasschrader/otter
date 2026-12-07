@@ -62,6 +62,10 @@ describe("scrubText", () => {
       "file:///u/.otter/userdata/assistant-attachments/[file]",
     ],
     [
+      "read /u/.otter/userdata/assistant-attachments/1a2b3c4d-Synthetic Bearer Confidential Tax Return.pdf",
+      "read /u/.otter/userdata/assistant-attachments/[file]",
+    ],
+    [
       "ENOENT: no such file or directory, open '/Users/jane/Downloads/Confidential-Board-Deck.xlsx'",
       "ENOENT: no such file or directory, open '[path]'",
     ],
@@ -70,7 +74,7 @@ describe("scrubText", () => {
       "ENOENT: no such file or directory, open '[path]'",
     ],
     [
-      "ENOENT: no such file or directory, open '/Users/jane/Downloads/Line1\nSynthetic-Tax-Return.pdf'\n    at openSync (node:fs:1:1)",
+      "ENOENT: no such file or directory, open '/Users/jane/Downloads/Line1\n    at Confidential-Tax-Return.pdf'\n    at openSync (node:fs:1:1)",
       "ENOENT: no such file or directory, open '[path]'\n    at openSync (node:fs:1:1)",
     ],
     [

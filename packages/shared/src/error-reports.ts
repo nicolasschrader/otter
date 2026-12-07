@@ -119,6 +119,10 @@ export class ConsentGate {
  * reads the event in.
  */
 const SCRUBBED: [RegExp, string][] = [
+  // A staged chat attachment's file is named after the user's file (core's `safeName`).
+  [/(assistant-attachments[\\/])[\w.%\-+@, ()]+/g, "$1[file]"],
+  // Node's file errors quote the path(s) they failed on: `ENOENT: …, open '/…/Jane's return.pdf'`.
+  [/\b(E[A-Z]{2,}: [^,\n]+, \w+) '[\s\S]*'(?=\s|$|[),.;:])/g, "$1 '[path]'"],
   [/\b([Bb]earer|[Bb]asic)\s+[\w.~+/=-]+/g, "$1 [redacted]"],
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[token]"],
   [/\bya29\.[\w.-]+|\b1\/\/[\w-]{20,}/g, "[token]"],
@@ -126,10 +130,6 @@ const SCRUBBED: [RegExp, string][] = [
   [/(\b[a-z][\w+.-]*:\/\/[^\s?"'<>]*)\?[^\s"'<>#]*/gi, "$1"],
   // Microsoft Graph's paging tokens, on their own when a query string is reported apart.
   [/((?:\$|%24)(?:delta|skip)token=)[^\s&"'<>#]+/gi, "$1[redacted]"],
-  // A staged chat attachment's file is named after the user's file (core's `safeName`).
-  [/(assistant-attachments[\\/])[\w.%\-+@, ()]+/g, "$1[file]"],
-  // Node's file errors quote the path(s) they failed on: `ENOENT: …, open '/…/Jane's return.pdf'`.
-  [/\b(E[A-Z]{2,}: [^,\n]+, \w+) '(?:(?!\n\s+at )[\s\S])*'/g, "$1 '[path]'"],
   [/[\w+=-]{48,}[\w+=.-]*/g, "[redacted]"],
 ];
 
