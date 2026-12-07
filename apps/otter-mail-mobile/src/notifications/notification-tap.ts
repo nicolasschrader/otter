@@ -128,13 +128,16 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
 
   const isCurrent = (token: number) => !disposed && token === seq;
 
-  async function handle(input: NotificationTapInput): Promise<boolean> {
+  async function handle(
+    input: NotificationTapInput,
+    options?: { bypassInitialGuard?: boolean },
+  ): Promise<boolean> {
     if (disposed || !input.isDefaultAction) return false;
     const { push, local } = input;
     if ((push && push.userId !== deps.userId) || (!push && !local)) return false;
 
     if (inFlightId === input.id) return false;
-    if (!input.fromInitial && initialClaimed?.id === input.id) {
+    if (!options?.bypassInitialGuard && !input.fromInitial && initialClaimed?.id === input.id) {
       const retryableFailure = initialClaimed.failed && initialClaimed.token === seq;
       initialClaimed = null;
       if (!retryableFailure) return false;
@@ -287,8 +290,7 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
 
   function retry(): Promise<boolean> {
     if (disposed || !lastFailed) return Promise.resolve(false);
-    if (initialClaimed?.id === lastFailed.id) initialClaimed = null;
-    return handle(lastFailed);
+    return handle(lastFailed, { bypassInitialGuard: true });
   }
 
   function dispose() {
@@ -296,5 +298,9 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
     lastFailed = null;
   }
 
-  return { handle, retry, dispose };
+  return {
+    handle: (input: NotificationTapInput) => handle(input),
+    retry,
+    dispose,
+  };
 }

@@ -796,4 +796,54 @@ describe("createNotificationTapController", () => {
     expect(await h.controller.handle({ ...inputA, fromInitial: false })).toBe(false);
     expect(h.opened.at(-1)).toMatchObject({ thread: "tB", message: "mB" });
   });
+
+  it("preserves cold-start deduplication across explicit Try again retries", async () => {
+    let attempts = 0;
+    const h = makeHarness({
+      getMessage: vi.fn(async (_acct, messageId) => {
+        attempts += 1;
+        if (messageId === "mA" && attempts === 1) throw new Error("Offline");
+        return { threadId: "tA" };
+      }),
+    });
+    const inputA = {
+      id: "cold-retried-A",
+      isDefaultAction: true,
+      push: {
+        userId: "user-1",
+        email: "alice@gmail.test",
+        message: "mA",
+        enriched: false,
+      },
+      local: null,
+    };
+
+    expect(await h.controller.handle({ ...inputA, fromInitial: true })).toBe(false);
+    expect(h.opened.at(-1)).toMatchObject({ error: "failed" });
+
+    // User taps "Try again" and cold-start tap A succeeds.
+    expect(await h.controller.retry()).toBe(true);
+    expect(h.opened.at(-1)).toMatchObject({ thread: "tA", message: "mA" });
+
+    // User later taps notification B.
+    expect(
+      await h.controller.handle({
+        id: "tap-B",
+        isDefaultAction: true,
+        push: {
+          userId: "user-1",
+          email: "alice@gmail.test",
+          thread: "tB",
+          message: "mB",
+          enriched: true,
+        },
+        local: null,
+      }),
+    ).toBe(true);
+    expect(h.opened.at(-1)).toMatchObject({ thread: "tB", message: "mB" });
+
+    // Delayed listener duplicate of cold-start A must still be ignored.
+    expect(await h.controller.handle({ ...inputA, fromInitial: false })).toBe(false);
+    expect(h.opened.at(-1)).toMatchObject({ thread: "tB", message: "mB" });
+  });
 });
