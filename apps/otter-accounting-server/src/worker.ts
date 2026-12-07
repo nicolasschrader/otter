@@ -33,9 +33,8 @@ export interface Env {
   PROOF: R2Bucket;
   /** This server's own address: where a bank sends the user back. */
   PUBLIC_URL: string;
-  /** The Enable Banking application the bank connections go through. Without them there are none. */
-  ENABLE_BANKING_APP_ID?: string;
-  ENABLE_BANKING_PRIVATE_KEY?: string;
+  /** Seals what users bring for this server to use for them (`seal.ts`). A secret. */
+  SECRETS_KEY?: string;
 }
 
 type App = { Bindings: Env; Variables: { actor: Actor; workspace: Workspace } };
@@ -301,6 +300,8 @@ api.all("/workspaces/:id/*", async (c) => {
   const method = c.req.method;
   const body = method === "GET" || method === "DELETE" ? undefined : await c.req.text();
   const connections = path[0] === "feeds" && method !== "GET";
+  // Taking the application away ends every connection made with it.
+  const ended = path[0] === "bank" && method === "DELETE";
   // Completing a consent is this server's own step, when the bank sends the user back.
   if (connections && path[1] === "complete") throw error(404, "not_found", "No such route.");
   if (connections && path.length === 1 && role !== "viewer") {
@@ -313,6 +314,7 @@ api.all("/workspaces/:id/*", async (c) => {
   }
   const answer = await askLedger(c.env, id, context, { method, body }, url.search);
   if (connections) await noteFeeds(c.env, id, answer);
+  if (ended && answer.ok) await directory.setFeeds(c.env.DB, id, false);
   return answer;
 });
 

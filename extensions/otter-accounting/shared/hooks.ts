@@ -148,6 +148,17 @@ export function useWaiting(workspace: string | undefined) {
   });
 }
 
+/** The workspace's own Enable Banking application: none until its owner brings one. */
+export function useBankApplication(workspace: string | undefined) {
+  return useQuery({
+    queryKey: [KEY, "bank", workspace],
+    queryFn: () => accountingApi.bankApplication(workspace!),
+    enabled: Boolean(workspace),
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
 /** A workspace's bank connections. `watching`: asked again every few seconds, while one is being made. */
 export function useFeeds(workspace: string | undefined, watching = false) {
   return useQuery({

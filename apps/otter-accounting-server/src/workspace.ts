@@ -4,12 +4,14 @@ import {
   handleLedgerRequest,
   openLedger,
   syncFeeds,
+  type BankHost,
   type BankProvider,
   type LedgerRequest,
   type SqlRow,
 } from "@otter/ledger";
 
 import { enableBanking } from "./enable-banking.ts";
+import { open, seal } from "./seal.ts";
 import type { Env } from "./worker.ts";
 
 /**
@@ -28,28 +30,35 @@ export const CONTEXT_HEADER = "x-otter-ledger";
 /** Where the bank sends the user back, on this server. */
 export const CALLBACK_PATH = "/api/feeds/callback";
 
-/** Enable Banking when the server has its application's key; else each connection says it isn't set up. */
-function bankProvider(env: Env): BankProvider {
-  if (env.ENABLE_BANKING_APP_ID && env.ENABLE_BANKING_PRIVATE_KEY)
-    return enableBanking({
-      appId: env.ENABLE_BANKING_APP_ID,
-      privateKey: env.ENABLE_BANKING_PRIVATE_KEY,
-      redirectUrl: `${env.PUBLIC_URL}${CALLBACK_PATH}`,
-    });
-  const absent = () =>
-    Promise.reject(new Error("Bank connections aren't set up on this server yet."));
+/**
+ * Bank connections as each workspace's own Enable Banking application: its owner brings it, its
+ * key is sealed for this workspace alone, and no application of Otterware's stands in.
+ */
+function bankHost(env: Env, owner: string): BankHost {
+  let made: { sealedKey: string; provider: BankProvider } | null = null;
+  const redirectUrl = `${env.PUBLIC_URL}${CALLBACK_PATH}`;
   return {
-    banks: absent,
-    startConsent: absent,
-    finishConsent: absent,
-    lines: absent,
-    endConsent: absent,
+    redirectUrl,
+    seal: (privateKey) => seal(env.SECRETS_KEY, owner, privateKey),
+    // Kept while the key is the same: the provider signs a token it then reuses.
+    async provider({ appId, sealedKey }) {
+      if (made?.sealedKey !== sealedKey)
+        made = {
+          sealedKey,
+          provider: enableBanking({
+            appId,
+            privateKey: await open(env.SECRETS_KEY, owner, sealedKey),
+            redirectUrl,
+          }),
+        };
+      return made.provider;
+    },
   };
 }
 
 export class WorkspaceLedger extends DurableObject<Env> {
   private ledger;
-  private provider;
+  private bank;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -59,7 +68,7 @@ export class WorkspaceLedger extends DurableObject<Env> {
       run: (query, ...params) => void storage.sql.exec(query, ...params),
       atomic: (work) => storage.transactionSync(work),
     });
-    this.provider = bankProvider(env);
+    this.bank = bankHost(env, ctx.id.toString());
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -73,7 +82,7 @@ export class WorkspaceLedger extends DurableObject<Env> {
       body: request.body ? await request.json().catch(() => undefined) : undefined,
     };
     const answer =
-      (await handleFeedRequest(this.ledger, this.provider, {
+      (await handleFeedRequest(this.ledger, this.bank, {
         ...asked,
         state: context.state ?? "",
         now: Date.now(),
@@ -94,7 +103,7 @@ export class WorkspaceLedger extends DurableObject<Env> {
 
   /** The schedule's sync of every connection here. Answers how many there are. */
   async syncFeeds(): Promise<number> {
-    await syncFeeds(this.ledger, this.provider, { id: "bank-sync", name: "Bank sync" }, Date.now());
+    await syncFeeds(this.ledger, this.bank, { id: "bank-sync", name: "Bank sync" }, Date.now());
     return this.ledger.feeds().length;
   }
 

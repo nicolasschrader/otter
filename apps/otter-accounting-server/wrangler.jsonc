@@ -30,9 +30,8 @@
   "vars": {
     "OTTER_AUTH_URL": "https://accounts.otterware.app/v1/auth",
     "PUBLIC_URL": "https://accounting.otterware.app",
-    // Enable Banking's application id. Its private key is the secret ENABLE_BANKING_PRIVATE_KEY
-    // (`wrangler secret put`); without both, connecting a bank says it isn't set up.
-    // "ENABLE_BANKING_APP_ID": "",
+    // The secret SECRETS_KEY (`wrangler secret put SECRETS_KEY`, any long random text) seals the
+    // Enable Banking keys users bring. Without it, none can be kept.
   },
   "observability": { "enabled": true },
 }

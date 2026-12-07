@@ -54,6 +54,7 @@ All under `/api/v1`, with `Authorization: Bearer <session>`:
 | `GET …/imports`, `GET …/history`           | imports; batches, newest first                               |
 | `GET …/proofs`, `POST …/proofs?name=`      | proofs; keep a file (the body) as one, on `entry` if given   |
 | `GET …/proofs/:id/content`, `DELETE …/:id` | a proof's file; remove it from the workspace and its entries |
+| `GET, PUT, DELETE …/bank`                  | the workspace's own Enable Banking application (owner)       |
 | `GET …/banks?country=`                     | the banks that can be connected                              |
 | `GET, POST …/feeds`                        | bank connections; start one (answers the bank's consent URL) |
 | `POST …/feeds/sync`, `DELETE …/feeds/:id`  | sync now; disconnect (ends the consent at the bank)          |
@@ -80,8 +81,12 @@ workspace deletes its files. A retention period, and purging what was removed, a
 ## Bank connections
 
 Through [Enable Banking](https://enablebanking.com/docs/api/reference/) (`src/enable-banking.ts`),
-the licensed provider: this server is its application, and each request to it carries a JWT
-signed with the application's private key. Read only: it asks for balances and transactions.
+the licensed provider, as **each workspace's own application**: Otterware has none. A workspace's
+owner registers one with Enable Banking (free for their own accounts) and brings its id and
+private key (`PUT …/bank`). The key is checked with Enable Banking, sealed with `SECRETS_KEY`
+for that workspace alone (`src/seal.ts`: AES-GCM, the object's id as additional data) and kept in
+the workspace's object; it is never sent back. Each request to Enable Banking carries a JWT
+signed with it. Read only: it asks for balances and transactions.
 
 1. The app asks `POST …/feeds` with a bank. The Worker keeps a `consent` row (the state, who
    asked, for which workspace) and the provider answers the bank's own page.
@@ -100,12 +105,10 @@ The provider's names for a consent (the session, the account's uid) stay in the 
 object and are never sent to the app. The orchestration is `@otter/ledger`'s `feeds.ts`, over a
 `BankProvider`; the made-up server gives it a made-up bank.
 
-To turn it on: an Enable Banking application whose redirect URL is
-`https://accounting.otterware.app/api/feeds/callback`, its id in `ENABLE_BANKING_APP_ID`, and
-its private key as the secret `ENABLE_BANKING_PRIVATE_KEY` (PEM; PKCS#8 or OpenSSL's PKCS#1).
-Without them, connecting a bank answers that it isn't set up. **It has only been run against a
-stand-in for Enable Banking's API, written from its reference: try a sandbox application before
-a real bank.**
+The server needs one secret for this, `SECRETS_KEY` (any long random text): without it no key
+can be kept, and bringing an application says so. Changing it makes every kept key unreadable
+(each owner brings theirs again). **The provider has only been run against a stand-in for Enable
+Banking's API, written from its reference: try a sandbox application before a real bank.**
 
 ## Run and test
 
@@ -126,8 +129,8 @@ Nothing here is created yet. In order:
 2. `wrangler r2 bucket create otter-accounting-proof`.
 3. `pnpm --filter @otter/otter-accounting-server run deploy` (migrations, then the Worker with its
    `WorkspaceLedger` class and the `accounting.otterware.app` custom domain).
-4. For bank connections: the Enable Banking application's id in `ENABLE_BANKING_APP_ID`, and
-   `wrangler secret put ENABLE_BANKING_PRIVATE_KEY` (see Bank connections).
+4. `wrangler secret put SECRETS_KEY` (any long random text): it seals the Enable Banking keys
+   users bring.
 5. Deploy the relay, which gains `ACCOUNTING_ORIGIN` and `/v1/accounting/session`.
 6. Add a Workers Builds trigger for this app, as the other Workers have.
 7. Let released apps have the module: remove the development-only checks (`available` in

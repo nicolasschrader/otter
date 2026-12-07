@@ -21,6 +21,7 @@ import {
   handleFeedRequest,
   handleLedgerRequest,
   openLedger,
+  type BankHost,
   type BankProvider,
   type Ledger,
   type Sql,
@@ -532,6 +533,13 @@ const madeUpBank: BankProvider = {
   endConsent: async () => {},
 };
 
+/** Any application is accepted, and none is asked of Enable Banking: the bank is made up. */
+const madeUpHost: BankHost = {
+  redirectUrl: `${DEFAULT_API_URL}/api/feeds/callback`,
+  seal: async () => "made-up",
+  provider: async () => madeUpBank,
+};
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -613,7 +621,7 @@ async function answer(
     workspace,
   };
   const answered =
-    (await handleFeedRequest(ledgerOf(workspace.n), madeUpBank, {
+    (await handleFeedRequest(ledgerOf(workspace.n), madeUpHost, {
       ...asked,
       state: "made-up",
       now: Date.now(),

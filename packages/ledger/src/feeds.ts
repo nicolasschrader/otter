@@ -1,12 +1,15 @@
 /**
  * Bank connections over a ledger: the consent given at the bank, the lines it brings, and how a
  * sync went. The provider is whoever reaches the banks (Enable Banking, on the server; a made-up
- * one in development). A feed only reads, and what it brings goes in as a statement's lines do:
+ * one in development), as the workspace's own application: its owner brings it, and nobody else's
+ * is used. A feed only reads, and what it brings goes in as a statement's lines do:
  * each known by the bank's own id, so a sync that overlaps the last adds nothing twice.
  */
 
 import {
   connectBankSchema,
+  setBankApplicationSchema,
+  type BankApplication,
   type AccountKind,
   type Bank,
   type ConnectBank,
@@ -19,7 +22,7 @@ import { z } from "zod";
 
 import type { LedgerRequest, LedgerResponse } from "./api.ts";
 import { minorDigits } from "./csv.ts";
-import { LedgerError, type Ledger } from "./ledger.ts";
+import { LedgerError, type Ledger, type StoredBankApplication } from "./ledger.ts";
 
 export type RemoteAccount = {
   /** The provider's name for the account within this consent. */
@@ -31,6 +34,17 @@ export type RemoteAccount = {
   currency: string;
   kind: AccountKind;
 };
+
+/**
+ * What serves the ledger gives bank connections: how a key is kept so the ledger alone can't
+ * read it, and the provider as a workspace's own application.
+ */
+export interface BankHost {
+  /** Where a bank sends the user back: what the owner registers with their application. */
+  redirectUrl: string;
+  seal(privateKey: string): Promise<string>;
+  provider(application: StoredBankApplication): Promise<BankProvider>;
+}
 
 /** The bank says the consent has run out, or was taken back: the user gives it again. */
 export class ConsentExpired extends Error {}
@@ -128,10 +142,13 @@ export async function syncFeed(
 /** Every connection that still has its consent: what the schedule runs. */
 export async function syncFeeds(
   ledger: Ledger,
-  provider: BankProvider,
+  host: BankHost,
   actor: LedgerRequest["actor"],
   now: number,
 ): Promise<void> {
+  const application = ledger.bankApplication();
+  if (!application) return;
+  const provider = await host.provider(application);
   for (const feed of ledger.feeds())
     if (feed.status !== "expired") await syncFeed(ledger, provider, actor, feed.id, now);
 }
@@ -193,12 +210,31 @@ const ok = (data: unknown, status = 200): LedgerResponse => ({ status, body: { d
  */
 export async function handleFeedRequest(
   ledger: Ledger,
-  provider: BankProvider,
+  host: BankHost,
   request: FeedRequest,
 ): Promise<LedgerResponse | null> {
   const { method, actor, body, now } = request;
   const [resource, id, ...rest] = request.path;
-  if ((resource !== "feeds" && resource !== "banks") || rest.length) return null;
+  if (!["feeds", "banks", "bank"].includes(resource ?? "") || rest.length) return null;
+  const application = (): BankApplication => ({
+    appId: ledger.bankApplication()?.appId ?? null,
+    redirectUrl: host.redirectUrl,
+  });
+  /** The provider as this workspace's application: there is none until its owner brings one. */
+  const own = () => {
+    const kept = ledger.bankApplication();
+    if (!kept)
+      throw new LedgerError(
+        409,
+        "no_bank_application",
+        "Add your Enable Banking application first.",
+      );
+    return host.provider(kept);
+  };
+  const ownerOnly = () => {
+    if (request.role !== "owner")
+      throw new LedgerError(403, "forbidden", "Only the workspace's owner can do that.");
+  };
   if (method !== "GET" && request.role === "viewer")
     return {
       status: 403,
@@ -209,9 +245,40 @@ export async function handleFeedRequest(
   ledger.seed(request.workspace.kind);
   try {
     const at = `${method} ${resource}${id ? "/:id" : ""}`;
+    if (at === "GET bank") return ok(application());
+    if (at === "PUT bank") {
+      ownerOnly();
+      const { appId, privateKey } = setBankApplicationSchema.parse(body);
+      const next = { appId, sealedKey: await host.seal(privateKey) };
+      // Asked something only its key can answer, before it's kept.
+      await (await host.provider(next)).banks("BE").catch((failure: unknown) => {
+        throw new LedgerError(
+          400,
+          "invalid",
+          `Enable Banking didn't accept that application. ${failure instanceof Error ? failure.message : ""}`.trim(),
+        );
+      });
+      ledger.setBankApplication(next);
+      return ok(application());
+    }
+    if (at === "DELETE bank") {
+      ownerOnly();
+      const kept = ledger.bankApplication();
+      if (kept) {
+        const provider = await host.provider(kept);
+        for (const feed of ledger.feeds()) {
+          await provider.endConsent(ledger.feedAccess(feed.id)!.session).catch(() => {});
+          ledger.removeFeed(feed.id);
+        }
+      }
+      ledger.setBankApplication(null);
+      return ok(application());
+    }
     if (at === "GET banks")
       return ok(
-        await provider.banks(
+        await (
+          await own()
+        ).banks(
           z
             .string()
             .regex(/^[A-Z]{2}$/)
@@ -221,6 +288,7 @@ export async function handleFeedRequest(
     if (at === "GET feeds") return ok(ledger.feeds());
     if (at === "POST feeds") {
       const input = connectBankSchema.parse(body);
+      const provider = await own();
       const started = await provider.startConsent({
         bank: input.bank,
         state: request.state,
@@ -238,19 +306,19 @@ export async function handleFeedRequest(
     }
     if (at === "POST feeds/:id" && id === "complete") {
       const { code, ...input } = completeConsentSchema.parse(body);
-      return ok(await completeConsent(ledger, provider, actor, code, input, now), 201);
+      return ok(await completeConsent(ledger, await own(), actor, code, input, now), 201);
     }
     if (at === "POST feeds/:id" && id === "sync") {
       const only = z.object({ id: z.string().max(64).optional() }).parse(body ?? {}).id;
-      if (only) await syncFeed(ledger, provider, actor, only, now);
-      else await syncFeeds(ledger, provider, actor, now);
+      if (only) await syncFeed(ledger, await own(), actor, only, now);
+      else await syncFeeds(ledger, host, actor, now);
       return ok(ledger.feeds());
     }
     if (at === "DELETE feeds/:id") {
       const feed = ledger.feedAccess(id!);
       if (!feed) throw new LedgerError(404, "not_found", "The connection isn't there.");
       // The bank's side is closed where it can be; the ledger's is gone either way.
-      await provider.endConsent(feed.session).catch(() => {});
+      await (await own()).endConsent(feed.session).catch(() => {});
       ledger.removeFeed(feed.id);
       return ok(ledger.feeds());
     }

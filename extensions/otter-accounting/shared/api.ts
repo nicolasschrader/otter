@@ -3,6 +3,7 @@ import type {
   AmendEntry,
   ApiChanged,
   Bank,
+  BankApplication,
   Batch,
   Category,
   ConnectBank,
@@ -28,6 +29,7 @@ import type {
   Proof,
   Rule,
   RuleMatch,
+  SetBankApplication,
   RulePreview,
   TransferSuggestion,
   UpdateAccount,
@@ -39,6 +41,7 @@ import { ipc, task } from "@otter/client/bridge";
 export type {
   Account,
   Bank,
+  BankApplication,
   Batch,
   Category,
   CreateEntry,
@@ -152,6 +155,14 @@ export const accountingApi = {
   removeProof: (workspace: string, id: string): Promise<ApiChanged<null>> =>
     call("removeProof", { workspace, id }),
 
+  /** The workspace's own Enable Banking application, and the redirect URL to register with it. */
+  bankApplication: (workspace: string): Promise<BankApplication> =>
+    call("bankApplication", { workspace }),
+  setBankApplication: (workspace: string, input: SetBankApplication): Promise<BankApplication> =>
+    call("setBankApplication", { workspace, input }),
+  /** Ends every connection made with it. */
+  removeBankApplication: (workspace: string): Promise<BankApplication> =>
+    call("removeBankApplication", { workspace }),
   /** The banks of a country that can be connected. */
   banks: (workspace: string, country: string): Promise<Bank[]> =>
     call("banks", { workspace, country }),

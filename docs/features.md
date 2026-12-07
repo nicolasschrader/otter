@@ -286,7 +286,14 @@ no sign-in of its own (the relay trades the Otter session for Accounting's).
   description, which stays), category, note and tags; a split across categories, whose parts
   must add up to the amount; what the bank said (counterparty, their account, reference, value
   date, the statement it came from and that statement's own row); and its history.
-- **Bank connections.** Connect bank (the sidebar, an account's More menu) lists a country's
+- **Bank connections.** Banks are reached through Enable Banking, a licensed service, as an
+  application that is the workspace owner's own: free for their own accounts, and no application
+  of Otter's stands in. The first Connect bank asks for it: sign up there, add an application
+  with the redirect URL shown, add your own accounts to it, and bring its ID and private key
+  (pasted, or its .pem file). The key is checked with Enable Banking, kept sealed on the server
+  for that workspace (it syncs with nobody there), and never shown again; it can be replaced, or
+  removed, which ends every connection made with it. Then Connect bank (the sidebar, an
+  account's More menu) lists a country's
   banks; picking one opens the bank itself, where you sign in and allow Otter to read the
   account, and the dialog closes when it's done. Read only: balances and transactions, never
   payments, and the bank's sign-in is never Otter's to see. The bank account feeds the ledger
@@ -296,8 +303,8 @@ no sign-in of its own (the relay trades the Otter session for Accounting's).
   bank and when it last synced, what the bank holds as pending above the ledger (not in it, and
   not in the balance), and when the bank's permission has ended or a sync failed, why, with
   Reconnect. More syncs now or disconnects, which ends the permission at the bank and keeps the
-  entries. A holding's accounts are asked of the bank's business channel. Needs the server's
-  Enable Banking application: on the made-up data a made-up bank stands in.
+  entries. A holding's accounts are asked of the bank's business channel. On the made-up data a
+  made-up bank stands in, and takes any application.
 - **Importing a statement.** CSV, Excel or Belgian CODA, picked or dropped; read on the device.
   A table's columns are matched to the ledger's (date, amount or money out and in, description,
   counterparty, their account, reference, value date, the bank's id), guessed from headers in
