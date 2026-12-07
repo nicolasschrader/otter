@@ -1,5 +1,6 @@
 /**
- * The account's agents and chats (contracts' agent-sync.ts), in its UserHub's SQLite: an entry per
+ * The account's store (contracts' agent-sync.ts: preferences, mailboxes, agents and chats), in its
+ * UserHub's SQLite: an entry per
  * key, numbered by the write that last changed it, so a device takes what changed since its last
  * number. Agents' secrets are sealed with a key only the relay holds: storage alone can't reveal
  * them, and the relay opens them for the account's own devices.
@@ -8,14 +9,16 @@
 import {
   AGENT_SYNC_PAGE,
   applyMutation,
+  mailboxKey,
+  prefKey,
   prefixEnd,
   type AgentChange,
   type AgentMutation,
   type AgentStore,
   type AgentSyncRequest,
   type AgentSyncResponse,
+  type MailboxRecord,
 } from "@otter/contracts/agent-sync";
-import type { Chat } from "@otter/contracts/chats";
 import { EncryptJWT, jwtDecrypt } from "jose";
 
 import { derivedKey } from "./keys.ts";
@@ -65,10 +68,6 @@ export class AgentData {
     return Number(
       this.sql.exec("SELECT value FROM agent_state WHERE key = 'head'").toArray()[0]?.value ?? 0,
     );
-  }
-
-  imported(): boolean {
-    return this.sql.exec("SELECT 1 FROM agent_state WHERE key = 'imported'").toArray().length > 0;
   }
 
   private store(): AgentStore {
@@ -172,67 +171,104 @@ export class AgentData {
     };
   }
 
-  /** What the relay kept before it kept everything: its chats and the account's agents, once. */
-  async import(
-    userId: string,
-    old: {
-      chats: (Chat & { deletedAt: number | null })[];
-      assistant: unknown;
-      agentKeys: Record<string, string>;
-    },
-  ): Promise<void> {
-    if (this.imported()) return;
-    const mutations: AgentMutation[] = [];
-    const tombstones: string[] = [];
-    const assistant = old.assistant as {
-      selected?: unknown;
-      agents?: {
-        id?: unknown;
-        kind?: unknown;
-        name?: unknown;
-        avatar?: unknown;
-        settings?: unknown;
-      }[];
-      removed?: unknown;
-    } | null;
-    if (Array.isArray(assistant?.removed))
-      for (const id of assistant.removed)
-        if (typeof id === "string") tombstones.push(`agent/${id}`);
-    (Array.isArray(assistant?.agents) ? assistant.agents : []).forEach((agent, addedAt) => {
-      if (typeof agent?.id !== "string" || typeof agent.kind !== "string") return;
-      if (typeof agent.name !== "string" || !agent.name) return;
-      mutations.push({
-        op: "agent.set",
-        id: agent.id,
-        kind: agent.kind,
-        name: agent.name,
-        ...(typeof agent.avatar === "string" && { avatar: agent.avatar }),
-        settings:
-          typeof agent.settings === "object" && agent.settings !== null
-            ? (agent.settings as Record<string, unknown>)
-            : {},
-        addedAt,
-      });
-    });
-    for (const [agent, key] of Object.entries(old.agentKeys))
-      mutations.push({ op: "secret.set", agent, name: "key", value: key });
-    if (typeof assistant?.selected === "string")
-      mutations.push({ op: "select", id: assistant.selected });
-    for (const { turns, deletedAt, ...chat } of old.chats) {
-      if (deletedAt) {
-        tombstones.push(`chat/${chat.id}`);
-        continue;
-      }
-      mutations.push({ op: "chat.set", chat });
-      mutations.push({ op: "turns", chat: chat.id, put: turns, order: turns.map((t) => t.id) });
-    }
-    const sealed = await Promise.all(mutations.map((m) => this.sealed(userId, m)));
-    if (this.imported()) return;
+  /** What the relay kept apart before the store held everything, once: see `oldAccountData`. */
+  importAccount(mutations: AgentMutation[]): void {
+    if (this.importedAccount()) return;
     const store = this.store();
     this.storage.transactionSync(() => {
-      for (const key of tombstones) if (store.get(key) === undefined) store.set(key, null);
-      for (const mutation of sealed) applyMutation(store, mutation);
-      this.sql.exec("INSERT INTO agent_state (key, value) VALUES ('imported', 1)");
+      for (const mutation of mutations) {
+        const key =
+          mutation.op === "pref.set"
+            ? prefKey(mutation.name)
+            : mutation.op === "mailbox.add"
+              ? mailboxKey(mutation.mailbox.email)
+              : null;
+        if (key && store.get(key) === undefined) applyMutation(store, mutation);
+      }
+      this.sql.exec("INSERT INTO agent_state (key, value) VALUES ('account-imported', 1)");
     });
   }
+
+  importedAccount(): boolean {
+    return (
+      this.sql.exec("SELECT 1 FROM agent_state WHERE key = 'account-imported'").toArray().length > 0
+    );
+  }
+
+  /** One preference, as the account has it. */
+  preference(name: string): unknown {
+    return this.store().get(prefKey(name)) ?? undefined;
+  }
+}
+
+type OldMailbox = {
+  email: string;
+  provider: string;
+  imap: string | null;
+  name: string | null;
+  picture: string | null;
+  display_name: string | null;
+  color: string | null;
+  custom_picture: string | null;
+  alias_pictures: string | null;
+  linked_at: number;
+};
+
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+/**
+ * The account's preferences document (D1 `preferences`: sections each device replaced whole) and
+ * its mailboxes' profiles (D1 `linked_accounts`), as the store's entries.
+ */
+export function oldAccountData(preferences: unknown, mailboxes: OldMailbox[]): AgentMutation[] {
+  const old = record(preferences);
+  const mutations: AgentMutation[] = [];
+  const pref = (name: string, value: unknown) => {
+    if (value !== undefined && value !== null) mutations.push({ op: "pref.set", name, value });
+  };
+  for (const [key, value] of Object.entries(record(old.settings))) pref(`settings:${key}`, value);
+  if (typeof old.usage === "boolean") pref("settings:usageAnalytics", old.usage);
+  if (Array.isArray(old.keybindings)) pref("keybindings", old.keybindings);
+  for (const [key, value] of Object.entries(record(old.ui)))
+    if (typeof value === "string") pref(key, value);
+  const signatures = record(old.signatures);
+  const sendAs = record(old.sendAs);
+  const aliasMailboxes = record(old.aliasMailboxes);
+  const json = (text: string | null) => (text ? (JSON.parse(text) as unknown) : undefined);
+  for (const row of mailboxes) {
+    const email = row.email.toLowerCase();
+    const provider = row.provider === "imap" || row.provider === "outlook" ? row.provider : "gmail";
+    const signature = signatures[email];
+    const fields: Partial<MailboxRecord> = {
+      imap: json(row.imap) as MailboxRecord["imap"],
+      name: row.name ?? undefined,
+      picture: row.picture ?? undefined,
+      displayName: row.display_name ?? undefined,
+      color: row.color ?? undefined,
+      customPicture: row.custom_picture ?? undefined,
+      aliasPictures: json(row.alias_pictures) as MailboxRecord["aliasPictures"],
+      ...(provider !== "gmail" && typeof signature === "string" && signature && { signature }),
+      ...(provider === "imap" && {
+        sendAs: Array.isArray(sendAs[email]) ? (sendAs[email] as string[]) : undefined,
+        aliasMailboxes: Array.isArray(aliasMailboxes[email])
+          ? (aliasMailboxes[email] as MailboxRecord["aliasMailboxes"])
+          : undefined,
+      }),
+    };
+    mutations.push({
+      op: "mailbox.add",
+      mailbox: {
+        ...(Object.fromEntries(
+          Object.entries(fields).filter(([, value]) => value !== undefined),
+        ) as Partial<MailboxRecord>),
+        email,
+        provider,
+        addedAt: row.linked_at,
+      },
+    });
+  }
+  return mutations;
 }

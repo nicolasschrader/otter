@@ -5,9 +5,8 @@ import { broadcast, handle } from "../ipc.ts";
 import { platform, type MicrosoftSignIn } from "../platform.ts";
 import * as accountStore from "../services/account-store.ts";
 import { refreshProfiles } from "../services/google-profile.ts";
-import { accountAdded } from "../services/linked-accounts.ts";
+import { accountAdded, recordOf } from "../services/linked-accounts.ts";
 import * as mailSync from "../services/mail-sync.ts";
-import { syncedSignature } from "../services/preferences.ts";
 import { forgetRefusals } from "../services/connections.ts";
 import type { MailAccount } from "../types.ts";
 
@@ -43,13 +42,13 @@ export async function saveOutlookAccount(
     email: signIn.email,
     name: existing?.name && existing.name !== existing.email ? existing.name : signIn.name,
     provider: "outlook",
-    signature: existing?.signature ?? syncedSignature(signIn.email),
+    signature: existing?.signature ?? recordOf(signIn.email)?.signature,
   };
   await accountStore.addAccount(account);
   const saved = await accountStore.setGrantedServices(account.id, services, signIn.granted);
   forgetRefusals(account.id);
   mailSync.syncAccount(account.id, { force: true });
-  void accountAdded(account);
+  void accountAdded(saved);
   void refreshProfiles();
   broadcast("gmail:accounts-changed");
   return { ...saved, capabilities: OUTLOOK_CAPABILITIES };

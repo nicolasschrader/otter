@@ -103,13 +103,13 @@ export const linkedAccounts = sqliteTable(
     provider: text().$type<MailProviderKind>().notNull().default("gmail"),
     /** JSON, for IMAP mailboxes: where the mailbox lives (never its password). */
     imap: text({ mode: "json" }).$type<ImapSettings>(),
+    // The profile, from before mailboxes were records in the account's store: read only by
+    // UserHub's one-time import into it, and dropped once every account has been imported.
     name: text(),
     picture: text(),
     displayName: text(),
     color: text(),
-    // Here, not in preferences: that one document is capped and pulled whole on every change.
     customPicture: text(),
-    /** JSON, for IMAP mailboxes: its alias mailboxes' pictures, by address lower-cased. */
     aliasPictures: text({ mode: "json" }).$type<AliasPictures>(),
     linkedAt: integer({ mode: "timestamp_ms" }).notNull(),
   },
@@ -201,6 +201,10 @@ export const notificationAuthorizations = sqliteTable("notification_authorizatio
   expiresAt: integer().notNull(),
 });
 
+/**
+ * The account's preferences, from before they were entries of its store: read only by UserHub's
+ * one-time import into it, and dropped once every account has been imported.
+ */
 export const preferences = sqliteTable("preferences", {
   userId: text()
     .primaryKey()
@@ -210,11 +214,7 @@ export const preferences = sqliteTable("preferences", {
   updatedAt: updatedAt(),
 });
 
-/**
- * Agent chats (contracts' chats.ts), one row each, written whole: `updatedAt`
- * is the writing device's, so a stale write loses. A deleted chat keeps its
- * row (`deletedAt`, no transcript) for devices that haven't heard yet.
- */
+/** Agent chats from before the account's store, read by nothing: dropped with `preferences`. */
 export const chats = sqliteTable(
   "chats",
   {

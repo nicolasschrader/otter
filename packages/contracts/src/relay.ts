@@ -11,16 +11,14 @@ export interface RelayUser {
 import type { ResourceKind } from "./connections.ts";
 import type { ImapSettings, MailProviderKind } from "./mail.ts";
 
+/**
+ * A mailbox the relay knows is the account's, for what it does itself (push, notifications, the
+ * tunnel's allowance). What devices know of it is its `MailboxRecord` (agent-sync.ts).
+ */
 export interface RelayAccount {
   email: string;
   provider: MailProviderKind;
   imap: ImapSettings | null;
-  name: string | null;
-  picture: string | null;
-  displayName: string | null;
-  color: string | null;
-  customPicture: string | null;
-  aliasPictures: AliasPictures | null;
 }
 
 // A chosen picture is an inline data URL, never a link, so no device fetches it from anywhere.
@@ -177,22 +175,6 @@ export interface PutAccountRequest {
   idToken?: string;
   provider?: MailProviderKind;
   imap?: ImapSettings;
-  name?: string | null;
-  picture?: string | null;
-  displayName?: string | null;
-  color?: string | null;
-  customPicture?: string | null;
-  aliasPictures?: AliasPictures | null;
-}
-
-export type Preferences = Record<string, unknown>;
-
-export interface PreferencesResponse {
-  preferences: Preferences;
-}
-
-export interface PutPreferencesRequest {
-  preferences?: Preferences;
 }
 
 /**
@@ -217,9 +199,9 @@ export type RelayEvent =
   /** A calendar of the mailbox changed: Google or Graph told the relay (`/v1/calendar/watch`). */
   | { type: "calendar"; email: string }
   | { type: "accounts" }
-  | { type: "preferences" }
   /**
-   * The account's agents or chats changed on another device: see agent-sync.ts. `email` is
+   * The account's store (preferences, mailboxes, agents, chats) changed on another device: see
+   * agent-sync.ts. `email` is
    * empty for builds that take an event they don't know for a mailbox's: they find none.
    */
   | { type: "agent-sync"; email: "" }

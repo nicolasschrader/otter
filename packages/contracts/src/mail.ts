@@ -46,8 +46,8 @@ export interface MailCapabilities {
 
 /**
  * One of an IMAP mailbox's `sendAs` addresses with a mailbox of its own. Its id (routes,
- * `mail:mailboxes`, notifications) is its address lower-cased. Synced as the `aliasMailboxes`
- * preference: `{ [parent address, lower-cased]: AliasMailbox[] }`.
+ * `mail:mailboxes`, notifications) is its address lower-cased. Synced in its parent's
+ * `MailboxRecord` (agent-sync.ts).
  */
 export interface AliasMailbox {
   address: string;

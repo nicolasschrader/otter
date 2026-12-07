@@ -26,12 +26,7 @@ import type {
 } from "@otter/contracts/agent-sync";
 import { MICROSOFT_CONSUMER_TENANT } from "@otter/contracts";
 import type { Chat } from "@otter/contracts/chats";
-import type {
-  ListAccountsResponse,
-  MeResponse,
-  PreferencesResponse,
-  RelayEvent,
-} from "@otter/contracts/relay";
+import type { ListAccountsResponse, MeResponse, RelayEvent } from "@otter/contracts/relay";
 import {
   ALIAS_PICTURES_MAX,
   MAILBOX_PICTURE_MAX_LENGTH,
@@ -600,6 +595,17 @@ async function link(token: string, email: string, profile: Record<string, unknow
   });
 }
 
+let preferenceWrites = 0;
+/** Sets one of the account's preferences, as a device does: a mutation of its store. */
+async function setPreference(token: string, name: string, value: unknown) {
+  const response = await call("POST", "/v1/agent-sync", token, {
+    client: "preferences",
+    since: 0,
+    mutations: [{ id: ++preferenceWrites, mutation: { op: "pref.set", name, value } }],
+  } satisfies AgentSyncRequest);
+  expect(response.status).toBe(200);
+}
+
 async function connectNotificationMailbox(
   token: string,
   email: string,
@@ -814,100 +820,18 @@ describe("devices", () => {
 });
 
 describe("linked accounts", () => {
-  it("links accounts with proof, lists them in order, and updates profiles", async () => {
+  it("links accounts with proof and lists them in order, with nothing of their profile", async () => {
     const { token } = await signIn("me@example.com");
+    // Builds from before mailbox records send a profile with the link: it's ignored.
     expect((await link(token, "Work@Example.com", { name: "Work", color: "#f00" })).status).toBe(
       204,
     );
     expect((await link(token, "home@example.com")).status).toBe(204);
-
-    const edit = await call("PUT", "/v1/accounts/work%40example.com", token, {
-      displayName: "Job",
-    });
-    expect(edit.status).toBe(204);
-
     const gmail = { provider: "gmail", imap: null };
     expect(await listAccounts(token)).toEqual([
-      {
-        email: "work@example.com",
-        ...gmail,
-        name: "Work",
-        picture: null,
-        displayName: "Job",
-        color: "#f00",
-        customPicture: null,
-        aliasPictures: null,
-      },
-      {
-        email: "home@example.com",
-        ...gmail,
-        name: null,
-        picture: null,
-        displayName: null,
-        color: null,
-        customPicture: null,
-        aliasPictures: null,
-      },
+      { email: "work@example.com", ...gmail },
+      { email: "home@example.com", ...gmail },
     ]);
-  });
-
-  it("keeps a mailbox's own picture: a small inline image, never a URL", async () => {
-    const { token } = await signIn("pictures@example.com");
-    await link(token, "pictured@example.com", { picture: "https://example.com/google.jpg" });
-    const route = "/v1/accounts/pictured%40example.com";
-    const picture = `data:image/webp;base64,${"A".repeat(400)}`;
-    expect((await call("PUT", route, token, { customPicture: picture })).status).toBe(204);
-    expect((await call("PUT", route, token, { displayName: "Pictured" })).status).toBe(204);
-    expect(await listAccounts(token)).toMatchObject([
-      {
-        picture: "https://example.com/google.jpg",
-        displayName: "Pictured",
-        customPicture: picture,
-      },
-    ]);
-
-    for (const refused of [
-      "https://example.com/tracker.png",
-      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
-      "data:text/html;base64,PGI+PC9iPg==",
-      `data:image/png;base64,${"A".repeat(MAILBOX_PICTURE_MAX_LENGTH)}`,
-    ]) {
-      expect((await call("PUT", route, token, { customPicture: refused })).status).toBe(400);
-    }
-    expect(await listAccounts(token)).toMatchObject([{ customPicture: picture }]);
-
-    expect((await call("PUT", route, token, { customPicture: null })).status).toBe(204);
-    expect(await listAccounts(token)).toMatchObject([{ customPicture: null }]);
-  });
-
-  it("keeps an IMAP mailbox's alias mailboxes' pictures, by address", async () => {
-    const { token } = await signIn("aliases@example.com");
-    await link(token, "parent@example.com");
-    const route = "/v1/accounts/parent%40example.com";
-    const picture = `data:image/webp;base64,${"A".repeat(400)}`;
-    const pictures = { "me@riverbank.example": picture, "mail@riverbank.example": picture };
-    expect((await call("PUT", route, token, { aliasPictures: pictures })).status).toBe(204);
-    expect((await call("PUT", route, token, { color: "#00c7be" })).status).toBe(204);
-    expect(await listAccounts(token)).toMatchObject([{ aliasPictures: pictures }]);
-
-    const many = Object.fromEntries(
-      Array.from({ length: ALIAS_PICTURES_MAX + 1 }, (_, i) => [
-        `a${i}@riverbank.example`,
-        picture,
-      ]),
-    );
-    for (const refused of [
-      { "me@riverbank.example": "https://example.com/tracker.png" },
-      { "Me@Riverbank.example": picture },
-      { "not-an-address": picture },
-      many,
-    ]) {
-      expect((await call("PUT", route, token, { aliasPictures: refused })).status).toBe(400);
-    }
-    expect(await listAccounts(token)).toMatchObject([{ aliasPictures: pictures }]);
-
-    expect((await call("PUT", route, token, { aliasPictures: null })).status).toBe(204);
-    expect(await listAccounts(token)).toMatchObject([{ aliasPictures: null }]);
   });
 
   it("refuses to link without proof, or with proof for another address", async () => {
@@ -963,19 +887,8 @@ describe("IMAP mailboxes", () => {
     expect((await put(token, "me@fastmail.test", { provider: "imap", imap: moved })).status).toBe(
       204,
     );
-    expect((await put(token, "me@fastmail.test", { displayName: "Fastmail" })).status).toBe(204);
     expect(await listAccounts(token)).toEqual([
-      {
-        email: "me@fastmail.test",
-        provider: "imap",
-        imap: moved,
-        name: null,
-        picture: null,
-        displayName: "Fastmail",
-        color: null,
-        customPicture: null,
-        aliasPictures: null,
-      },
+      { email: "me@fastmail.test", provider: "imap", imap: moved },
     ]);
   });
 
@@ -1096,12 +1009,6 @@ describe("Outlook mailboxes", () => {
         email,
         provider: "outlook",
         imap: null,
-        name: null,
-        picture: null,
-        displayName: null,
-        color: null,
-        customPicture: null,
-        aliasPictures: null,
       })),
     );
     expect(await listAccounts(token)).toEqual([]);
@@ -1359,51 +1266,6 @@ describe("Otter Drive", () => {
   });
 });
 
-describe("preferences", () => {
-  async function preferences(token: string) {
-    const response = await call("GET", "/v1/preferences", token);
-    expect(response.status).toBe(200);
-    return (await response.json()) as PreferencesResponse;
-  }
-
-  it("starts empty, replaces the sections given, and keeps the rest", async () => {
-    const { token } = await signIn("prefs@example.com");
-    expect(await preferences(token)).toEqual({ preferences: {} });
-
-    const put = (body: unknown) => call("PUT", "/v1/preferences", token, body);
-    expect((await put({ preferences: { views: [1], ui: { a: "1" } } })).status).toBe(204);
-    expect((await put({ preferences: { ui: { b: "2" } } })).status).toBe(204);
-    expect((await preferences(token)).preferences).toEqual({ views: [1], ui: { b: "2" } });
-  });
-
-  it("keeps every section when devices write at the same time", async () => {
-    const { token } = await signIn("prefs-race@example.com");
-    const names = Array.from({ length: 10 }, (_, i) => `section${i}`);
-    const responses = await Promise.all(
-      names.map((name) => call("PUT", "/v1/preferences", token, { preferences: { [name]: name } })),
-    );
-    expect(responses.map((r) => r.status)).toEqual(names.map(() => 204));
-    expect(Object.keys((await preferences(token)).preferences).sort()).toEqual(names.sort());
-  });
-
-  it("refuses preferences that are too large", async () => {
-    const { token } = await signIn("big@example.com");
-    const big = "x".repeat(300 * 1024);
-    const response = await call("PUT", "/v1/preferences", token, { preferences: { ui: big } });
-    expect(response.status).toBe(413);
-  });
-
-  it("tells every device when the preferences change", async () => {
-    const { token } = await signIn("prefs-multi@example.com", "prefs-multi-sub");
-    const other = await signIn("prefs-multi@example.com", "prefs-multi-sub");
-    const device = await connect(other.token);
-    await call("PUT", "/v1/preferences", token, { preferences: { ui: {} } });
-    await until(() => device.events.length > 0, "the preferences event");
-    expect(device.events).toEqual([{ type: "preferences" }]);
-    device.socket.close();
-  });
-});
-
 describe("agent sync", () => {
   let next = 0;
   async function sync(
@@ -1601,42 +1463,134 @@ describe("agent sync", () => {
     theirs.socket.close();
   });
 
-  it("takes in what the relay kept before, once", async () => {
-    const { token, user } = await signIn("agent-sync-import@example.com");
-    const sealed = await new EncryptJWT({ agentKeys: { "hermes-1": "sk-old" } })
-      .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
-      .setSubject(user.id)
-      .encrypt(
-        await derivedKey(
-          "test-secret-that-is-long-enough-for-better-auth",
-          "otter-mail preferences seal",
-        ),
-      );
-    const assistant = {
-      selected: "hermes-1",
-      agents: [{ id: "hermes-1", kind: "hermes", name: "Brokk", settings: { enabled: true } }],
-      removed: ["gone-1"],
-    };
+  it("keeps the account's preferences and mailboxes, and refuses a mailbox's bad fields", async () => {
+    const { token } = await signIn("account-store@example.com");
+    const picture = `data:image/webp;base64,${"A".repeat(400)}`;
+    const mailbox = { email: "Me@Fastmail.test", provider: "imap" as const, addedAt: 1 };
+    await sync(token, [
+      { op: "pref.set", name: "otter:theme:dark", value: "ocean" },
+      { op: "pref.set", name: "settings:notificationsMode", value: "inbox" },
+      {
+        op: "mailbox.add",
+        mailbox: { ...mailbox, color: "#f00", sendAs: ["me@riverbank.example"] },
+      },
+      {
+        op: "mailbox.set",
+        email: "me@fastmail.test",
+        fields: { customPicture: picture, color: null },
+      },
+    ]);
+    const all = await entries(token);
+    expect(all["pref/otter:theme:dark"]).toBe("ocean");
+    expect(all["pref/settings:notificationsMode"]).toBe("inbox");
+    expect(all["mailbox/me@fastmail.test"]).toEqual({
+      email: "me@fastmail.test",
+      provider: "imap",
+      addedAt: 1,
+      sendAs: ["me@riverbank.example"],
+      customPicture: picture,
+    });
+
+    const refused = async (mutation: AgentMutation) =>
+      (
+        await call("POST", "/v1/agent-sync", token, {
+          client: "device-a",
+          since: 0,
+          mutations: [{ id: ++next, mutation }],
+        })
+      ).status;
+    for (const customPicture of [
+      "https://example.com/tracker.png",
+      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      `data:image/png;base64,${"A".repeat(MAILBOX_PICTURE_MAX_LENGTH)}`,
+    ])
+      expect(
+        await refused({ op: "mailbox.set", email: "me@fastmail.test", fields: { customPicture } }),
+      ).toBe(400);
+    const many = Object.fromEntries(
+      Array.from({ length: ALIAS_PICTURES_MAX + 1 }, (_, i) => [
+        `a${i}@riverbank.example`,
+        picture,
+      ]),
+    );
+    for (const aliasPictures of [{ "Me@Riverbank.example": picture }, many])
+      expect(
+        await refused({ op: "mailbox.set", email: "me@fastmail.test", fields: { aliasPictures } }),
+      ).toBe(400);
+    expect(await refused({ op: "mailbox.remove", email: "not-an-address" })).toBe(400);
+    expect(await refused({ op: "pref.set", name: "pref/../x", value: 1 })).toBe(400);
+
+    await sync(token, [{ op: "mailbox.remove", email: "me@fastmail.test" }]);
+    expect((await entries(token))["mailbox/me@fastmail.test"]).toBeNull();
+    // A device that kept it changes nothing; adding it again does.
+    await sync(token, [
+      { op: "mailbox.set", email: "me@fastmail.test", fields: { color: "#0f0" } },
+    ]);
+    expect((await entries(token))["mailbox/me@fastmail.test"]).toBeNull();
+    await sync(token, [{ op: "mailbox.add", mailbox: { ...mailbox, addedAt: 2 } }]);
+    expect((await entries(token))["mailbox/me@fastmail.test"]).toEqual({
+      email: "me@fastmail.test",
+      provider: "imap",
+      addedAt: 2,
+    });
+  });
+
+  it("takes in the preferences and mailboxes the relay kept apart before, once", async () => {
+    const { token, user } = await signIn("account-import@example.com");
     const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
+    const imap = {
+      username: "me",
+      imap: { host: "imap.fastmail.test", port: 993, security: "tls" },
+      smtp: { host: "smtp.fastmail.test", port: 587, security: "starttls" },
+    };
+    const preferences = {
+      settings: { notificationsMode: "inbox", readLanguages: ["en"] },
+      usage: true,
+      keybindings: [{ key: "mod+k", command: "search" }],
+      ui: { "otter:theme:dark": "ocean", "mail:mailboxes": '{"order":[],"off":[]}' },
+      signatures: { "me@fastmail.test": "<p>Me</p>", "me@gmail.test": "<p>Gmail's own</p>" },
+      sendAs: { "me@fastmail.test": ["me@riverbank.example"] },
+      aliasMailboxes: { "me@fastmail.test": [{ address: "me@riverbank.example", name: "River" }] },
+      assistant: { agents: [] },
+    };
     d1(
-      `INSERT INTO preferences (user_id, data, agent_keys, updated_at) VALUES (${quote(user.id)}, ${quote(JSON.stringify({ assistant }))}, ${quote(sealed)}, 0);
-       INSERT INTO chats (user_id, id, title, provider, session_owned, tabs, turns, created_at, updated_at) VALUES (${quote(user.id)}, 'c_old', 'Old', 'hermes-1', 0, '[]', ${quote(JSON.stringify([{ id: "u-1", role: "user", text: "Hi" }]))}, 1000, 2000);
-       INSERT INTO chats (user_id, id, title, provider, session_owned, tabs, turns, created_at, updated_at, deleted_at) VALUES (${quote(user.id)}, 'c_gone', '', 'hermes-1', 0, '[]', '[]', 1000, 2000, 3000);`,
+      `INSERT INTO preferences (user_id, data, updated_at) VALUES (${quote(user.id)}, ${quote(JSON.stringify(preferences))}, 0);
+       INSERT INTO linked_accounts (user_id, email, provider, imap, display_name, color, linked_at) VALUES (${quote(user.id)}, 'me@fastmail.test', 'imap', ${quote(JSON.stringify(imap))}, 'Fastmail', '#00c7be', 2000);
+       INSERT INTO linked_accounts (user_id, email, provider, name, picture, linked_at) VALUES (${quote(user.id)}, 'me@gmail.test', 'gmail', 'Me', 'https://example.com/me.jpg', 1000);`,
     );
     const all = await entries(token);
-    expect(all["agent/hermes-1"]).toMatchObject({ kind: "hermes", name: "Brokk" });
-    expect(all["secret/hermes-1/key"]).toBe("sk-old");
-    expect(all["selected"]).toBe("hermes-1");
-    expect(all["agent/gone-1"]).toBeNull();
-    expect(all["chat/c_old"]).toMatchObject({ title: "Old", createdAt: 1000, updatedAt: 2000 });
-    expect(all["turn/c_old/u-1"]).toEqual({
-      position: 0,
-      turn: { id: "u-1", role: "user", text: "Hi" },
+    expect(
+      Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith("pref/"))),
+    ).toEqual({
+      "pref/settings:notificationsMode": "inbox",
+      "pref/settings:readLanguages": ["en"],
+      "pref/settings:usageAnalytics": true,
+      "pref/keybindings": [{ key: "mod+k", command: "search" }],
+      "pref/otter:theme:dark": "ocean",
+      "pref/mail:mailboxes": '{"order":[],"off":[]}',
     });
-    expect(all["chat/c_gone"]).toBeNull();
-    // A device that had the chat it deleted can't bring it back.
-    await sync(token, [{ op: "chat.set", chat: { ...chat, id: "c_gone" } }]);
-    expect((await entries(token))["chat/c_gone"]).toBeNull();
+    expect(all["mailbox/me@fastmail.test"]).toEqual({
+      email: "me@fastmail.test",
+      provider: "imap",
+      imap,
+      displayName: "Fastmail",
+      color: "#00c7be",
+      signature: "<p>Me</p>",
+      sendAs: ["me@riverbank.example"],
+      aliasMailboxes: [{ address: "me@riverbank.example", name: "River" }],
+      addedAt: 2000,
+    });
+    expect(all["mailbox/me@gmail.test"]).toEqual({
+      email: "me@gmail.test",
+      provider: "gmail",
+      name: "Me",
+      picture: "https://example.com/me.jpg",
+      addedAt: 1000,
+    });
+    // Once: what changes in the old tables after isn't taken in again.
+    d1(`UPDATE preferences SET data = '{"ui":{"otter:theme:dark":"forest"}}'`);
+    await sync(token, [{ op: "pref.set", name: "otter:contrast", value: "more" }]);
+    expect((await entries(token))["pref/otter:theme:dark"]).toBe("ocean");
   }, 30_000);
 });
 
@@ -2083,13 +2037,7 @@ describe("agent channels", () => {
     expect((await call("PUT", "/v1/push/device", owner.token, agentsDevice(phone))).status).toBe(
       204,
     );
-    expect(
-      (
-        await call("PUT", "/v1/preferences", owner.token, {
-          preferences: { settings: { agentNotificationsMode: "needs-you" } },
-        })
-      ).status,
-    ).toBe(204);
+    await setPreference(owner.token, "settings:agentNotificationsMode", "needs-you");
     const s1 = "agent:main:otter:mode-1";
     expect((await send(made.token, { ...pointer, sessionKey: s1, kind: "finished" })).status).toBe(
       202,
@@ -2100,13 +2048,7 @@ describe("agent channels", () => {
     ).toBe(202);
     await until(() => notifications.some((n) => n.token === phone), "needs-you question push");
     // Switch back to all; a finished right after the question is still coalesced.
-    expect(
-      (
-        await call("PUT", "/v1/preferences", owner.token, {
-          preferences: { settings: { agentNotificationsMode: "all" } },
-        })
-      ).status,
-    ).toBe(204);
+    await setPreference(owner.token, "settings:agentNotificationsMode", "all");
     expect((await send(made.token, { ...pointer, sessionKey: s1, kind: "finished" })).status).toBe(
       202,
     );
@@ -2689,9 +2631,6 @@ describe("Gmail pushes next to IMAP mailboxes", () => {
     expect((await link(partner.token, "shared@gmail.test")).status).toBe(204);
     expect((await put(owner.token, "owner@fastmail.test", imap("owner"))).status).toBe(204);
     expect((await put(stranger.token, "shared@gmail.test", imap("shared"))).status).toBe(204);
-    expect((await put(owner.token, "shared@gmail.test", { displayName: "Shared" })).status).toBe(
-      204,
-    );
 
     const devices = await Promise.all(
       [owner, owner, partner, stranger].map((user) => connect(user.token)),

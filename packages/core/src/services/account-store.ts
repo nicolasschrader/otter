@@ -126,6 +126,23 @@ export async function removeAccount(accountId: string): Promise<void> {
   });
 }
 
+/** Rewrites the account as `edit` makes it, in its turn; whether that changed it. */
+export async function editAccount(
+  accountId: string,
+  edit: (account: MailAccount) => MailAccount,
+): Promise<boolean> {
+  const current = await getAccount(accountId);
+  if (!current || JSON.stringify(edit(current)) === JSON.stringify(current)) return false;
+  return change((accounts) => {
+    const index = accounts.findIndex((a) => a.id === accountId);
+    if (index < 0) return false;
+    const next = edit(accounts[index]);
+    if (JSON.stringify(next) === JSON.stringify(accounts[index])) return false;
+    accounts[index] = next;
+    return true;
+  });
+}
+
 export async function getAccount(accountId: string): Promise<MailAccount | null> {
   const accounts = await readAccounts();
   return accounts.find((a) => a.id === accountId) ?? null;

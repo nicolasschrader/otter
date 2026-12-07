@@ -4,27 +4,30 @@ https://relay.otterware.app (and, for clients built before the rename, https://r
 a Cloudflare Worker. It gives Otter seven things (the Mac app works without it; the web app needs it):
 
 - **Otter accounts.** Sign in with Google once per Mac, and the mailboxes you use come along to
-  every Mac. The relay keeps the list of linked addresses (Gmail, Outlook, or IMAP with its server
-  settings) and their display names and colors. Each Mac still signs in to each mailbox itself;
+  every Mac (as records in the account's store, below). Apart from them, the relay links each
+  address (Gmail, Outlook, or IMAP with its server settings) for what it does itself: pushes,
+  notifications, the tunnel's allowance. Each Mac still signs in to each mailbox itself;
   the relay never holds Gmail or Microsoft tokens or IMAP passwords. Linking a Gmail account needs
   a Google ID token for it, an Outlook one a Microsoft ID token (`src/microsoft-jwt.ts`); an IMAP
   link proves nothing, so it never receives Gmail or Outlook pushes, and a mailbox can't switch
   providers without being unlinked first (409).
-- **Preferences that follow you.** Settings, views, keybindings and UI choices like the theme,
-  as sections of JSON per Otter account. A change is pushed to the account's other devices over
-  the same WebSocket as mail. See `src/preferences.ts`.
-- **Agents and chats.** The account's agents (their settings, each device's own fields, their
-  keys and tokens) and every chat, whatever agent ran it, whole: each turn as the apps show it
-  and the tabs it opened (`packages/contracts/src/agent-sync.ts`). The relay is where they are;
-  each device keeps a copy it reads from. They live in the account's UserHub (its SQLite), an
+- **The account's store.** Everything that follows the account to each device, in one store:
+  its preferences (one entry each: settings, keybindings, UI choices like the theme), its
+  mailboxes (one record each: provider, IMAP servers, what its sign-in was granted, name, color,
+  pictures, and for IMAP and Outlook its signature and addresses), its agents (their settings,
+  each device's own fields, their keys and tokens) and every chat, whatever agent ran it, whole:
+  each turn as the apps show it and the tabs it opened (`packages/contracts/src/agent-sync.ts`;
+  the wire names say agents, from before it held the rest). The relay is where it is; each
+  device keeps a copy it reads from. They live in the account's UserHub (its SQLite), an
   entry per key, each numbered by the write that last changed it. A device sends mutations
   (`POST /v1/agent-sync`), applied in one order with the same merge every device runs
   (`applyMutation`), each once, and takes the entries written since its last number; the
   account's other devices hear `agent-sync`. Agents' secrets are sealed with a key derived from
-  the auth secret (OpenClaw's device pairing stays on its device). A deleted chat or agent
-  keeps its key, so no device brings it back. What the relay kept before (D1's `chats`, the
-  `assistant` preferences section and its sealed `agent_keys`) is read in once per account.
-  See `src/agent-sync.ts`.
+  the auth secret (OpenClaw's device pairing stays on its device). A deleted chat, agent or
+  mailbox keeps its key, so no device brings it back (adding a mailbox again does). What the
+  relay kept apart before (D1's `preferences` and `linked_accounts`' profile columns) is read in
+  once per account; they, and D1's `chats`, are dropped once every account has been read in.
+  The pushes take the account's notification settings from it. See `src/agent-sync.ts`.
 - **Gmail sign-in for the web app.** A browser can't keep a Google refresh token by itself, so
   the relay does the OAuth exchange with the web client and seals the refresh token (only the
   relay can open it, and only for the Otter user it was issued to). The browser keeps the sealed
@@ -87,7 +90,7 @@ Mac ◀──── WebSocket /v1/events ◀── UserHub (Durable Object, one 
 ## Code map
 
 - `src/worker.ts`: routes (Hono). `/v1/auth/*` is better-auth; `/v1/me`, `/v1/accounts`,
-  `/v1/preferences`, `/v1/agent-sync`, `/v1/events` and `/v1/tunnel` need a session; `/push/gmail`
+  `/v1/agent-sync`, `/v1/events` and `/v1/tunnel` need a session; `/push/gmail`
   takes Pub/Sub pushes, `/push/outlook/:email` Graph's, `/push/calendar/:email` calendar changes
   (`src/calendar-push.ts`). `/v1/drive/session` trades the Otter session for Otter Drive's
   (`DRIVE_ORIGIN`'s `suite-session`), so the apps need no Drive sign-in. `/push/drive` takes
@@ -103,15 +106,13 @@ Mac ◀──── WebSocket /v1/events ◀── UserHub (Durable Object, one 
   an OIDC provider with PKCE; see [shared identity](../../docs/shared-identity.md).
 - `src/gmail.ts`: the web app's Gmail sign-in popup, and token refreshes.
 - `src/outlook.ts`: the same for Outlook, and Graph subscriptions' `clientState`.
-- `src/preferences.ts`: merging preference sections.
-- `src/agent-sync.ts`: the account's agents and chats, in its UserHub.
+- `src/agent-sync.ts`: the account's store, in its UserHub, and its one-time import.
 - `src/keys.ts`: keys derived from the auth secret, one per purpose.
 - `src/google-jwt.ts`: verifies Google-signed JWTs (jose): ID tokens, and Pub/Sub's push tokens.
 - `src/microsoft-jwt.ts`: verifies Microsoft ID tokens, and which address one proves.
 - `src/user-hub.ts`: the Durable Object for each user: their sockets (hibernating), and their
-  agents and chats.
-- `src/schema.ts`, `src/store.ts`: the D1 schema (Drizzle) and the queries (linked accounts,
-  preferences).
+  store.
+- `src/schema.ts`, `src/store.ts`: the D1 schema (Drizzle) and the queries (linked accounts).
 - `migrations/`: generated with `pnpm db:generate` from `src/schema.ts`.
 - API types shared with the app: `packages/contracts/src/relay.ts`.
 

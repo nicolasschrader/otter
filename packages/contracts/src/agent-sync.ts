@@ -1,5 +1,6 @@
 /**
- * The account's agents and chats: the relay keeps them (a store per Otter account, every write in
+ * What follows the Otter account to each device, all of it in one store: its preferences, its
+ * mailboxes, its agents and chats. The relay keeps it (a store per Otter account, every write in
  * one order, each numbered by `version`) and every device keeps a copy it reads from, so the app
  * never waits on the network. A device changes its copy at once with a mutation and sends the
  * mutation to the relay, which applies it the same way (`applyMutation`, here, for both). Taking
@@ -13,9 +14,17 @@
  *   selected                      the agent new chats start with
  *   chat/<id>                     ChatRecord: a chat without its turns
  *   turn/<chat>/<id>              TurnRecord: one of its turns, where it sits
+ *   pref/<name>                   one preference: a UI key (`otter:theme:dark`), an app setting
+ *                                 (`settings:notificationsMode`) or `keybindings`
+ *   mailbox/<address>             MailboxRecord: a mailbox, by its address lower-cased
+ *
+ * The wire names (`/v1/agent-sync`, the `agent-sync` event) are from when it held only agents.
  */
 
 import type { Chat, ChatTurn } from "./chats.ts";
+import type { ResourceKind } from "./connections.ts";
+import type { AliasMailbox, ImapSettings, MailProviderKind } from "./mail.ts";
+import type { AliasPictures } from "./relay.ts";
 
 export interface AgentRecord {
   id: string;
@@ -33,6 +42,32 @@ export interface TurnRecord {
   position: number;
   turn: ChatTurn;
 }
+
+/**
+ * A mailbox as every device of the account knows it: never its sign-in or password, which stay
+ * on the device that signed in. `signature` is kept for Outlook and IMAP (Gmail keeps its own),
+ * `sendAs` and `aliasMailboxes` for IMAP (Gmail and Outlook read theirs from the server).
+ */
+export interface MailboxRecord {
+  email: string;
+  provider: MailProviderKind;
+  imap?: ImapSettings;
+  /** What its sign-in was granted; absent: every service. */
+  services?: ResourceKind[];
+  name?: string;
+  picture?: string;
+  displayName?: string;
+  color?: string;
+  customPicture?: string;
+  aliasPictures?: AliasPictures;
+  signature?: string;
+  sendAs?: string[];
+  aliasMailboxes?: AliasMailbox[];
+  /** Where it sits among the mailboxes before they're arranged: the order they were added. */
+  addedAt: number;
+}
+
+export type MailboxFields = Omit<MailboxRecord, "email" | "addedAt">;
 
 export type AgentMutation =
   /** Makes the agent, or changes it: its settings are merged, key by key. */
@@ -68,7 +103,18 @@ export type AgentMutation =
        * removed one stays removed.
        */
       imported?: true;
-    };
+    }
+  /** Sets one preference; null clears it. */
+  | { op: "pref.set"; name: string; value: unknown }
+  /** Adds the mailbox, or adds it again after it was removed: over what's kept of it, if anything. */
+  | { op: "mailbox.add"; mailbox: MailboxRecord }
+  /** Changes the fields given (null takes one away) of a mailbox the account has. */
+  | {
+      op: "mailbox.set";
+      email: string;
+      fields: { [K in keyof MailboxFields]?: MailboxFields[K] | null };
+    }
+  | { op: "mailbox.remove"; email: string };
 
 export interface AgentChange {
   key: string;
@@ -109,6 +155,8 @@ export const secretKey = (agent: string, name: string) => `secret/${agent}/${nam
 export const SELECTED_KEY = "selected";
 export const chatKey = (id: string) => `chat/${id}`;
 export const turnKey = (chat: string, id: string) => `turn/${chat}/${id}`;
+export const prefKey = (name: string) => `pref/${name}`;
+export const mailboxKey = (email: string) => `mailbox/${email.toLowerCase()}`;
 /** Every key under `prefix` sorts between it and this. */
 export const prefixEnd = (prefix: string) =>
   `${prefix.slice(0, -1)}${String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)}`;
@@ -279,6 +327,41 @@ export function applyMutation(store: AgentStore, mutation: AgentMutation): void 
           } satisfies TurnRecord);
         else if (before && before.position !== position) store.set(key, { ...before, position });
       });
+      return;
+    }
+    case "pref.set": {
+      const key = prefKey(mutation.name);
+      if (mutation.value === null && store.get(key) == null) return;
+      store.set(key, mutation.value);
+      return;
+    }
+    case "mailbox.add": {
+      const key = mailboxKey(mutation.mailbox.email);
+      const before = store.get(key);
+      store.set(key, {
+        ...(isObject(before) ? before : {}),
+        ...mutation.mailbox,
+        ...(isObject(before) && typeof before.addedAt === "number" && { addedAt: before.addedAt }),
+      });
+      return;
+    }
+    case "mailbox.set": {
+      const key = mailboxKey(mutation.email);
+      const before = store.get(key);
+      if (!isObject(before)) return;
+      const next: Record<string, unknown> = { ...before };
+      for (const [field, value] of Object.entries(mutation.fields)) {
+        if (field === "email" || field === "addedAt" || value === undefined) continue;
+        if (value === null) delete next[field];
+        else next[field] = value;
+      }
+      store.set(key, next);
+      return;
+    }
+    case "mailbox.remove": {
+      const key = mailboxKey(mutation.email);
+      if (store.get(key) === null) return;
+      store.set(key, null);
       return;
     }
   }

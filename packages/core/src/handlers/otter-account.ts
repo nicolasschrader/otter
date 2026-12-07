@@ -13,9 +13,10 @@ import { getImapPassword } from "../services/imap-passwords.ts";
 import type { NotificationConnection } from "@otter/contracts/relay";
 import { findProvider, isSignedIn } from "../providers/index.ts";
 import {
-  clearLinkedSnapshot,
+  followMailboxes,
+  forgetLinked,
   linkedAccountIds,
-  reconcileAccounts,
+  linkMailboxes,
 } from "../services/linked-accounts.ts";
 import { setPushedAccounts, syncAccount, syncAllAccounts } from "../services/mail-sync.ts";
 import { calendarPushed, syncDueCalendars } from "../services/calendar-sync.ts";
@@ -31,8 +32,7 @@ import {
   signOut,
   signOutDevice,
 } from "../services/otter-account.ts";
-import { forgetSyncedPreferences, pullPreferences } from "../services/preferences.ts";
-import { forgetAgentData, syncAgentData } from "../services/agent-sync.ts";
+import { forgetAgentData, onArrived, syncAgentData } from "../services/agent-sync.ts";
 import { getRealtimeState, startRealtime, stopRealtime } from "../services/realtime.ts";
 import { removeLocalAccount } from "./mail.ts";
 
@@ -79,7 +79,7 @@ function refresh(): Promise<void> {
 async function refreshOnce(): Promise<void> {
   try {
     const { pushTopic } = await relayRequest<MeResponse>("GET", "/v1/me");
-    await reconcileAccounts(removeLocalAccount);
+    await linkMailboxes();
     const linked = linkedAccountIds();
     const pushed: string[] = [];
     for (const account of await listAccounts()) {
@@ -103,12 +103,6 @@ async function refreshOnce(): Promise<void> {
   }
 }
 
-async function syncPreferences(): Promise<void> {
-  await pullPreferences().catch((err: unknown) =>
-    logger.failure("otter-account", "Preferences sync failed", err),
-  );
-}
-
 async function onEvent(event: RelayEvent): Promise<void> {
   if (event.type === "drive") {
     driveChanged();
@@ -120,10 +114,6 @@ async function onEvent(event: RelayEvent): Promise<void> {
   }
   if (event.type === "accounts") {
     await refresh();
-    return;
-  }
-  if (event.type === "preferences") {
-    await syncPreferences();
     return;
   }
   if (event.type === "agent") {
@@ -152,7 +142,6 @@ function start(): void {
   startRealtime({
     onConnected: () => {
       void refresh();
-      void syncPreferences();
       void syncAgentData();
       driveChanged();
       if (runs("mail")) void syncAllAccounts({ force: true, trigger: "push" });
@@ -175,11 +164,11 @@ function stop(): void {
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = null;
   setPushedAccounts([]);
-  clearLinkedSnapshot();
-  forgetSyncedPreferences();
+  forgetLinked();
 }
 
 export function registerOtterAccountHandlers(): void {
+  if (runs("mail")) onArrived("mailbox", () => void followMailboxes(removeLocalAccount));
   onOtterAccountChange(() => {
     if (getOtterUser()) start();
     else stop();

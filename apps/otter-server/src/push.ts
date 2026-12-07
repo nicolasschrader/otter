@@ -109,26 +109,42 @@ export async function remove(
   await env.DB.batch(statements);
 }
 
-/** Rechecked before every submission/retry, including account preferences changed on another device. */
-export async function devices(env: Env, userId: string, email: string): Promise<PushDevice[]> {
+/**
+ * The account's notification settings (its store's `settings:notificationsMode` and
+ * `settings:agentNotificationsMode`, UserHub's `notificationModes`): a device's own mode
+ * goes no further than the account's.
+ */
+export type NotificationModes = { mail?: string; agents?: string };
+
+/** Rechecked before every submission/retry, with the account's modes as they are then. */
+export async function devices(
+  env: Env,
+  userId: string,
+  email: string,
+  modes: NotificationModes,
+): Promise<PushDevice[]> {
+  if (modes.mail === "off") return [];
   await env.DB.prepare("DELETE FROM push_devices WHERE user_id=? AND expires_at <= ?")
     .bind(userId, Date.now())
     .run();
   const { results } = await env.DB.prepare(`SELECT d.*,
-    CASE WHEN d.mode='inbox' OR json_extract(p.data, '$.settings.notificationsMode')='inbox'
+    CASE WHEN d.mode='inbox' OR ?='inbox'
     THEN 'inbox' ELSE 'all' END AS notification_mode FROM push_devices d
     JOIN push_mailboxes m ON m.session_id=d.session_id AND m.user_id=d.user_id
     JOIN linked_accounts a ON a.user_id=m.user_id AND a.email=m.email
-    LEFT JOIN preferences p ON p.user_id=d.user_id
-    WHERE d.user_id=? AND m.email=? AND d.mode!='off'
-    AND COALESCE(json_extract(p.data, '$.settings.notificationsMode'), d.mode) != 'off'`)
-    .bind(userId, email)
+    WHERE d.user_id=? AND m.email=? AND d.mode!='off'`)
+    .bind(modes.mail ?? null, userId, email)
     .all<PushDevice>();
   return results;
 }
 
 /** The account's Otter Agents iPhones with notifications on: they hear what agents ask and send. */
-export async function agentDevices(env: Env, userId: string): Promise<AgentPushDevice[]> {
+export async function agentDevices(
+  env: Env,
+  userId: string,
+  modes: NotificationModes,
+): Promise<AgentPushDevice[]> {
+  if (modes.agents === "off") return [];
   const topics = [env.APNS_AGENTS_SANDBOX_TOPIC, env.APNS_AGENTS_PRODUCTION_TOPIC].filter(
     (topic): topic is string => Boolean(topic),
   );
@@ -138,14 +154,11 @@ export async function agentDevices(env: Env, userId: string): Promise<AgentPushD
     .run();
   const { results } = await env.DB.prepare(
     `SELECT d.*, 'all' AS notification_mode,
-      CASE WHEN json_extract(p.data, '$.settings.agentNotificationsMode')='needs-you'
-      THEN 'needs-you' ELSE 'all' END AS agent_notification_mode
+      CASE WHEN ?='needs-you' THEN 'needs-you' ELSE 'all' END AS agent_notification_mode
     FROM push_devices d
-    LEFT JOIN preferences p ON p.user_id=d.user_id
-    WHERE d.user_id=? AND d.mode!='off' AND d.topic IN (${topics.map(() => "?").join(",")})
-      AND COALESCE(json_extract(p.data, '$.settings.agentNotificationsMode'), 'all') != 'off'`,
+    WHERE d.user_id=? AND d.mode!='off' AND d.topic IN (${topics.map(() => "?").join(",")})`,
   )
-    .bind(userId, ...topics)
+    .bind(modes.agents ?? null, userId, ...topics)
     .all<AgentPushDevice>();
   return results;
 }

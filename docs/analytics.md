@@ -8,10 +8,10 @@ PostHog Cloud EU (https://eu.posthog.com/project/378986), only from a device who
 ## Consent
 
 - Opt-in, per Otter account: core's settings keep `usageAnalytics` (`null` until asked, then
-  `true` or `false`), synced as the account's `usage` preference (core's `preferences.ts`), so
-  one answer covers every device and app signed in to it. A device sends it only when its own
-  answer changes, so a stale copy never overwrites a newer one, and a device never asked sends
-  nothing, so it never clears the account's. Signed out (a desktop app without an account), it
+  `true` or `false`), synced as the account's `settings:usageAnalytics` preference (core's
+  `preferences.ts`), so one answer covers every device and app signed in to it. A device sends it
+  only when its own answer changes, so a stale copy never overwrites a newer one, and a device
+  never asked sends nothing, so it never clears the account's. Signed out (a desktop app without an account), it
   stays on the device until that device signs in.
 - Nothing is sent, and no install id exists, until the user says yes. A no, or turning it off,
   deletes the id; a later yes makes a new one. The id is per device and never goes through the

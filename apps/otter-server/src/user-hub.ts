@@ -7,7 +7,6 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { AgentSyncRequest, AgentSyncResponse } from "@otter/contracts/agent-sync";
-import type { Chat } from "@otter/contracts/chats";
 import {
   AGENT_COALESCE_MS,
   AGENT_ESCALATE_MS,
@@ -17,9 +16,8 @@ import {
   type RelayEvent,
   WATCHING_FOR_MS,
 } from "@otter/contracts/relay";
-import { AgentData } from "./agent-sync.ts";
+import { AgentData, oldAccountData } from "./agent-sync.ts";
 import { retryingReset } from "./durable-objects.ts";
-import { openOldAgentKeys } from "./preferences.ts";
 import * as apns from "./apns.ts";
 import * as push from "./push.ts";
 import { connection, NotificationFailure } from "./notification-connections.ts";
@@ -84,9 +82,10 @@ export async function deliverAgentPush(
   env: Env,
   userId: string,
   pointer: AgentPointer,
+  modes: push.NotificationModes,
 ): Promise<void> {
   if (!apns.configured(env)) return;
-  const devices = await push.agentDevices(env, userId);
+  const devices = await push.agentDevices(env, userId, modes);
   await Promise.all(
     devices.map(async (device) => {
       if (pointer.kind === "finished" && device.agent_notification_mode === "needs-you") return;
@@ -97,9 +96,14 @@ export async function deliverAgentPush(
 }
 
 /** Tells the account's Otter Agents iPhones to remove a chat's alerts. */
-export async function clearAgentPush(env: Env, userId: string, sessionKey: string): Promise<void> {
+export async function clearAgentPush(
+  env: Env,
+  userId: string,
+  sessionKey: string,
+  modes: push.NotificationModes,
+): Promise<void> {
   if (!apns.configured(env)) return;
-  const devices = await push.agentDevices(env, userId);
+  const devices = await push.agentDevices(env, userId, modes);
   await Promise.all(
     devices.map(async (device) => {
       const result = await apns.clearAgent(env, device, userId, sessionKey);
@@ -128,17 +132,16 @@ export class UserHub extends DurableObject<Env> {
     return this.agentData;
   }
 
-  /** A device's agent mutations and what changed since it last asked; the account's other devices hear of it. */
+  /** A device's mutations and what changed since it last asked; the account's other devices hear of it. */
   async agentSync(
     userId: string,
     sessionId: string,
     request: AgentSyncRequest,
   ): Promise<AgentSyncResponse> {
-    const agents = this.agents();
-    if (!agents.imported()) await agents.import(userId, await this.oldAgentData(userId));
-    const before = agents.head();
-    const response = await agents.sync(userId, request);
-    if (agents.head() !== before) {
+    const store = await this.store(userId);
+    const before = store.head();
+    const response = await store.sync(userId, request);
+    if (store.head() !== before) {
       const message = JSON.stringify({ type: "agent-sync", email: "" } satisfies RelayEvent);
       for (const socket of this.ctx.getWebSockets()) {
         if (this.ctx.getTags(socket).includes(sessionId)) continue;
@@ -152,44 +155,40 @@ export class UserHub extends DurableObject<Env> {
     return response;
   }
 
-  /** Where the relay kept chats and agents before this store: read once, into it. */
-  private async oldAgentData(userId: string) {
-    const [chats, preferences] = await Promise.all([
-      this.env.DB.prepare("SELECT * FROM chats WHERE user_id = ?").bind(userId).all(),
-      this.env.DB.prepare("SELECT data, agent_keys FROM preferences WHERE user_id = ?")
-        .bind(userId)
-        .first<{ data: string; agent_keys: string | null }>(),
-    ]);
-    const assistant = preferences
-      ? (JSON.parse(preferences.data) as Record<string, unknown>).assistant
-      : null;
-    const agentKeys = preferences?.agent_keys
-      ? await openOldAgentKeys(this.env.BETTER_AUTH_SECRET, userId, preferences.agent_keys)
-      : {};
-    const json = <T>(value: unknown, fallback: T): T =>
-      typeof value === "string" ? (JSON.parse(value) as T) : fallback;
-    return {
-      assistant,
-      agentKeys,
-      chats: chats.results.map((row) => ({
-        id: String(row.id),
-        title: String(row.title),
-        provider: String(row.provider),
-        sessionId: (row.session_id as string | null) ?? null,
-        sessionOwned: Boolean(row.session_owned),
-        lastResponseId: (row.last_response_id as string | null) ?? null,
-        device: json<Chat["device"]>(row.device, null),
-        tabs: json<Chat["tabs"]>(row.tabs, []),
-        turns: json<Chat["turns"]>(row.turns, []),
-        createdAt: Number(row.created_at),
-        updatedAt: Number(row.updated_at),
-        snoozedUntil: (row.snoozed_until as number | null) ?? null,
-        settledAt: (row.settled_at as number | null) ?? null,
-        pinnedAt: (row.pinned_at as number | null) ?? null,
-        returnedAt: (row.returned_at as number | null) ?? null,
-        deletedAt: (row.deleted_at as number | null) ?? null,
-      })),
+  /** The account's notification settings, for the pushes. */
+  async notificationModes(userId: string): Promise<push.NotificationModes> {
+    const store = await this.store(userId);
+    const mode = (name: string) => {
+      const value = store.preference(`settings:${name}`);
+      return typeof value === "string" ? value : undefined;
     };
+    return { mail: mode("notificationsMode"), agents: mode("agentNotificationsMode") };
+  }
+
+  private async mailDevices(userId: string, email: string): Promise<push.PushDevice[]> {
+    return push.devices(this.env, userId, email, await this.notificationModes(userId));
+  }
+
+  private async store(userId: string): Promise<AgentData> {
+    const store = this.agents();
+    if (!store.importedAccount()) store.importAccount(await this.oldAccountData(userId));
+    return store;
+  }
+
+  /** Where the relay kept preferences and mailboxes' profiles before this store: read once, into it. */
+  private async oldAccountData(userId: string) {
+    const [preferences, mailboxes] = await Promise.all([
+      this.env.DB.prepare("SELECT data FROM preferences WHERE user_id = ?")
+        .bind(userId)
+        .first<{ data: string }>(),
+      this.env.DB.prepare(
+        `SELECT email, provider, imap, name, picture, display_name, color, custom_picture,
+          alias_pictures, linked_at FROM linked_accounts WHERE user_id = ?`,
+      )
+        .bind(userId)
+        .all<Parameters<typeof oldAccountData>[1][number]>(),
+    ]);
+    return oldAccountData(preferences ? JSON.parse(preferences.data) : null, mailboxes.results);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -234,7 +233,7 @@ export class UserHub extends DurableObject<Env> {
     verified: NonNullable<PendingPush["verified"]>,
   ): Promise<void> {
     if (!apns.configured(this.env)) return;
-    if (!(await push.devices(this.env, userId, email)).length) return;
+    if (!(await this.mailDevices(userId, email)).length) return;
     await this.ctx.blockConcurrencyWhile(async () => {
       const previous = await this.ctx.storage.get<string>(`new-marker:${email}`);
       if (!apns.newer(historyId, previous)) return;
@@ -268,12 +267,12 @@ export class UserHub extends DurableObject<Env> {
         continue;
       }
       let retryDelay = 0;
-      const devices = await push.devices(this.env, event.userId, event.email);
+      const devices = await this.mailDevices(event.userId, event.email);
       for (const device of devices) {
         const receipt = `new-sent:${device.session_id}:${event.email}`;
         if (!apns.newer(event.historyId, await this.ctx.storage.get<string>(receipt))) continue;
         // Registration/unlink/revocation is checked again immediately before submission.
-        const current = (await push.devices(this.env, event.userId, event.email)).find(
+        const current = (await this.mailDevices(event.userId, event.email)).find(
           (d) => d.session_id === device.session_id,
         );
         if (!current) continue;
@@ -299,7 +298,7 @@ export class UserHub extends DurableObject<Env> {
           continue;
         }
         // Provider reads yielded: revocation/unlink/Off may have changed while they were in flight.
-        const recipient = (await push.devices(this.env, event.userId, event.email)).find(
+        const recipient = (await this.mailDevices(event.userId, event.email)).find(
           (d) => d.session_id === current.session_id && d.token === current.token,
         );
         if (!recipient) continue;
@@ -360,7 +359,12 @@ export class UserHub extends DurableObject<Env> {
       await this.ctx.storage.delete(key);
       if (item.pointer.sessionKey && this.watching(item.pointer.sessionKey)) continue;
       await this.pushed(item.userId, item.pointer);
-      await deliverAgentPush(this.env, item.userId, item.pointer);
+      await deliverAgentPush(
+        this.env,
+        item.userId,
+        item.pointer,
+        await this.notificationModes(item.userId),
+      );
     }
     const [remainingMail, remainingAgents] = await Promise.all([
       this.ctx.storage.list<PendingPush>({ prefix: "pending:" }),
@@ -417,7 +421,7 @@ export class UserHub extends DurableObject<Env> {
     });
     if (!cleared) return;
     const sessions = new Set(cleared.now.flatMap((alert) => alert.sessions));
-    const devices = await push.devices(this.env, userId, email);
+    const devices = await this.mailDevices(userId, email);
     await Promise.all(
       devices
         .filter((device) => sessions.has(device.session_id))
@@ -566,7 +570,12 @@ export class UserHub extends DurableObject<Env> {
     const pushed = await this.ctx.storage.get<PushedAgent>(key);
     if (!pushed || (ask && pushed.ask !== ask)) return;
     await this.ctx.storage.delete(key);
-    await clearAgentPush(this.env, pushed.userId, session);
+    await clearAgentPush(
+      this.env,
+      pushed.userId,
+      session,
+      await this.notificationModes(pushed.userId),
+    );
   }
 
   /** Besides `ping` (answered without waking up), a device reports its presence, watched session, sent origin, or resolved ask. */

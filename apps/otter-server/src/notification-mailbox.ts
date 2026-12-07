@@ -52,13 +52,18 @@ export class NotificationMailbox extends DurableObject<Env> {
       return;
     }
     if (background && row.status === "reauthorize") return;
-    const devices = await push.devices(this.env, userId, email);
+    const hub = this.env.USER_HUB.get(this.env.USER_HUB.idFromName(userId));
+    const devices = await push.devices(
+      this.env,
+      userId,
+      email,
+      await hub.notificationModes(userId),
+    );
     // An explicitly disabled/disconnected device never causes background Gmail/IMAP access.
     if (background && !devices.length) return;
     const cursor = await this.ctx.storage.get<providers.MailCursor>("cursor");
     let next = row.provider === "imap" ? 2000 : 300_000;
     let stage = "provider-read";
-    const hub = this.env.USER_HUB.get(this.env.USER_HUB.idFromName(userId));
     try {
       const alerted = row.provider === "imap" ? [] : await hub.mailAlerts(email);
       const result =

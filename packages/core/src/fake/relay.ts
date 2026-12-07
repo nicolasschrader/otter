@@ -1,7 +1,7 @@
 /**
- * The made-up relay: a pretend Otter account (the Personal mailbox's Robin), its preferences, its
- * mailboxes (whichever the app has) and its agents and chats (chats.ts's at first), kept in a file
- * of the app's own the way the relay keeps them (contracts' agent-sync.ts). Its realtime socket is
+ * The made-up relay: a pretend Otter account (the Personal mailbox's Robin) and its store, kept in
+ * a file of the app's own the way the relay keeps it (contracts' agent-sync.ts): its preferences,
+ * its mailboxes (whichever the app has) and its agents and chats (chats.ts's at first). Its realtime socket is
  * live and quiet. Signing out and in again (with no Google), the account's other devices and
  * deleting the account work while the app runs; it starts signed in again with the app. What it
  * doesn't do answers 404.
@@ -11,6 +11,7 @@ import {
   applyMutation,
   prefixEnd,
   type AgentChange,
+  type AgentMutation,
   type AgentStore,
   type AgentSyncRequest,
   type AgentSyncResponse,
@@ -21,7 +22,6 @@ import type {
   MeResponse,
   CalendarWatchResponse,
   OutlookWatchResponse,
-  Preferences,
   RelayUser,
 } from "@otter/contracts/relay";
 
@@ -48,12 +48,14 @@ const SESSION_TOKEN = "demo";
 
 const STATE_FILE = "demo-relay.json";
 /** Seeds again when the seed changes. */
-const STATE_VERSION = 4;
+const STATE_VERSION = 5;
 
 /** Custom mailboxes, as made on the Mac or the web: every mailbox, and Work's two. */
-const SEED_PREFERENCES: Preferences = {
-  ui: {
-    "mail:custom-mailboxes": JSON.stringify([
+const SEED_PREFERENCES: AgentMutation[] = [
+  {
+    op: "pref.set",
+    name: "mail:custom-mailboxes",
+    value: JSON.stringify([
       { id: "c_demo_combined", name: "Combined", mailboxes: "all" },
       {
         id: "c_demo_office",
@@ -63,14 +65,13 @@ const SEED_PREFERENCES: Preferences = {
       },
     ]),
   },
-};
+];
 
 type State = {
   version: number;
   head: number;
   entries: Record<string, { value: unknown; version: number }>;
   clients: Record<string, number>;
-  preferences: Preferences;
   /** Signed out of the Otter account: the web app's session (a cookie) stays out across reloads. */
   signedOut?: boolean;
 };
@@ -200,12 +201,6 @@ const relayAccount = (account: MailAccount) => ({
   email: account.email,
   provider: account.provider ?? "gmail",
   imap: account.imap ?? null,
-  name: account.name,
-  picture: account.picture?.startsWith("data:") ? null : (account.picture ?? null),
-  displayName: account.displayName ?? null,
-  color: account.color ?? null,
-  customPicture: account.customPicture ?? null,
-  aliasPictures: account.aliasPictures ?? null,
 });
 
 const json = (body: unknown, status = 200) =>
@@ -233,15 +228,6 @@ export async function answerRelay(url: URL, method: string, rawBody: unknown): P
       token: DRIVE_TOKEN,
       expiresAt: Date.now() + 30 * 24 * 3_600_000,
     } satisfies DriveSessionResponse);
-  }
-  if (route === "GET /v1/preferences") return json({ preferences: state.preferences });
-  if (route === "PUT /v1/preferences") {
-    state.preferences = {
-      ...state.preferences,
-      ...(body as { preferences?: Preferences }).preferences,
-    };
-    save();
-    return json(null, 204);
   }
   if (route === "GET /v1/accounts") {
     const accounts = (await accountStore.listAccounts()).map(relayAccount);
@@ -326,10 +312,10 @@ export async function installFakeRelay(demoFiles: Platform["files"]): Promise<vo
       head: 0,
       entries: {},
       clients: {},
-      preferences: SEED_PREFERENCES,
     };
-    const agents = store();
-    for (const mutation of seedAgents(Date.now())) applyMutation(agents, mutation);
+    const seeded = store();
+    for (const mutation of [...SEED_PREFERENCES, ...seedAgents(Date.now())])
+      applyMutation(seeded, mutation);
     await files.write(STATE_FILE, JSON.stringify(state));
   }
 
