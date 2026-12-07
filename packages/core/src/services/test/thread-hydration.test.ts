@@ -220,6 +220,32 @@ describe("gmail:getThread hydration", () => {
     });
   });
 
+  it("hydrates the full Gmail thread when fullThread is requested after single-message lookup", async () => {
+    mailStore.setSyncState("me@example.test", { fullSyncDone: true });
+    // Single-message notification lookup cached only m2 before ThreadScreen opened.
+    mailStore.upsertMessageDetail("me@example.test", detail("m2", "t1", ["INBOX", "UNREAD"], 2000));
+    const getThread = vi.fn(async () => [
+      detail("m1", "t1", ["INBOX"], 1000),
+      detail("m2", "t1", ["INBOX", "UNREAD"], 2000),
+    ]);
+    currentProvider = {
+      kind: "gmail",
+      getThread,
+      errorKind: () => null,
+    };
+
+    const rows = (await invoke("gmail:getThread", {
+      accountId: "me@example.test",
+      threadId: "t1",
+      hydrate: true,
+      fullThread: true,
+      messageId: "m2",
+    })) as { id: string }[];
+
+    expect(getThread).toHaveBeenCalledTimes(1);
+    expect(rows.map((m) => m.id)).toEqual(["m1", "m2"]);
+  });
+
   it("returns empty array when Gmail reports genuine 404 deletion", async () => {
     currentProvider = {
       kind: "gmail",

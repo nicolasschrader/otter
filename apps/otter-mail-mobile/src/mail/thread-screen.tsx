@@ -1,6 +1,6 @@
 import { getAccountColor, getAccountDisplayName } from "@otter/client/mail/account-style";
 import { pickAdvanceTarget } from "@otter/client/mail/advance-direction";
-import { mailApi, type ListMessagesResult } from "@otter/client/mail/api";
+import type { ListMessagesResult } from "@otter/client/mail/api";
 import { capabilitiesOf } from "@otter/client/mail/capabilities";
 import {
   queryKeys,
@@ -25,6 +25,7 @@ import { LayoutAnimation, ScrollView, StyleSheet, View } from "react-native";
 
 import { CodeCard } from "./code-card.tsx";
 import type { NotificationThreadError } from "../notifications/notification-tap.ts";
+import { retryNotificationTap } from "../notifications/use-mail-notifications.ts";
 import { useFullWidthMessages } from "../settings/preferences.ts";
 import {
   confirmDelete,
@@ -43,12 +44,13 @@ import { useVerificationCode } from "./verification-code.ts";
 const NOTIFICATION_SYNC_WAIT_MS = 12_000;
 
 export function ThreadScreen() {
-  const { account, label, thread, message, source, tap, error, errorMessage } =
+  const { account, label, thread, message, full, source, tap, error, errorMessage } =
     useLocalSearchParams<{
       account?: string;
       label?: string;
       thread?: string;
       message?: string;
+      full?: string;
       source?: string;
       tap?: string;
       error?: string;
@@ -72,6 +74,7 @@ export function ThreadScreen() {
       label={label || "INBOX"}
       thread={thread ?? ""}
       message={message}
+      fullThread={full === "1"}
       fromNotification={source === "notification"}
       tap={tap}
       routeError={error as NotificationThreadError | undefined}
@@ -85,6 +88,7 @@ function Conversation({
   label,
   thread,
   message,
+  fullThread,
   fromNotification,
   tap,
   routeError,
@@ -94,6 +98,7 @@ function Conversation({
   label: string;
   thread: string;
   message?: string;
+  fullThread: boolean;
   fromNotification: boolean;
   tap?: string;
   routeError?: NotificationThreadError;
@@ -118,7 +123,7 @@ function Conversation({
     !routeError && account && hasThread ? account.id : null,
     !routeError && hasThread ? thread : null,
     alias,
-    { hydrate: true, messageId: message },
+    fromNotification ? { hydrate: true, fullThread, messageId: message } : undefined,
   );
   const labels = useLabels(account?.id ?? null, alias);
   const { mutate: modify } = useModifyThread();
@@ -129,9 +134,9 @@ function Conversation({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [labelPicker, setLabelPicker] = useState<LabelPicker | null>(null);
   const [retryingTarget, setRetryingTarget] = useState(false);
-  const [retryError, setRetryError] = useState<string | undefined>(routeErrorMessage);
   const [syncWaitExpiredFor, setSyncWaitExpiredFor] = useState<string | null>(null);
   const markedRead = useRef(false);
+  const markedMessage = useRef<string | undefined>(undefined);
   const lastTap = useRef(tap);
   const { refetch: refetchThread } = result;
   const mounted = useRef(true);
@@ -143,6 +148,7 @@ function Conversation({
   );
   const messages = result.data ?? [];
   const latest = messages.at(-1);
+  const hasNotifiedMessage = !message || messages.some((entry) => entry.id === message);
   const replyTo = messages.findLast((entry) => !entry.labelIds.includes("DRAFT"));
   const verification = useVerificationCode(account?.id, replyTo);
   const starred = messages.some((entry) => entry.starred);
@@ -159,7 +165,7 @@ function Conversation({
       }
     : null;
   const waitingForSync = useSyncStatus(
-    fromNotification && !routeError && hasThread && result.isSuccess && !latest
+    fromNotification && !routeError && hasThread && (!latest || (message && !hasNotifiedMessage))
       ? (account?.id ?? null)
       : null,
     (status) => status.syncing,
@@ -180,77 +186,41 @@ function Conversation({
     if (!tap || tap === lastTap.current) return;
     lastTap.current = tap;
     markedRead.current = false;
+    markedMessage.current = undefined;
     if (!routeError && account && hasThread) void refetchThread();
   }, [account, hasThread, refetchThread, routeError, tap]);
 
   useEffect(() => {
-    if (!account || !hasThread || !result.data?.length || markedRead.current) return;
-    if (
-      fromNotification &&
-      message &&
-      result.isFetching &&
-      !result.data.some((entry) => entry.id === message)
-    ) {
-      return;
+    if (!account || !hasThread || !result.data?.length) return;
+    if (fromNotification && message && !hasNotifiedMessage) {
+      if (result.isFetching || waitingForSync) return;
     }
+    if (markedRead.current && (!fromNotification || !message || markedMessage.current === message))
+      return;
     markedRead.current = true;
+    if (hasNotifiedMessage && message) markedMessage.current = message;
     if (result.data.some((entry) => entry.unread)) {
       modify({ accountId: account.id, threadId: thread, removeLabelIds: ["UNREAD"] });
     }
   }, [
     account,
     fromNotification,
+    hasNotifiedMessage,
     hasThread,
     message,
     modify,
     result.data,
     result.isFetching,
     thread,
+    waitingForSync,
   ]);
 
   async function retryTarget() {
-    if (!account || !message) {
-      void refetchMailboxes();
-      return;
-    }
     setRetryingTarget(true);
-    setRetryError(undefined);
     try {
-      const detail = await mailApi.getMessage(account.id, message);
-      if (!mounted.current) return;
-      if (detail?.threadId) {
-        void queries.invalidateQueries({
-          queryKey: ["gmail:thread", account.id, detail.threadId],
-          refetchType: "none",
-        });
-        router.replace({
-          pathname: route,
-          params: {
-            account: scope,
-            label,
-            thread: detail.threadId,
-            message,
-            source: "notification",
-            tap: `${tap ?? "retry"}:r`,
-          },
-        });
-      } else {
-        router.replace({
-          pathname: route,
-          params: {
-            account: scope,
-            label,
-            message,
-            source: "notification",
-            tap: tap ?? "retry",
-            error: "unavailable",
-          },
-        });
-      }
-    } catch (err) {
-      if (!mounted.current) return;
-      setRetryError(err instanceof Error ? err.message : String(err));
-      setRetryingTarget(false);
+      await retryNotificationTap();
+    } finally {
+      if (mounted.current) setRetryingTarget(false);
     }
   }
 
@@ -457,7 +427,7 @@ function Conversation({
             <EmptyState
               icon="envelope"
               title="Couldn't load conversation"
-              description={retryError}
+              description={routeErrorMessage}
               actions={<Button title="Try again" onPress={() => void retryTarget()} />}
             />
           )
@@ -482,7 +452,7 @@ function Conversation({
               actions={<Button title="Back to Mail" onPress={goBack} />}
             />
           )
-        ) : result.isPending ? (
+        ) : result.isPending || (result.isFetching && !latest) ? (
           <Spinner />
         ) : result.isError ? (
           <EmptyState

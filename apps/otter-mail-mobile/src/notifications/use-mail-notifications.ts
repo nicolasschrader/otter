@@ -2,6 +2,7 @@ import { listen } from "@otter/client/bridge";
 import { mailApi } from "@otter/client/mail/api";
 import { queryKeys } from "@otter/client/mail/hooks";
 import { useOtterAccount } from "@otter/client/otter-account";
+import { showNotice } from "@otter/mobile/notices";
 import { pushTrigger, setMailNotificationPolicy } from "@otter/mobile/notifications";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -29,6 +30,12 @@ import {
 } from "./notification-tap.ts";
 
 export const mailSettingsKey = ["settings:mail"];
+
+let activeRetry: (() => Promise<boolean>) | null = null;
+
+export function retryNotificationTap(): Promise<boolean> {
+  return activeRetry ? activeRetry() : Promise.resolve(false);
+}
 
 export function useNotificationConnections(userId: string | undefined) {
   return useQuery({
@@ -165,8 +172,15 @@ export function useMailNotifications() {
       },
       openThread: (target) => openNotificationThread(router, target),
       openInbox: openNotificationInbox,
+      onNoMailboxes: () =>
+        showNotice({
+          title: "Mailbox unavailable",
+          body: "That mailbox is no longer connected.",
+          tone: "error",
+        }),
       onError: (error) => console.warn("Couldn't open notification", error),
     });
+    activeRetry = controller.retry;
     const open = (response: NotificationResponse, fromInitial = false) =>
       void controller.handle({
         id: response.notification.request.identifier,
@@ -179,6 +193,7 @@ export function useMailNotifications() {
     const last = getLastNotificationResponse();
     if (last) open(last, true);
     return () => {
+      if (activeRetry === controller.retry) activeRetry = null;
       controller.dispose();
       subscription.remove();
     };

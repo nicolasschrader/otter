@@ -75,6 +75,7 @@ export type ModifyThreadParams = {
 
 export type GetThreadOptions = {
   hydrate?: boolean;
+  fullThread?: boolean;
   messageId?: string;
 };
 
@@ -362,6 +363,7 @@ export const mailApi = {
       threadId,
       alias,
       ...(options?.hydrate ? { hydrate: true } : {}),
+      ...(options?.fullThread ? { fullThread: true } : {}),
       ...(options?.messageId ? { messageId: options.messageId } : {}),
     }),
 

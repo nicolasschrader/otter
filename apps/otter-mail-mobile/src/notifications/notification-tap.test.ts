@@ -614,4 +614,66 @@ describe("createNotificationTapController", () => {
     expect(h.cleared).not.toHaveBeenCalled();
     expect(h.opened).toEqual([]);
   });
+
+  it("surfaces missing-mailbox notice when no mailboxes remain instead of navigating to protected /thread", async () => {
+    const onNoMailboxes = vi.fn();
+    const h = makeHarness({
+      listAccounts: vi.fn(async () => []),
+      onNoMailboxes,
+    });
+
+    expect(
+      await h.controller.handle({
+        id: "no-accounts",
+        isDefaultAction: true,
+        push: {
+          userId: "user-1",
+          email: "removed@gmail.test",
+          thread: "t1",
+          message: "m1",
+          enriched: true,
+        },
+        local: null,
+      }),
+    ).toBe(false);
+
+    expect(onNoMailboxes).toHaveBeenCalledTimes(1);
+    expect(h.opened).toEqual([]);
+  });
+
+  it("retries failed lookup through the generation-guarded tap controller and sets fullThread after message lookup", async () => {
+    let listAttempts = 0;
+    const h = makeHarness({
+      listAccounts: vi.fn(async () => {
+        listAttempts += 1;
+        if (listAttempts === 1) throw new Error("Temporary DB lock");
+        return accounts;
+      }),
+      getMessage: vi.fn(async () => ({ threadId: "t-resolved" })),
+    });
+
+    expect(
+      await h.controller.handle({
+        id: "retry-1",
+        isDefaultAction: true,
+        push: {
+          userId: "user-1",
+          email: "alice@gmail.test",
+          message: "m-only",
+          enriched: false,
+        },
+        local: null,
+      }),
+    ).toBe(false);
+    expect(h.opened.at(-1)).toMatchObject({ error: "failed", tap: "1" });
+
+    expect(await h.controller.retry()).toBe(true);
+    expect(h.opened.at(-1)).toMatchObject({
+      account: "alice@gmail.test",
+      thread: "t-resolved",
+      message: "m-only",
+      fullThread: true,
+      tap: "2",
+    });
+  });
 });

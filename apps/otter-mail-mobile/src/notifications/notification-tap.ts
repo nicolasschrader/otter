@@ -23,6 +23,7 @@ export type NotificationThreadTarget = {
   label: string;
   thread?: string;
   message?: string;
+  fullThread?: boolean;
   source: "notification";
   tap: string;
   error?: NotificationThreadError;
@@ -47,6 +48,7 @@ export type NotificationTapDeps = {
   invalidateThread: (accountId: string, threadId: string) => void;
   openThread: (target: NotificationThreadTarget) => void;
   openInbox: () => void;
+  onNoMailboxes?: () => void;
   onError?: (error: unknown) => void;
 };
 
@@ -122,6 +124,7 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
   let disposed = false;
   let inFlightId: string | null = null;
   let initialClaimedId: string | null = null;
+  let lastFailed: NotificationTapInput | null = null;
 
   const isCurrent = (token: number) => !disposed && token === seq;
 
@@ -143,6 +146,7 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
     const token = ++seq;
     const tap = String(token);
     inFlightId = input.id;
+    lastFailed = null;
     let succeeded = false;
 
     try {
@@ -152,6 +156,7 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
       } catch (err) {
         deps.onError?.(err);
         if (!isCurrent(token)) return false;
+        lastFailed = { ...input, fromInitial: false };
         deps.openThread({
           account: "",
           label: "INBOX",
@@ -169,6 +174,10 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
         push ? email.toLowerCase() === push.email : id === local?.accountId,
       );
       if (!next) {
+        if (entries.length === 0 && deps.onNoMailboxes) {
+          deps.onNoMailboxes();
+          return false;
+        }
         deps.openThread({
           account: "",
           label: "INBOX",
@@ -228,6 +237,7 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
         } catch (err) {
           deps.onError?.(err);
           if (!isCurrent(token)) return false;
+          lastFailed = { ...input, fromInitial: false };
           deps.openThread({
             account,
             label: "INBOX",
@@ -257,6 +267,7 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
           label: "INBOX",
           thread: detail.threadId,
           message: messageId,
+          fullThread: true,
           source: "notification",
           tap,
         });
@@ -273,9 +284,15 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
     }
   }
 
-  function dispose() {
-    disposed = true;
+  function retry(): Promise<boolean> {
+    if (disposed || !lastFailed) return Promise.resolve(false);
+    return handle(lastFailed);
   }
 
-  return { handle, dispose };
+  function dispose() {
+    disposed = true;
+    lastFailed = null;
+  }
+
+  return { handle, retry, dispose };
 }

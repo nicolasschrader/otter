@@ -83,6 +83,7 @@ export function openNotificationThread(
   };
   if (target.thread) params.thread = target.thread;
   if (target.message) params.message = target.message;
+  if (target.fullThread) params.full = "1";
   if (target.error) params.error = target.error;
   if (target.errorMessage) params.errorMessage = target.errorMessage;
   const href = { pathname: "/thread" as const, params };

@@ -869,6 +869,7 @@ export function registerMailHandlers(): void {
       const threadId = assertString(p?.threadId, "threadId");
       const alias = asString(p?.alias)?.toLowerCase();
       const hydrate = p?.hydrate === true;
+      const fullThread = p?.fullThread === true;
       const messageId = asString(p?.messageId);
       const readCached = (tid = threadId) =>
         providerKindOf(accountId) === "imap"
@@ -876,13 +877,14 @@ export function registerMailHandlers(): void {
           : mailStore.getThreadMessages(accountId, tid);
 
       const cached = readCached();
+      const provider = hydrate ? providerFor(accountId) : null;
       const needsHydrate =
         hydrate &&
         (cached.length === 0 ||
-          (messageId !== undefined && !cached.some((m) => m.id === messageId)));
-      if (!needsHydrate) return cached;
+          (messageId !== undefined && !cached.some((m) => m.id === messageId)) ||
+          (fullThread && Boolean(provider?.getThread)));
+      if (!needsHydrate || !provider) return cached;
 
-      const provider = providerFor(accountId);
       const counted = mailStore.getSyncState(accountId).fullSyncDone;
       if (provider.getThread) {
         let details: MessageDetail[] | null;
