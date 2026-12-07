@@ -134,6 +134,61 @@ export async function createWorkspace(
   return workspace(db, userId, id);
 }
 
+/** A consent being given at a bank: what the user asked for, until the bank sends them back. */
+export type Consent = { workspaceId: string; actor: Actor; request: unknown };
+const CONSENT_MS = 30 * 60_000;
+
+export async function keepConsent(db: D1Database, state: string, consent: Consent): Promise<void> {
+  const now = Date.now();
+  await db.batch([
+    db.prepare("DELETE FROM consent WHERE expires_at < ?").bind(now),
+    db
+      .prepare(
+        "INSERT INTO consent (state, workspace_id, user_id, request, expires_at) VALUES (?, ?, ?, ?, ?)",
+      )
+      .bind(
+        state,
+        consent.workspaceId,
+        consent.actor.id,
+        JSON.stringify(consent.request),
+        now + CONSENT_MS,
+      ),
+  ]);
+}
+
+/** The consent a bank's `state` names, once: it can't be completed twice. */
+export async function takeConsent(db: D1Database, state: string): Promise<Consent | null> {
+  const row = await db
+    .prepare(
+      `DELETE FROM consent WHERE state = ? AND expires_at > ?
+       RETURNING workspace_id, user_id, request, (SELECT name FROM user WHERE id = user_id) AS user_name`,
+    )
+    .bind(state, Date.now())
+    .first<{ workspace_id: string; user_id: string; request: string; user_name: string }>();
+  return (
+    row && {
+      workspaceId: row.workspace_id,
+      actor: { id: row.user_id, name: row.user_name },
+      request: JSON.parse(row.request) as unknown,
+    }
+  );
+}
+
+/** Whether the workspace has bank connections: what the schedule syncs. */
+export async function setFeeds(db: D1Database, id: string, has: boolean): Promise<void> {
+  await db
+    .prepare("UPDATE workspace SET feeds = ? WHERE id = ?")
+    .bind(has ? 1 : 0, id)
+    .run();
+}
+
+export async function workspacesWithFeeds(db: D1Database): Promise<string[]> {
+  const { results } = await db
+    .prepare("SELECT id FROM workspace WHERE feeds = 1")
+    .all<{ id: string }>();
+  return results.map((row) => row.id);
+}
+
 export async function renameWorkspace(db: D1Database, id: string, name: string): Promise<void> {
   await db.prepare("UPDATE workspace SET name = ? WHERE id = ?").bind(name, id).run();
 }

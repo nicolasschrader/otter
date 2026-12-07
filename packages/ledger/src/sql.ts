@@ -126,6 +126,26 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     )`,
     `ALTER TABLE ledger_layer ADD COLUMN rule_id TEXT`,
   ],
+  [
+    // A bank connection. `session` and `remote` are the provider's names for the consent and
+    // the account; `auth` holds a consent being given, until the bank sends the user back.
+    `CREATE TABLE ledger_feeds (
+      id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL,
+      bank_name TEXT NOT NULL,
+      bank_country TEXT NOT NULL,
+      session TEXT NOT NULL,
+      remote TEXT NOT NULL,
+      remote_hash TEXT NOT NULL,
+      valid_until INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      error TEXT,
+      last_synced_at INTEGER,
+      history_from TEXT,
+      pending TEXT NOT NULL DEFAULT '[]'
+    )`,
+    `CREATE UNIQUE INDEX ledger_feeds_by_remote ON ledger_feeds (remote_hash)`,
+  ],
 ];
 
 /**

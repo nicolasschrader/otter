@@ -38,9 +38,12 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PiggyBankIcon,
+  RefreshCwIcon,
   PlusIcon,
   SearchIcon,
   TagsIcon,
+  TriangleAlertIcon,
+  UnplugIcon,
   UploadIcon,
   UserIcon,
   WalletIcon,
@@ -62,6 +65,8 @@ import {
   type Account,
   type Category,
   type Entry,
+  type Feed,
+  type PendingLine,
   type Waiting,
   type Workspace,
 } from "../shared/api";
@@ -85,6 +90,7 @@ import {
   useAccountingStatus,
   useCategories,
   useEntries,
+  useFeeds,
   useOverview,
   useRefresh,
   useWaiting,
@@ -162,6 +168,7 @@ const NEW_WORKSPACE = "__new__";
 
 export function AccountingSidebar({ location, go }: WorkspaceProps) {
   const { workspaces, workspace, overview, account, signedOut } = usePlace(location);
+  const feeds = useFeeds(workspace?.id);
   const f = useFilters();
   if (signedOut || !workspace) return <div className="flex min-h-0 min-w-0 flex-1 flex-col" />;
   const accounts = overview?.accounts ?? [];
@@ -173,6 +180,9 @@ export function AccountingSidebar({ location, go }: WorkspaceProps) {
     go({ location: locationOf(workspace.id, accountId) });
   };
   const everything = account === null && f.category !== "none";
+  const troubled = new Set(
+    (feeds.data ?? []).filter((feed) => feed.status !== "connected").map((feed) => feed.accountId),
+  );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -187,6 +197,11 @@ export function AccountingSidebar({ location, go }: WorkspaceProps) {
             icon={<UploadIcon />}
             label="Import statement"
             onClick={() => openDialog({ type: "import", workspace, accountId: account?.id })}
+          />
+          <SidebarAction
+            icon={<LandmarkIcon />}
+            label="Connect bank"
+            onClick={() => openDialog({ type: "connect", workspace })}
           />
         </div>
       ) : null}
@@ -250,7 +265,13 @@ export function AccountingSidebar({ location, go }: WorkspaceProps) {
           }
         >
           {open.map((a) => (
-            <AccountRow key={a.id} account={a} selected={a.id === account?.id} onOpen={show} />
+            <AccountRow
+              key={a.id}
+              account={a}
+              selected={a.id === account?.id}
+              troubled={troubled.has(a.id)}
+              onOpen={show}
+            />
           ))}
           {open.length === 0 ? (
             <p className="px-2 py-2 text-body text-sidebar-muted-foreground">No accounts yet.</p>
@@ -259,7 +280,13 @@ export function AccountingSidebar({ location, go }: WorkspaceProps) {
         {archived.length ? (
           <SidebarSection title="Archived" defaultOpen={false}>
             {archived.map((a) => (
-              <AccountRow key={a.id} account={a} selected={a.id === account?.id} onOpen={show} />
+              <AccountRow
+                key={a.id}
+                account={a}
+                selected={a.id === account?.id}
+                troubled={false}
+                onOpen={show}
+              />
             ))}
           </SidebarSection>
         ) : null}
@@ -288,10 +315,13 @@ export function AccountingSidebar({ location, go }: WorkspaceProps) {
 function AccountRow({
   account,
   selected,
+  troubled,
   onOpen,
 }: {
   account: Account;
   selected: boolean;
+  /** Its bank connection has stopped: consent ran out, or the last sync failed. */
+  troubled: boolean;
   onOpen: (accountId: string) => void;
 }) {
   const Icon = KIND_ICONS[account.kind];
@@ -301,7 +331,17 @@ function AccountRow({
       title={account.name}
       selected={selected}
       onClick={() => onOpen(account.id)}
-      trailing={<span>{formatMoney(account.balanceMinor, account.currency)}</span>}
+      trailing={
+        <span className="flex items-center gap-1.5">
+          {troubled ? (
+            <TriangleAlertIcon
+              aria-label="Its bank connection needs you"
+              className="size-3 text-warning"
+            />
+          ) : null}
+          {formatMoney(account.balanceMinor, account.currency)}
+        </span>
+      }
     />
   );
 }
@@ -375,6 +415,7 @@ export function AccountingMain({
 }: WorkspaceMainProps) {
   const { workspace, overview, account, signedOut, loading, error } = usePlace(location);
   const categories = useCategories(workspace?.id).data ?? [];
+  const feeds = useFeeds(workspace?.id).data ?? [];
 
   if (signedOut)
     return (
@@ -402,6 +443,7 @@ export function AccountingMain({
     );
 
   const writable = workspace.role !== "viewer";
+  const feed = account ? feeds.find((f) => f.accountId === account.id) : undefined;
   const balance = account
     ? [{ currency: account.currency, balanceMinor: account.balanceMinor }]
     : overview.balances;
@@ -416,6 +458,7 @@ export function AccountingMain({
           <span className="truncate text-sm text-muted-foreground tabular-nums">
             {balance.map((b) => formatMoney(b.balanceMinor, b.currency)).join(" · ")}
           </span>
+          {feed ? <FeedStatus workspace={workspace} feed={feed} writable={writable} /> : null}
         </div>
         {writable ? (
           <>
@@ -438,22 +481,27 @@ export function AccountingMain({
             </Button>
           </>
         ) : null}
-        <PlaceMenu workspace={workspace} account={account} go={go} />
+        <PlaceMenu workspace={workspace} account={account} feed={feed} go={go} />
       </TitleBar>
       <div className="flex min-h-0 flex-1">
         {overview.accounts.length === 0 ? (
           <div className={cn(centered, "flex-1")}>
             <EmptyState
               title={`${workspace.name} has no accounts yet`}
-              description="Add the accounts you want to follow: a bank account, savings, a card, your wallet. Then import a statement, or add entries by hand."
+              description="Connect a bank and its account arrives with its history. Or add accounts yourself (a bank account, savings, a card, your wallet), then import statements or add entries by hand."
               actions={
                 writable ? (
-                  <Button
-                    variant="primary"
-                    onClick={() => openDialog({ type: "account", workspace })}
-                  >
-                    New account
-                  </Button>
+                  <>
+                    <Button
+                      variant="primary"
+                      onClick={() => openDialog({ type: "connect", workspace })}
+                    >
+                      Connect bank
+                    </Button>
+                    <Button onClick={() => openDialog({ type: "account", workspace })}>
+                      New account
+                    </Button>
+                  </>
                 ) : undefined
               }
             />
@@ -506,16 +554,64 @@ function Shell({
   );
 }
 
+/** How an account's bank connection is doing, and the way to mend it. */
+function FeedStatus({
+  workspace,
+  feed,
+  writable,
+}: {
+  workspace: Workspace;
+  feed: Feed;
+  writable: boolean;
+}) {
+  if (feed.status === "connected")
+    return (
+      <span className="truncate text-xs text-muted-foreground">
+        {feed.bank.name}
+        {feed.lastSyncedAt
+          ? `, synced ${new Date(feed.lastSyncedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+          : ""}
+      </span>
+    );
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-xs text-warning">
+      <TriangleAlertIcon className="size-3.5 shrink-0" />
+      <span className="truncate">{feed.error ?? "Its bank connection stopped."}</span>
+      {writable && feed.status === "expired" ? (
+        <Button
+          size="xs"
+          className="no-drag shrink-0"
+          onClick={() => openDialog({ type: "connect", workspace, bank: feed.bank })}
+        >
+          Reconnect
+        </Button>
+      ) : null}
+    </span>
+  );
+}
+
 function PlaceMenu({
   workspace,
   account,
+  feed,
   go,
 }: {
   workspace: Workspace;
   account: Account | null;
+  feed: Feed | undefined;
   go: WorkspaceProps["go"];
 }) {
   const f = useFilters();
+  const refresh = useRefresh();
+  const writable = workspace.role !== "viewer";
+  const bank = (run: () => Promise<unknown>, done: string) =>
+    run().then(
+      () => {
+        toast.success(done);
+        return refresh(workspace.id);
+      },
+      (error) => toast.error(errorText(error)),
+    );
   const save = (format: "csv" | "json") =>
     void accountingApi
       .exportFile(workspace.id, {
@@ -541,6 +637,41 @@ function PlaceMenu({
         <DropdownMenuItem icon={<DownloadIcon />} onClick={() => save("json")}>
           Export the whole workspace
         </DropdownMenuItem>
+        {account && writable ? (
+          <>
+            <DropdownMenuSeparator />
+            {feed ? (
+              <>
+                <DropdownMenuItem
+                  icon={<RefreshCwIcon />}
+                  onClick={() =>
+                    void bank(() => accountingApi.syncFeeds(workspace.id, feed.id), "Synced")
+                  }
+                >
+                  Sync with {feed.bank.name} now
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<UnplugIcon />}
+                  onClick={() =>
+                    void bank(
+                      () => accountingApi.disconnectBank(workspace.id, feed.id),
+                      `Disconnected ${feed.bank.name}. Its entries stay.`,
+                    )
+                  }
+                >
+                  Disconnect {feed.bank.name}
+                </DropdownMenuItem>
+              </>
+            ) : (
+              <DropdownMenuItem
+                icon={<LandmarkIcon />}
+                onClick={() => openDialog({ type: "connect", workspace, accountId: account.id })}
+              >
+                Connect its bank…
+              </DropdownMenuItem>
+            )}
+          </>
+        ) : null}
         {account && workspace.role !== "viewer" ? (
           <>
             <DropdownMenuSeparator />
@@ -722,6 +853,13 @@ function Ledger({
   const waiting = (useWaiting(workspace.id).data ?? []).filter(
     (w) => !account || w.input.accountId === account.id,
   );
+  // What a bank shows but hasn't booked: above the ledger, not in it.
+  const connections = useFeeds(workspace.id).data ?? [];
+  const pending = filtered(f)
+    ? []
+    : connections
+        .filter((feed) => !account || feed.accountId === account.id)
+        .flatMap((feed) => feed.pending.map((line) => ({ ...line, accountId: feed.accountId })));
   const rows = useMemo(() => entries.data?.pages.flatMap((p) => p.data) ?? [], [entries.data]);
   const totals = entries.data?.pages[0]?.totals ?? [];
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -813,11 +951,20 @@ function Ledger({
           <span>{account ? "" : "Account"}</span>
           <span className="text-right">Amount</span>
         </div>
+        {pending.map((line, i) => (
+          <PendingRow
+            // oxlint-disable-next-line react/no-array-index-key -- a bank's pending lines, in its order.
+            key={i}
+            line={line}
+            account={account ? undefined : accounts.find((a) => a.id === line.accountId)}
+          />
+        ))}
         {waiting.map((w) => (
           <WaitingRow
             key={w.input.key}
             waiting={w}
             account={accounts.find((a) => a.id === w.input.accountId)}
+            named={!account}
           />
         ))}
         {entries.isPending ? (
@@ -1025,7 +1172,37 @@ function EntryRow({
   );
 }
 
-function WaitingRow({ waiting, account }: { waiting: Waiting; account?: Account }) {
+function PendingRow({ line, account }: { line: PendingLine; account?: Account }) {
+  return (
+    <div
+      className={cn(COLUMNS, "border-b border-border/40 px-4 text-sm text-muted-foreground")}
+      style={{ height: ROW_HEIGHT }}
+    >
+      <span />
+      <span className="tabular-nums">{line.bookedOn ? shortDay(line.bookedOn) : ""}</span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate font-medium">{line.description}</span>
+        <span className="truncate text-xs">Pending at the bank</span>
+      </span>
+      <span />
+      <span className="truncate text-body">{account?.name}</span>
+      <span className="text-right font-medium tabular-nums">
+        {formatMoney(line.amountMinor, line.currency)}
+      </span>
+    </div>
+  );
+}
+
+function WaitingRow({
+  waiting,
+  account,
+  named,
+}: {
+  waiting: Waiting;
+  account?: Account;
+  /** Whether the list names each row's account: not when it shows one account. */
+  named: boolean;
+}) {
   const { input, error } = waiting;
   const refresh = useRefresh();
   return (
@@ -1057,7 +1234,9 @@ function WaitingRow({ waiting, account }: { waiting: Waiting; account?: Account 
           </Button>
         ) : null}
       </span>
-      <span className="truncate text-body text-muted-foreground">{account?.name}</span>
+      <span className="truncate text-body text-muted-foreground">
+        {named ? account?.name : null}
+      </span>
       <span className="text-right font-medium text-muted-foreground tabular-nums">
         {account ? formatMoney(input.amountMinor, account.currency) : null}
       </span>

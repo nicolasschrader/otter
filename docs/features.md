@@ -286,6 +286,18 @@ no sign-in of its own (the relay trades the Otter session for Accounting's).
   description, which stays), category, note and tags; a split across categories, whose parts
   must add up to the amount; what the bank said (counterparty, their account, reference, value
   date, the statement it came from and that statement's own row); and its history.
+- **Bank connections.** Connect bank (the sidebar, an account's More menu) lists a country's
+  banks; picking one opens the bank itself, where you sign in and allow Otter to read the
+  account, and the dialog closes when it's done. Read only: balances and transactions, never
+  payments, and the bank's sign-in is never Otter's to see. The bank account feeds the ledger
+  account with its IBAN, or a new one, with as much history as the bank gives; after that it is
+  synced four times a day, each sync asking again for the last week so nothing booked late is
+  missed and nothing is added twice (a line is known by the bank's own id). An account shows its
+  bank and when it last synced, what the bank holds as pending above the ledger (not in it, and
+  not in the balance), and when the bank's permission has ended or a sync failed, why, with
+  Reconnect. More syncs now or disconnects, which ends the permission at the bank and keeps the
+  entries. A holding's accounts are asked of the bank's business channel. Needs the server's
+  Enable Banking application: on the made-up data a made-up bank stands in.
 - **Importing a statement.** CSV, Excel or Belgian CODA, picked or dropped; read on the device.
   A table's columns are matched to the ledger's (date, amount or money out and in, description,
   counterparty, their account, reference, value date, the bank's id), guessed from headers in

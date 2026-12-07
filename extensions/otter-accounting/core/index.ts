@@ -91,6 +91,17 @@ export default {
 
     slow("previewImport", (p) => accounting.previewImport(workspace(p), p?.input));
     slow("importLines", (p) => accounting.importLines(workspace(p), p?.input));
+    slow("banks", (p) => {
+      if (typeof p?.country !== "string" || !/^[A-Z]{2}$/.test(p.country))
+        throw new Error("Choose a country.");
+      return accounting.banks(workspace(p), p.country);
+    });
+    slow("feeds", (p) => accounting.feeds(workspace(p)));
+    slow("connectBank", (p) => accounting.connectBank(workspace(p), p?.input));
+    slow("syncFeeds", (p) =>
+      accounting.syncFeeds(workspace(p), p?.id === undefined ? undefined : ref(p.id)),
+    );
+    slow("disconnectBank", (p) => accounting.disconnectBank(workspace(p), ref(p?.id)));
     slow("rules", (p) => accounting.rules(workspace(p)));
     slow("previewRule", (p) => accounting.previewRule(workspace(p), p?.match));
     slow("createRule", (p) => accounting.createRule(workspace(p), p?.input));

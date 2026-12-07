@@ -1,7 +1,7 @@
 import { toast } from "@otter/ui/components/toast";
 import { useSyncExternalStore } from "react";
 
-import { accountingApi, type Account, type Entry, type Workspace } from "../shared/api";
+import { accountingApi, type Account, type Entry, type Feed, type Workspace } from "../shared/api";
 import { errorText, useRefresh } from "../shared/hooks";
 
 export type DialogState =
@@ -12,6 +12,7 @@ export type DialogState =
   | { type: "history"; workspace: Workspace }
   | { type: "transfers"; workspace: Workspace }
   | { type: "rules"; workspace: Workspace }
+  | { type: "connect"; workspace: Workspace; accountId?: string; bank?: Feed["bank"] }
   | { type: "rule"; workspace: Workspace; entry: Entry }
   | { type: "workspace"; workspace?: Workspace; onCreated?: (id: string) => void }
   | { type: "deleteWorkspace"; workspace: Workspace; onDeleted: () => void };

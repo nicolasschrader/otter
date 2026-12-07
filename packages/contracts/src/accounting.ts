@@ -353,7 +353,8 @@ export const importLineSchema = z.object({
 });
 export type ImportLine = z.input<typeof importLineSchema>;
 
-export const IMPORT_FORMATS = ["csv", "xlsx", "coda"] as const;
+/** `feed`: what a bank connection brought, each sync that added lines an import of its own. */
+export const IMPORT_FORMATS = ["csv", "xlsx", "coda", "feed"] as const;
 export const importFormatSchema = z.enum(IMPORT_FORMATS);
 export type ImportFormat = z.infer<typeof importFormatSchema>;
 
@@ -394,6 +395,58 @@ export const importSchema = z.object({
   undone: z.boolean(),
 });
 export type Import = z.infer<typeof importSchema>;
+
+/** A bank a connection can be made to, as the provider names it. */
+export const bankSchema = z.object({
+  name: z.string().min(1).max(200),
+  /** ISO 3166, two letters. */
+  country: z.string().regex(/^[A-Z]{2}$/),
+  logo: z.string().url().nullable().default(null),
+});
+export type Bank = z.infer<typeof bankSchema>;
+
+/** A line the bank shows but hasn't booked: not a fact yet, so not in the ledger. */
+export const pendingLineSchema = z.object({
+  bookedOn: daySchema.nullable(),
+  amountMinor: minorSchema,
+  currency: currencySchema,
+  description: z.string(),
+});
+export type PendingLine = z.infer<typeof pendingLineSchema>;
+
+/**
+ * A read-only connection from one bank account to one of the ledger's. `expired`: the consent
+ * given at the bank has run out, and is given again by reconnecting.
+ */
+export const feedSchema = z.object({
+  id: idSchema,
+  accountId: idSchema,
+  bank: bankSchema.pick({ name: true, country: true }),
+  status: z.enum(["connected", "expired", "failed"]),
+  /** Why the last sync failed, in words for the user. */
+  error: z.string().nullable(),
+  lastSyncedAt: z.string().datetime().nullable(),
+  /** The consent's end: the bank asks for it again after this. */
+  validUntil: z.string().datetime(),
+  /** The earliest day the bank gave lines for. */
+  historyFrom: daySchema.nullable(),
+  pending: z.array(pendingLineSchema),
+});
+export type Feed = z.infer<typeof feedSchema>;
+
+/** `accountId`: the ledger account the bank account feeds; absent, one is found by its IBAN or made. */
+export const connectBankSchema = z.object({
+  bank: bankSchema.pick({ name: true, country: true }),
+  accountId: idSchema.optional(),
+});
+export type ConnectBank = z.infer<typeof connectBankSchema>;
+
+/** `url`: where the user gives consent at their bank. Absent: the connection is already made. */
+export const connectBankResponseSchema = z.object({
+  url: z.string().url().nullable(),
+  feeds: z.array(feedSchema),
+});
+export type ConnectBankResponse = z.infer<typeof connectBankResponseSchema>;
 
 export const undoSchema = z.object({ batch: z.string().min(1).max(64) });
 
