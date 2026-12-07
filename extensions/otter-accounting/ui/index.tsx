@@ -10,6 +10,8 @@ import { AccountingMain, AccountingSidebar, HOME } from "./workspace";
 export default {
   manifest,
   Icon: OtterAccountingIcon,
+  // accounting.otterware.app isn't deployed yet: development builds only, where the made-up one answers.
+  available: () => import.meta.env.DEV,
   workspaces: [
     {
       id: "accounting",

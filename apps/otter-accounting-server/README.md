@@ -78,6 +78,8 @@ Nothing here is created yet. In order:
    `WorkspaceLedger` class and the `accounting.otterware.app` custom domain).
 3. Deploy the relay, which gains `ACCOUNTING_ORIGIN` and `/v1/accounting/session`.
 4. Add a Workers Builds trigger for this app, as the other Workers have.
+5. Let released apps have the module: remove the development-only checks (`available` in
+   `extensions/otter-accounting/ui/index.tsx`, and the shells' extension lists).
 
 ## Not here yet
 
