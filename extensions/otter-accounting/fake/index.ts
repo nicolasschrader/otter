@@ -29,7 +29,7 @@ import { getOtterUser, utf8Decode, type Platform } from "@otter/core/extension-k
 
 const FILE = "demo-accounting.json";
 /** Seeds again when the seed changes. */
-const STATE_VERSION = 1;
+const STATE_VERSION = 2;
 const LATENCY_MS = 30;
 const DAY = 86_400_000;
 const ROBIN = { id: "demo-user", name: "Robin Otter" };
@@ -191,7 +191,12 @@ function seedPersonal(ledger: Ledger, now: number): void {
   const mainLines: Seeded[] = [];
   const savingsLines: Seeded[] = [];
   const cardLines: Seeded[] = [];
-  const cash: { day: string; amountMinor: number; description: string; category: string }[] = [];
+  const cash: {
+    day: string;
+    amountMinor: number;
+    description: string;
+    category: string | null;
+  }[] = [];
   const me = { counterparty: "Robin Otter" };
 
   for (let ms = now - 182 * DAY; ms <= now - DAY; ms += DAY) {
@@ -237,7 +242,7 @@ function seedPersonal(ledger: Ledger, now: number): void {
       });
     if (of === 6 || of === 21) {
       line(-50_00, "ATM WITHDRAWAL BELFIUS FLAGEY");
-      cash.push({ day, amountMinor: 50_00, description: "From the ATM", category: "Transfers" });
+      cash.push({ day, amountMinor: 50_00, description: "From the ATM", category: null });
     }
 
     if (rand() < 0.36)
@@ -298,7 +303,7 @@ function seedPersonal(ledger: Ledger, now: number): void {
       amountMinor: entry.amountMinor,
       description: entry.description,
       counterparty: null,
-      categoryId: categories.find((c) => c.name === entry.category)!.id,
+      categoryId: categories.find((c) => c.name === entry.category)?.id ?? null,
       note: "",
       key: `seed-cash-${i}`,
     }),
@@ -332,11 +337,16 @@ function seedPersonal(ledger: Ledger, now: number): void {
     ["pharmacie", "Health", "Pharmacie du Châtelain"],
     ["airbnb", "Travel", "Airbnb"],
     ["cinema galeries", "Going out", "Cinéma Galeries"],
-    ["atm withdrawal", "Transfers"],
-    ["transfer to savings", "Transfers"],
-    ["from main account", "Transfers"],
-    ["top-up", "Transfers"],
   ]);
+  // Money moved between Robin's own accounts is paired, but for the last weeks': left to do.
+  const settled = iso(now - 16 * DAY);
+  ledger.pairTransfers(
+    ROBIN,
+    ledger
+      .suggestedTransfers()
+      .filter((t) => t.out.bookedOn <= settled)
+      .map((t) => [t.out.id, t.in.id]),
+  );
 }
 
 function seedHolding(ledger: Ledger, now: number): void {

@@ -21,6 +21,7 @@ import {
   type Import,
   type ImportPreview,
   type Overview,
+  type TransferSuggestion,
   type Workspace,
 } from "@otter/contracts/accounting";
 import type { AccountingSessionResponse } from "@otter/contracts/relay";
@@ -216,6 +217,18 @@ export const previewImport = (workspace: string, input: unknown) =>
   data(change<ApiSuccess<ImportPreview>>("POST", within(workspace, "imports/preview"), input));
 export const importLines = (workspace: string, input: unknown) =>
   change<ApiChanged<Import>>("POST", within(workspace, "imports"), input);
+
+export const transfers = (workspace: string) =>
+  data(read<ApiSuccess<TransferSuggestion[]>>(within(workspace, "transfers")));
+export const pairTransfers = (workspace: string, pairs: [string, string][]) =>
+  change<ApiChanged<{ paired: number }>>("POST", within(workspace, "transfers"), { pairs });
+export const unpairTransfer = (workspace: string, id: string) =>
+  change<ApiChanged<null>>("DELETE", within(workspace, `transfers/${id}`));
+export const addCounterpart = (workspace: string, entryId: string, accountId: string) =>
+  change<ApiChanged<Entry>>("POST", within(workspace, "transfers/counterpart"), {
+    entryId,
+    accountId,
+  });
 
 export const undo = (workspace: string, batch: string) =>
   change<ApiChanged<{ reverted: number; skipped: number }>>("POST", within(workspace, "undo"), {

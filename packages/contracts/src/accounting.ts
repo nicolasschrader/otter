@@ -138,6 +138,11 @@ export const entrySchema = z.object({
   splits: z.array(splitSchema),
   note: z.string(),
   tags: z.array(z.string()),
+  /**
+   * The other side of a transfer between two of the workspace's accounts. The money only
+   * moved: neither side is spending or income.
+   */
+  pairedWith: idSchema.nullable(),
 });
 export type Entry = z.infer<typeof entrySchema>;
 
@@ -192,6 +197,7 @@ export const entryFilterSchema = z.object({
   category: z.string().max(64).optional(),
   source: entrySourceSchema.optional(),
   tag: z.string().max(60).optional(),
+  transfers: z.enum(["only", "hide"]).optional(),
   q: z.string().trim().max(200).optional(),
   sort: entrySortSchema.default("newest"),
 });
@@ -203,11 +209,13 @@ export const entryQuerySchema = entryFilterSchema.extend({
 });
 export type EntryQuery = z.input<typeof entryQuerySchema>;
 
+/** Money in and out leave out transfers between the workspace's accounts, which `transfers` counts. */
 export const currencyTotalSchema = z.object({
   currency: currencySchema,
   count: z.number().int().nonnegative(),
   inMinor: minorSchema,
   outMinor: minorSchema,
+  transfers: z.number().int().nonnegative(),
 });
 export type CurrencyTotal = z.infer<typeof currencyTotalSchema>;
 
@@ -223,8 +231,24 @@ export const overviewSchema = z.object({
   accounts: z.array(accountSchema),
   balances: z.array(z.object({ currency: currencySchema, balanceMinor: minorSchema })),
   uncategorized: z.number().int().nonnegative(),
+  /** Pairs of entries that look like one transfer, not yet paired. */
+  transfersToPair: z.number().int().nonnegative(),
 });
 export type Overview = z.infer<typeof overviewSchema>;
+
+/** Money out of one account and the same into another, days apart at most. */
+export const transferSuggestionSchema = z.object({ out: entrySchema, in: entrySchema });
+export type TransferSuggestion = z.infer<typeof transferSuggestionSchema>;
+
+export const pairTransfersSchema = z.object({
+  pairs: z
+    .array(z.tuple([idSchema, idSchema]))
+    .min(1)
+    .max(500),
+});
+
+/** The other side of an entry, where its account has no statement to hold it (a wallet). */
+export const counterpartSchema = z.object({ entryId: idSchema, accountId: idSchema });
 
 /** A manual entry (cash, mostly). `key` is the device's own: sending it twice adds it once. */
 export const createEntrySchema = z.object({

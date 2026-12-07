@@ -24,9 +24,16 @@ import {
   type Entry,
   type Workspace,
 } from "../shared/api";
-import { ACCOUNT_KINDS, categoryLabel, categoryTree, today } from "../shared/filters";
-import { errorText, useCategories, useHistory, useOverview, useRefresh } from "../shared/hooks";
-import { editableMoney, parseMoney } from "../shared/money";
+import { ACCOUNT_KINDS, categoryLabel, categoryTree, shortDay, today } from "../shared/filters";
+import {
+  errorText,
+  useCategories,
+  useHistory,
+  useOverview,
+  useRefresh,
+  useTransfers,
+} from "../shared/hooks";
+import { editableMoney, formatMoney, parseMoney } from "../shared/money";
 import { openDialog, useChange, useDialog } from "./actions";
 import { CategoryPicker } from "./category-picker";
 import { ImportDialog } from "./import-dialog";
@@ -47,6 +54,7 @@ export function OtterAccountingDialogs() {
   if (dialog.type === "import") return <ImportDialog {...dialog} />;
   if (dialog.type === "categories") return <CategoriesDialog {...dialog} />;
   if (dialog.type === "history") return <HistoryDialog {...dialog} />;
+  if (dialog.type === "transfers") return <TransfersDialog {...dialog} />;
   if (dialog.type === "workspace") return <WorkspaceDialog {...dialog} />;
   return <DeleteWorkspaceDialog {...dialog} />;
 }
@@ -567,6 +575,73 @@ function CategoriesDialog({ workspace }: { workspace: Workspace }) {
           New category
         </Button>
       ) : null}
+    </Dialog>
+  );
+}
+
+function TransfersDialog({ workspace }: { workspace: Workspace }) {
+  const transfers = useTransfers(workspace.id, true);
+  const accounts = useOverview(workspace.id).data?.accounts ?? [];
+  const change = useChange(workspace.id);
+  const list = transfers.data ?? [];
+  const name = (id: string) => accounts.find((a) => a.id === id)?.name ?? "";
+  const pair = (pairs: [string, string][]) =>
+    change(
+      () => accountingApi.pairTransfers(workspace.id, pairs),
+      ({ data }) => (data.paired === 1 ? "Paired a transfer" : `Paired ${data.paired} transfers`),
+    );
+  return (
+    <Dialog
+      open
+      size="large"
+      title="Transfers to pair"
+      description="Money that left one of your accounts as the same amount reached another. Paired, it is neither spending nor income."
+      onOpenChange={(open) => !open && close()}
+      confirmLabel={list.length > 1 ? `Pair all ${list.length}` : "Pair"}
+      confirmDisabled={!list.length}
+      onConfirm={async () => {
+        if (await pair(list.map((t) => [t.out.id, t.in.id]))) close();
+      }}
+    >
+      <div className="flex max-h-[24rem] flex-col overflow-y-auto">
+        {transfers.data?.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">Nothing left to pair.</p>
+        ) : null}
+        {transfers.error ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            {errorText(transfers.error)}
+          </p>
+        ) : null}
+        {list.map((t) => (
+          <div
+            key={t.out.id}
+            className="flex min-h-11 items-center gap-3 border-b border-border/40 py-1.5 last:border-b-0"
+          >
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm text-foreground">
+                {name(t.out.accountId)} → {name(t.in.accountId)}
+              </span>
+              <span className="truncate text-xs text-muted-foreground">
+                {shortDay(t.out.bookedOn)}
+                {t.in.bookedOn === t.out.bookedOn
+                  ? ""
+                  : `, arrived ${shortDay(t.in.bookedOn)}`} ·{" "}
+                {t.out.description}
+              </span>
+            </div>
+            <span className="text-sm text-foreground tabular-nums">
+              {formatMoney(t.in.amountMinor, t.in.currency)}
+            </span>
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={() => void pair([[t.out.id, t.in.id]])}
+            >
+              Pair
+            </Button>
+          </div>
+        ))}
+      </div>
     </Dialog>
   );
 }

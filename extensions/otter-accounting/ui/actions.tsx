@@ -10,6 +10,7 @@ export type DialogState =
   | { type: "import"; workspace: Workspace; accountId?: string; file?: File }
   | { type: "categories"; workspace: Workspace }
   | { type: "history"; workspace: Workspace }
+  | { type: "transfers"; workspace: Workspace }
   | { type: "workspace"; workspace?: Workspace; onCreated?: (id: string) => void }
   | { type: "deleteWorkspace"; workspace: Workspace; onDeleted: () => void };
 

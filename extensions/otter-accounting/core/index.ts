@@ -91,6 +91,18 @@ export default {
 
     slow("previewImport", (p) => accounting.previewImport(workspace(p), p?.input));
     slow("importLines", (p) => accounting.importLines(workspace(p), p?.input));
+    slow("transfers", (p) => accounting.transfers(workspace(p)));
+    slow("pairTransfers", (p) => {
+      if (!Array.isArray(p?.pairs)) throw new Error("Invalid Otter Accounting request.");
+      return accounting.pairTransfers(
+        workspace(p),
+        p.pairs.map((pair: unknown[]) => [ref(pair?.[0]), ref(pair?.[1])]),
+      );
+    });
+    slow("unpairTransfer", (p) => accounting.unpairTransfer(workspace(p), ref(p?.id)));
+    slow("addCounterpart", (p) =>
+      accounting.addCounterpart(workspace(p), ref(p?.id), ref(p?.accountId)),
+    );
     slow("undo", (p) => accounting.undo(workspace(p), ref(p?.batch)));
     slow("exportFile", (p) => accounting.exportFile(workspace(p), query(p)));
   },

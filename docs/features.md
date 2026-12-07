@@ -288,6 +288,12 @@ no sign-in of its own (the relay trades the Otter session for Accounting's).
   anything is added the lines are checked against the ledger: what it already holds is left out
   (a line a statement holds twice is kept twice), so overlapping statements and a repeated
   import add nothing twice.
+- **Transfers.** Money that left one of your accounts as the same amount reached another within
+  three days is offered as a transfer (Transfers to pair in the sidebar: one at a time, or all).
+  Paired, the two entries are one movement: neither is spending nor income, they need no
+  category, and the foot's totals leave them out and say how many. An entry opens to its other
+  side and can be unpaired. Where the other account has no statement (cash from an ATM into your
+  wallet), "It's a transfer…" on the entry adds that side to the cash account and pairs them.
 - **Entries by hand.** Add entry (the sidebar, the title bar, ⌘K) for cash: money out or in, an
   amount, what for, the account (the wallet first), the day and a category. A manual entry is
   edited and deleted; a statement's line never is. Made while Accounting can't be reached, it is

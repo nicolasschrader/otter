@@ -7,6 +7,7 @@
 import {
   amendEntrySchema,
   annotateSchema,
+  counterpartSchema,
   createAccountSchema,
   createCategorySchema,
   createEntrySchema,
@@ -15,6 +16,7 @@ import {
   exportFormatSchema,
   importPreviewRequestSchema,
   importRequestSchema,
+  pairTransfersSchema,
   undoSchema,
   updateAccountSchema,
   updateCategorySchema,
@@ -116,6 +118,17 @@ function route(ledger: Ledger, request: LedgerRequest): LedgerResponse {
           z.coerce.number().int().min(1).max(1000).default(500).parse(query.limit),
         ),
       );
+    case "GET transfers":
+      return ok(ledger.suggestedTransfers());
+    case "POST transfers":
+      return changed(ledger.pairTransfers(actor, pairTransfersSchema.parse(body).pairs));
+    case "POST transfers/:id": {
+      if (id !== "counterpart") break;
+      const { entryId, accountId } = counterpartSchema.parse(body);
+      return changed(ledger.addCounterpart(actor, entryId, accountId), 201);
+    }
+    case "DELETE transfers/:id":
+      return changed(ledger.unpairTransfer(actor, id!));
     case "POST undo":
       return changed(ledger.undo(actor, undoSchema.parse(body).batch));
     case "GET export": {

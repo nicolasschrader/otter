@@ -24,6 +24,7 @@ import { HintTooltip } from "@otter/ui/components/tooltip";
 import { cn } from "@otter/ui/lib/utils";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  ArrowLeftRightIcon,
   ArrowUpDownIcon,
   BanknoteIcon,
   Building2Icon,
@@ -226,6 +227,14 @@ export function AccountingSidebar({ location, go }: WorkspaceProps) {
             selected={account === null && f.category === "none"}
             onClick={() => show(null, { category: "none" })}
             trailing={<span>{overview.uncategorized}</span>}
+          />
+        ) : null}
+        {overview?.transfersToPair && writable ? (
+          <PlaceRow
+            icon={<ArrowLeftRightIcon />}
+            title="Transfers to pair"
+            onClick={() => openDialog({ type: "transfers", workspace })}
+            trailing={<span>{overview.transfersToPair}</span>}
           />
         ) : null}
         <SidebarSection
@@ -462,6 +471,7 @@ export function AccountingMain({
             accounts={overview.accounts}
             categories={categories}
             onClose={() => go({})}
+            onOpen={(id) => go({ item: id })}
           />
         ) : null}
       </div>
@@ -867,6 +877,7 @@ function Ledger({
             <span>In {formatMoney(t.inMinor, t.currency)}</span>
             <span>Out {formatMoney(t.outMinor, t.currency)}</span>
             <span>Net {formatMoney(t.inMinor + t.outMinor, t.currency, true)}</span>
+            {t.transfers ? <span>Transfers left out: {t.transfers}</span> : null}
           </span>
         ))}
         {entries.isFetching && !entries.isPending ? <span>Updating…</span> : null}
@@ -922,9 +933,11 @@ function EntryRow({
   const detail = [title === entry.description ? null : entry.description, entry.note]
     .filter(Boolean)
     .join(" · ");
-  const category = entry.splits.length
-    ? `Split in ${entry.splits.length}`
-    : categoryLabel(categories, entry.categoryId);
+  const category = entry.pairedWith
+    ? "Transfer"
+    : entry.splits.length
+      ? `Split in ${entry.splits.length}`
+      : categoryLabel(categories, entry.categoryId);
   return (
     <div
       role="row"
@@ -968,7 +981,7 @@ function EntryRow({
         {detail ? <span className="truncate text-xs text-muted-foreground">{detail}</span> : null}
       </span>
       <span className="min-w-0" onClick={(e) => e.stopPropagation()}>
-        {writable && entry.splits.length === 0 ? (
+        {writable && entry.splits.length === 0 && !entry.pairedWith ? (
           <CategoryPicker
             categories={categories}
             value={entry.categoryId}
@@ -986,7 +999,14 @@ function EntryRow({
             </button>
           </CategoryPicker>
         ) : (
-          <span className="block truncate text-body text-foreground">{category}</span>
+          <span
+            className={cn(
+              "block truncate text-body",
+              entry.pairedWith ? "text-muted-foreground" : "text-foreground",
+            )}
+          >
+            {category}
+          </span>
         )}
       </span>
       <span className="truncate text-body text-muted-foreground">{accountName}</span>
