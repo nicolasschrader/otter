@@ -419,7 +419,7 @@ export function AgentBrowser({
                 <MonitorOffIcon className="size-5" />
                 <p>
                   {state.status === "closed"
-                    ? `${agentName}'s browser is closed. It shows here when ${agentName} browses again.`
+                    ? `${agentName}'s browser tab isn't open or couldn't be identified. It shows here when ${agentName} browses again.`
                     : state.problem}
                 </p>
               </>

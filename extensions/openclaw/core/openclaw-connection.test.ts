@@ -632,6 +632,7 @@ describe("an OpenClaw chat's browser", () => {
       {
         method: "POST",
         path: "/screencast",
+        target: "host",
         query: { profile: "openclaw" },
         body: { targetId: "host-tab", maxWidth: 1280, maxHeight: 800, quality: 70 },
       },
@@ -734,7 +735,11 @@ describe("an OpenClaw chat's browser", () => {
         };
     });
     const viewA = await openclaw.browserView!(settings, "session-a", { width: 1280, height: 800 });
-    expect(viewA).toBeNull();
+    expect(viewA).toEqual({
+      url: null,
+      page: "https://session-a.example",
+      pending: true,
+    });
     expect(requests).toEqual(["chat.history"]);
 
     const viewB = await openclaw.browserView!(settings, "session-b", { width: 1280, height: 800 });
@@ -823,7 +828,188 @@ describe("an OpenClaw chat's browser", () => {
         throw new Error("should not request targetless screencast while host call is in flight");
     });
     const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
-    expect(view).toBeNull();
+    expect(view).toEqual({
+      url: null,
+      page: "https://new-host.example",
+      pending: true,
+    });
     expect(requests).toEqual(["chat.history"]);
+  });
+
+  it("treats a browser call with a non-empty node argument and omitted target as node-targeted", async () => {
+    const requests: string[] = [];
+    gateway((method) => {
+      requests.push(method);
+      if (method === "chat.history")
+        return {
+          messages: [
+            {
+              role: "toolResult",
+              toolName: "browser",
+              details: {
+                browserTab: {
+                  targetId: "older-host-tab",
+                  profile: "openclaw",
+                  target: "host",
+                  url: "https://older-host.example",
+                },
+              },
+            },
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "toolCall",
+                  name: "browser",
+                  arguments: {
+                    action: "open",
+                    node: "mac-studio",
+                    targetUrl: "https://mac-studio.example",
+                  },
+                },
+              ],
+            },
+          ],
+        };
+      if (method === "browser.request")
+        throw new Error("should not attach to older host tab when node call is in flight");
+    });
+    const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
+    expect(view).toEqual({
+      url: null,
+      page: "https://mac-studio.example",
+      unsupported: expect.stringMatching(/connected device/i),
+    });
+    expect(requests).toEqual(["chat.history"]);
+  });
+
+  it("does not attach a forked session to its parent's inherited live tab until the fork opens its own", async () => {
+    const parentMessages = [
+      {
+        role: "user",
+        content: "Check dashboard",
+        __openclaw: { id: "e1", recordTimestampMs: 1_000 },
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call-parent",
+        toolName: "browser",
+        details: {
+          browserTab: {
+            targetId: "parent-tab",
+            profile: "openclaw",
+            target: "host",
+            url: "https://parent.example",
+          },
+        },
+        __openclaw: { id: "e2", recordTimestampMs: 1_100 },
+      },
+    ];
+    let forkMessages: Record<string, unknown>[] = [...parentMessages];
+    const browserCalls: unknown[] = [];
+    gateway((method, params) => {
+      if (method === "chat.history") {
+        const key = (params as { sessionKey?: string } | undefined)?.sessionKey;
+        if (key === "parent-session") return { messages: parentMessages };
+        if (key === "fork-session") return { messages: forkMessages };
+      }
+      if (method === "sessions.describe") {
+        const key = (params as { key?: string } | undefined)?.key;
+        if (key === "fork-session") {
+          return {
+            session: {
+              key: "fork-session",
+              forkedFromParent: true,
+              parentSessionKey: "parent-session",
+              forkSource: { sessionKey: "parent-session", sessionId: "p-uuid", entryId: "e-cut" },
+              createdAt: 2_000,
+            },
+          };
+        }
+        return { session: { key } };
+      }
+      if (method === "browser.request") {
+        browserCalls.push(params);
+        const body = (params as { body?: { targetId?: string } }).body;
+        return {
+          wsPath: `/screencast/${body?.targetId}`,
+          targetId: body?.targetId,
+          url: body?.targetId === "fork-tab" ? "https://fork.example" : "https://parent.example",
+        };
+      }
+    });
+
+    // 1. Right after forking, the fork only has inherited parent history -> must NOT attach to parent-tab.
+    const beforeForkBrowses = await openclaw.browserView!(settings, "fork-session", {
+      width: 1280,
+      height: 800,
+    });
+    expect(beforeForkBrowses).toBeNull();
+    expect(browserCalls).toEqual([]);
+
+    // 2. While the fork's first own host browser call is in flight -> pending, still NOT parent-tab.
+    forkMessages = [
+      ...parentMessages,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "call-fork",
+            name: "browser",
+            arguments: { action: "open", target: "host", targetUrl: "https://fork.example" },
+          },
+        ],
+        __openclaw: { id: "e3", recordTimestampMs: 2_500 },
+      },
+    ];
+    const whileForkLaunching = await openclaw.browserView!(settings, "fork-session", {
+      width: 1280,
+      height: 800,
+    });
+    expect(whileForkLaunching).toEqual({
+      url: null,
+      page: "https://fork.example",
+      pending: true,
+    });
+    expect(browserCalls).toEqual([]);
+
+    // 3. Once the fork records its own browserTab result -> attaches to fork-tab with target: "host".
+    forkMessages = [
+      ...forkMessages,
+      {
+        role: "toolResult",
+        toolCallId: "call-fork",
+        toolName: "browser",
+        details: {
+          browserTab: {
+            targetId: "fork-tab",
+            profile: "openclaw",
+            target: "host",
+            url: "https://fork.example",
+          },
+        },
+        __openclaw: { id: "e4", recordTimestampMs: 2_600 },
+      },
+    ];
+    const afterForkBrowses = await openclaw.browserView!(settings, "fork-session", {
+      width: 1280,
+      height: 800,
+    });
+    expect(afterForkBrowses).toEqual({
+      targetId: "fork-tab",
+      url: "wss://gateway.test/screencast/fork-tab",
+      page: "https://fork.example",
+      profile: "openclaw",
+    });
+    expect(browserCalls).toEqual([
+      {
+        method: "POST",
+        path: "/screencast",
+        target: "host",
+        query: { profile: "openclaw" },
+        body: { targetId: "fork-tab", maxWidth: 1280, maxHeight: 800, quality: 70 },
+      },
+    ]);
   });
 });

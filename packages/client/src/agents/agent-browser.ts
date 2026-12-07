@@ -186,10 +186,13 @@ export type BrowserStreamHandlers = {
   onFailed: (message: string) => void;
 };
 
+/** Maximum retries for a gateway-reported `pending` host browser call when `browsing` is false. */
+const MAX_PENDING_ATTEMPTS = 10;
+
 /**
  * Drives a live remote browser viewer's lifecycle: initial view lookup, startup-race retries while
- * a browser step is running, transient failure backoff, unsupported target reporting, tab switches,
- * and foreground/background transitions.
+ * a browser step is running or pending on the gateway, transient failure backoff, unsupported
+ * target reporting, tab switches, and foreground/background transitions.
  */
 export function createBrowserViewController({
   provider,
@@ -197,6 +200,7 @@ export function createBrowserViewController({
   active: initialActive,
   browsing: initialBrowsing,
   activity: initialActivity = 0,
+  maxPendingAttempts = MAX_PENDING_ATTEMPTS,
   size,
   onState,
   openStream,
@@ -206,6 +210,7 @@ export function createBrowserViewController({
   active: boolean;
   browsing: boolean;
   activity?: number;
+  maxPendingAttempts?: number;
   size: () => { width: number; height: number };
   onState: (state: BrowserViewerState) => void;
   openStream: (view: BrowserStreamView, handlers: BrowserStreamHandlers) => () => void;
@@ -247,7 +252,12 @@ export function createBrowserViewController({
       if (!disposed) emit({ ...state, tab: null, page: undefined, problem: "" });
       return;
     }
-    emit({ status: "connecting", problem: "", page: undefined, tab: null });
+    emit({
+      status: "connecting",
+      problem: "",
+      page: state.status === "connecting" ? state.page : undefined,
+      tab: null,
+    });
     try {
       const view = await agentApi.browserView(provider, sessionId, size());
       if (disposed || !active || run !== epoch) return;
@@ -256,7 +266,15 @@ export function createBrowserViewController({
         return;
       }
       if (!view?.url) {
-        if (browsing) {
+        if (view?.pending) {
+          if (browsing || failures < maxPendingAttempts) {
+            if (view.page && state.page !== view.page) {
+              emit({ status: "connecting", problem: "", page: view.page, tab: null });
+            }
+            retry = setTimeout(() => void connect(), browserStartRetryMs(++failures));
+            return;
+          }
+        } else if (browsing) {
           retry = setTimeout(() => void connect(), browserStartRetryMs(++failures));
           return;
         }

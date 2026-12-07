@@ -72,6 +72,9 @@ export function createWebBrowserSession({
     hold: ReturnType<typeof holdBrowser>;
     control: ControlHandle;
   } | null = null;
+  let pendingRelease: Promise<void> | null = null;
+  let controlGen = 0;
+  let taking = false;
 
   const emit = () => {
     if (disposed) return;
@@ -88,12 +91,19 @@ export function createWebBrowserSession({
   };
 
   const releaseControl = (error?: string | null) => {
+    controlGen += 1;
+    taking = false;
     if (held) {
       const current = held;
       held = null;
       current.active = false;
       current.control.detach();
-      void current.hold.release();
+      const released = current.hold.release().catch(() => {});
+      const prev = pendingRelease;
+      const next = (prev ? Promise.all([prev, released]).then(() => {}) : released).finally(() => {
+        if (pendingRelease === next) pendingRelease = null;
+      });
+      pendingRelease = next;
     }
     controlling = false;
     if (error !== undefined) controlError = error;
@@ -156,23 +166,52 @@ export function createWebBrowserSession({
         emit();
         return;
       }
-      if (!visible || !currentTab || held) return;
+      if (!visible || !currentTab || held || taking) return;
+      const target = currentTab;
+      const gen = ++controlGen;
+      taking = true;
       controlError = null;
       controlling = true;
-      const entry = {
-        active: true,
-        hold: null as unknown as ReturnType<typeof holdBrowser>,
-        control: null as unknown as ControlHandle,
-      };
-      const lost = (error: unknown) => {
-        if (!entry.active) return;
-        releaseControl(error instanceof Error ? error.message : "Lost control of the tab.");
+
+      const startHold = () => {
+        if (
+          disposed ||
+          !visible ||
+          gen !== controlGen ||
+          currentTab?.targetId !== target.targetId ||
+          currentTab?.profile !== target.profile ||
+          held
+        ) {
+          if (gen === controlGen) {
+            taking = false;
+            controlling = false;
+            emit();
+          }
+          return;
+        }
+        taking = false;
+        const entry = {
+          active: true,
+          hold: null as unknown as ReturnType<typeof holdBrowser>,
+          control: null as unknown as ControlHandle,
+        };
+        const lost = (error: unknown) => {
+          if (!entry.active) return;
+          releaseControl(error instanceof Error ? error.message : "Lost control of the tab.");
+          emit();
+        };
+        entry.hold = holdBrowser(provider, target, lost);
+        entry.control = attachControl(entry.hold.send, lost);
+        if (entry.active && !disposed) held = entry;
         emit();
       };
-      entry.hold = holdBrowser(provider, currentTab, lost);
-      entry.control = attachControl(entry.hold.send, lost);
-      if (entry.active && !disposed) held = entry;
-      emit();
+
+      if (pendingRelease) {
+        emit();
+        void pendingRelease.then(startHold);
+      } else {
+        startHold();
+      }
     },
 
     send(event: { type: string; [key: string]: unknown }) {

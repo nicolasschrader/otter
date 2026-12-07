@@ -576,4 +576,94 @@ describe("live browser viewer lifecycle", () => {
     controller.dispose();
     expect(closeFns[2]).toHaveBeenCalledTimes(1);
   });
+
+  it("retries pending gateway browser views with backoff even when browsing is false", async () => {
+    vi.useFakeTimers();
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({ url: null, page: "https://launching.example", pending: true })
+      .mockResolvedValueOnce({ url: null, page: "https://launching.example", pending: true })
+      .mockResolvedValueOnce({
+        targetId: "tab-1",
+        url: "wss://gw/screencast/1",
+        page: "https://launching.example",
+      });
+    (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke };
+
+    const states: BrowserViewerState[] = [];
+    let streamHandlers: BrowserStreamHandlers | undefined;
+    const controller = createBrowserViewController({
+      provider: "openclaw",
+      sessionId: "s1",
+      active: true,
+      browsing: false,
+      size: () => ({ width: 2000, height: 2000 }),
+      onState: (s) => states.push(s),
+      openStream: (_view, handlers) => {
+        streamHandlers = handlers;
+        return () => {};
+      },
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(states.at(-1)).toEqual({
+      status: "connecting",
+      problem: "",
+      page: "https://launching.example",
+      tab: null,
+    });
+    expect(states.some((s) => s.status === "closed")).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(states.at(-1)?.status).toBe("connecting");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(invoke).toHaveBeenCalledTimes(3);
+    streamHandlers!.onLive();
+    expect(states.at(-1)).toEqual({
+      status: "live",
+      problem: "",
+      page: "https://launching.example",
+      tab: { targetId: "tab-1", profile: undefined },
+    });
+
+    controller.dispose();
+  });
+
+  it("bounds pending retries when browsing is false and settles to closed", async () => {
+    vi.useFakeTimers();
+    const invoke = vi.fn().mockResolvedValue({ url: null, pending: true });
+    (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke };
+
+    const states: BrowserViewerState[] = [];
+    const controller = createBrowserViewController({
+      provider: "openclaw",
+      sessionId: "s1",
+      active: true,
+      browsing: false,
+      maxPendingAttempts: 3,
+      size: () => ({ width: 2000, height: 2000 }),
+      onState: (s) => states.push(s),
+      openStream: () => () => {},
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(states.at(-1)?.status).toBe("connecting");
+
+    await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000);
+    expect(invoke).toHaveBeenCalledTimes(4);
+    expect(states.at(-1)).toEqual({
+      status: "closed",
+      problem: "",
+      page: undefined,
+      tab: null,
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(invoke).toHaveBeenCalledTimes(4);
+    controller.dispose();
+  });
 });

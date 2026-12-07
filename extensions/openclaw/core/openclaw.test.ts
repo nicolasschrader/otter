@@ -5,6 +5,7 @@ import {
   forkEntry,
   nodeBrowserTabOf,
   normalizeOpenClawUrl,
+  ownSessionRows,
   parseOpenClawSetupCode,
   sessionBrowserTargetOf,
   transcript,
@@ -45,7 +46,26 @@ describe("OpenClaw", () => {
           ],
         },
       ]),
-    ).toEqual({ kind: "pending" });
+    ).toEqual({ kind: "pending", url: "https://host" });
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              name: "browser",
+              arguments: {
+                action: "open",
+                node: "mac-studio",
+                targetUrl: "https://mac-studio.example",
+              },
+            },
+          ],
+        },
+      ]),
+    ).toEqual({ kind: "node", url: "https://mac-studio.example" });
     expect(
       sessionBrowserTargetOf([
         {
@@ -72,6 +92,81 @@ describe("OpenClaw", () => {
         },
       ]),
     ).toEqual({ kind: "host", targetId: "a", profile: "openclaw", url: "https://a" });
+  });
+
+  it("excludes inherited parent rows from forked sessions until the fork writes its own", () => {
+    const parentUser = {
+      role: "user",
+      content: "Open docs",
+      __openclaw: { id: "e1", recordTimestampMs: 1_000 },
+    };
+    const parentTab = {
+      role: "toolResult",
+      toolCallId: "call-parent",
+      toolName: "browser",
+      details: {
+        browserTab: {
+          targetId: "parent-tab",
+          profile: "openclaw",
+          target: "host",
+          url: "https://p",
+        },
+      },
+      __openclaw: { id: "e2", recordTimestampMs: 1_100 },
+    };
+    const forkUser = {
+      role: "user",
+      content: "Open pricing",
+      __openclaw: { id: "e3", recordTimestampMs: 2_500 },
+    };
+    const forkTab = {
+      role: "toolResult",
+      toolCallId: "call-fork",
+      toolName: "browser",
+      details: {
+        browserTab: { targetId: "fork-tab", profile: "openclaw", target: "host", url: "https://f" },
+      },
+      __openclaw: { id: "e4", recordTimestampMs: 2_600 },
+    };
+
+    // Unforked sessions keep all rows.
+    expect(ownSessionRows([parentUser, parentTab])).toEqual([parentUser, parentTab]);
+
+    // Fork with only inherited rows -> empty via parent history comparison.
+    expect(
+      ownSessionRows(
+        [parentUser, parentTab],
+        { forkedFromParent: true, parentSessionKey: "parent" },
+        [parentUser, parentTab],
+      ),
+    ).toEqual([]);
+
+    // Fork with new rows -> only rows after the inherited prefix.
+    expect(
+      ownSessionRows(
+        [parentUser, parentTab, forkUser, forkTab],
+        { forkSource: { sessionKey: "parent", sessionId: "p-id", entryId: "e-cut" } },
+        [parentUser, parentTab],
+      ),
+    ).toEqual([forkUser, forkTab]);
+
+    // When parent history is unavailable, createdAt excludes pre-fork rows and keeps post-fork rows.
+    expect(
+      ownSessionRows([parentUser, parentTab], { forkedFromParent: true, createdAt: 2_000 }),
+    ).toEqual([]);
+    expect(
+      ownSessionRows([parentUser, parentTab, forkUser, forkTab], {
+        forkedFromParent: true,
+        createdAt: 2_000,
+      }),
+    ).toEqual([forkUser, forkTab]);
+
+    // Forked session with no boundary evidence fails closed.
+    expect(
+      ownSessionRows([{ role: "toolResult", details: parentTab.details }], {
+        forkedFromParent: true,
+      }),
+    ).toEqual([]);
   });
 
   it("names OpenClaw's tools the same over MCP", () => {

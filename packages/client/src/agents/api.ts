@@ -199,6 +199,7 @@ export type BrowserView =
       page?: string;
       profile?: string;
       unsupported?: undefined;
+      pending?: undefined;
     }
   | {
       targetId?: undefined;
@@ -206,6 +207,15 @@ export type BrowserView =
       page?: string;
       profile?: string;
       unsupported: string;
+      pending?: undefined;
+    }
+  | {
+      targetId?: undefined;
+      url: null;
+      page?: string;
+      profile?: string;
+      unsupported?: undefined;
+      pending: true;
     };
 
 export const agentApi = {

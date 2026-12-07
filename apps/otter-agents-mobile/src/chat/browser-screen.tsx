@@ -253,7 +253,7 @@ export function BrowserScreen() {
               {session.status === "connecting"
                 ? "Connecting to browser…"
                 : session.status === "closed"
-                  ? `${label}'s browser is closed. It shows here when ${label} browses again.`
+                  ? `${label}'s browser tab isn't open or couldn't be identified. It shows here when ${label} browses again.`
                   : session.problem}
             </Text>
             {session.status === "closed" || session.status === "failed" ? (

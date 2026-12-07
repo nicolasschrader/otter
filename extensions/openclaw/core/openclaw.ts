@@ -377,14 +377,249 @@ function browserToolCallOf(
       : typeof args?.url === "string"
         ? args.url
         : undefined;
-  return { target: args?.target === "node" ? "node" : "host", url };
+  const hasNode = typeof args?.node === "string" && args.node.trim().length > 0;
+  return { target: args?.target === "node" || hasNode ? "node" : "host", url };
 }
 
 export type SessionBrowserTarget =
   | { kind: "host"; targetId: string; profile?: string; url?: string }
   | { kind: "node"; url?: string }
-  | { kind: "pending" }
+  | { kind: "pending"; url?: string }
   | { kind: "none" };
+
+export type SessionForkMetadata = {
+  sessionId?: string;
+  createdAt?: number;
+  forkedFromParent?: boolean;
+  parentSessionKey?: string;
+  parentSessionId?: string;
+  forkSource?: {
+    sessionKey?: string;
+    sessionId?: string;
+    entryId?: string;
+  };
+};
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0;
+
+const finiteNumber = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
+const rowEntryId = (row: Record<string, unknown>): string | undefined => {
+  const id = (row.__openclaw as { id?: unknown } | undefined)?.id ?? row.id;
+  return isNonEmptyString(id) ? id : undefined;
+};
+
+const rowSessionId = (row: Record<string, unknown>): string | undefined => {
+  const id = (row.__openclaw as { sessionId?: unknown } | undefined)?.sessionId ?? row.sessionId;
+  return isNonEmptyString(id) ? id : undefined;
+};
+
+const rowTimestampMs = (row: Record<string, unknown>): number | undefined => {
+  const metaTs = finiteNumber(
+    (row.__openclaw as { recordTimestampMs?: unknown } | undefined)?.recordTimestampMs,
+  );
+  if (metaTs !== undefined) return metaTs;
+  return finiteNumber(row.timestamp);
+};
+
+const isForkMarkerRow = (row: Record<string, unknown>): boolean =>
+  (row.__openclaw as { kind?: unknown } | undefined)?.kind === "fork" ||
+  row.customType === "openclaw.fork";
+
+const rowToolCallIds = (row: Record<string, unknown>): string[] => {
+  const ids: string[] = [];
+  if (isNonEmptyString(row.toolCallId)) ids.push(row.toolCallId);
+  if (row.role === "assistant" && Array.isArray(row.content)) {
+    for (const part of row.content as Record<string, unknown>[]) {
+      if (
+        typeof part?.type === "string" &&
+        TOOL_CALL_PART_TYPES.has(part.type) &&
+        isNonEmptyString(part.id)
+      ) {
+        ids.push(part.id);
+      }
+    }
+  }
+  return ids;
+};
+
+function rowsMatchForFork(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  if (a.role !== b.role) return false;
+  const aId = rowEntryId(a);
+  const bId = rowEntryId(b);
+  if (aId && bId) return aId === bId;
+  if (isNonEmptyString(a.toolCallId) && isNonEmptyString(b.toolCallId)) {
+    return a.toolCallId === b.toolCallId;
+  }
+  if ((a.toolName ?? null) !== (b.toolName ?? null)) return false;
+  const aTab = (a.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
+  const bTab = (b.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
+  if (aTab || bTab) {
+    if (!aTab || !bTab) return false;
+    return (
+      aTab.targetId === bTab.targetId &&
+      aTab.profile === bTab.profile &&
+      aTab.target === bTab.target &&
+      aTab.url === bTab.url
+    );
+  }
+  try {
+    return JSON.stringify(a.content ?? null) === JSON.stringify(b.content ?? null);
+  } catch {
+    return false;
+  }
+}
+
+function extractForkMetadata(
+  ...sources: Array<Record<string, unknown> | undefined>
+): SessionForkMetadata {
+  const meta: SessionForkMetadata = {};
+  for (const src of sources) {
+    if (!src || typeof src !== "object") continue;
+    if (!meta.sessionId && isNonEmptyString(src.sessionId)) meta.sessionId = src.sessionId;
+    if (meta.createdAt === undefined) {
+      meta.createdAt = finiteNumber(src.createdAt) ?? finiteNumber(src.forkedAt);
+    }
+    if (src.forkedFromParent === true) meta.forkedFromParent = true;
+    if (!meta.parentSessionKey && isNonEmptyString(src.parentSessionKey)) {
+      meta.parentSessionKey = src.parentSessionKey;
+    }
+    if (!meta.parentSessionId && isNonEmptyString(src.parentSessionId)) {
+      meta.parentSessionId = src.parentSessionId;
+    }
+    if (!meta.forkSource && src.forkSource && typeof src.forkSource === "object") {
+      const fs = src.forkSource as Record<string, unknown>;
+      const forkSource: NonNullable<SessionForkMetadata["forkSource"]> = {
+        ...(isNonEmptyString(fs.sessionKey) ? { sessionKey: fs.sessionKey } : {}),
+        ...(isNonEmptyString(fs.sessionId) ? { sessionId: fs.sessionId } : {}),
+        ...(isNonEmptyString(fs.entryId) ? { entryId: fs.entryId } : {}),
+      };
+      if (Object.keys(forkSource).length > 0) meta.forkSource = forkSource;
+    }
+  }
+  return meta;
+}
+
+const isForkMetadata = (meta: SessionForkMetadata): boolean =>
+  meta.forkedFromParent === true || Boolean(meta.forkSource);
+
+const forkParentKeyOf = (meta: SessionForkMetadata): string | undefined =>
+  meta.forkSource?.sessionKey ?? (meta.forkedFromParent ? meta.parentSessionKey : undefined);
+
+/**
+ * Slices a session's transcript to rows written by this session itself, excluding any rows
+ * copied from a parent session when the session was forked. For forked sessions, fails closed
+ * when no boundary can be established so a fork never inherits control of its parent's live tab.
+ */
+export function ownSessionRows(
+  rows: Record<string, unknown>[],
+  meta?: SessionForkMetadata,
+  parentRows?: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  let start = 0;
+  let hasExplicitBoundary = false;
+  for (let i = 0; i < rows.length; i++) {
+    if (isForkMarkerRow(rows[i])) {
+      start = i + 1;
+      hasExplicitBoundary = true;
+    }
+  }
+  if (!meta || !isForkMetadata(meta)) {
+    return start > 0 ? rows.slice(start) : rows;
+  }
+
+  const forkEntryId = meta.forkSource?.entryId;
+  if (forkEntryId) {
+    const idx = rows.findLastIndex((row) => rowEntryId(row) === forkEntryId);
+    if (idx >= 0) {
+      start = Math.max(start, idx + 1);
+      hasExplicitBoundary = true;
+    }
+  }
+
+  const parentSessionId = meta.forkSource?.sessionId ?? meta.parentSessionId;
+  let hasSessionIdEvidence = false;
+  if (meta.sessionId || parentSessionId) {
+    for (let i = 0; i < rows.length; i++) {
+      const sid = rowSessionId(rows[i]);
+      if (!sid) continue;
+      hasSessionIdEvidence = true;
+      if (
+        (parentSessionId && sid === parentSessionId) ||
+        (meta.sessionId && sid !== meta.sessionId)
+      ) {
+        start = Math.max(start, i + 1);
+      }
+    }
+  }
+
+  const hasParentHistory = Array.isArray(parentRows) && parentRows.length > 0;
+  if (hasParentHistory) {
+    const parentIds = new Set(parentRows.map(rowEntryId).filter((id): id is string => Boolean(id)));
+    const parentCallIds = new Set(parentRows.flatMap(rowToolCallIds));
+    let prefix = 0;
+    while (
+      prefix < rows.length &&
+      prefix < parentRows.length &&
+      rowsMatchForFork(rows[prefix], parentRows[prefix])
+    ) {
+      prefix += 1;
+    }
+    start = Math.max(start, prefix);
+    for (let i = start; i < rows.length; i++) {
+      const id = rowEntryId(rows[i]);
+      const callIds = rowToolCallIds(rows[i]);
+      if ((id && parentIds.has(id)) || callIds.some((callId) => parentCallIds.has(callId))) {
+        start = i + 1;
+      }
+    }
+  }
+
+  let hasTimestampEvidence = false;
+  if (meta.createdAt !== undefined) {
+    for (let i = 0; i < rows.length; i++) {
+      const ts = rowTimestampMs(rows[i]);
+      if (ts !== undefined) {
+        hasTimestampEvidence = true;
+        if (ts < meta.createdAt) {
+          start = Math.max(start, i + 1);
+        }
+      }
+    }
+  }
+
+  if (hasExplicitBoundary || hasParentHistory) {
+    return rows.slice(start);
+  }
+
+  if (hasTimestampEvidence && meta.createdAt !== undefined) {
+    let provenStart = start;
+    while (provenStart < rows.length) {
+      const ts = rowTimestampMs(rows[provenStart]);
+      const sid = rowSessionId(rows[provenStart]);
+      if (
+        (ts !== undefined && ts >= meta.createdAt) ||
+        (meta.sessionId && sid === meta.sessionId)
+      ) {
+        break;
+      }
+      provenStart += 1;
+    }
+    return rows.slice(provenStart);
+  }
+
+  if (hasSessionIdEvidence && meta.sessionId) {
+    let provenStart = start;
+    while (provenStart < rows.length && rowSessionId(rows[provenStart]) !== meta.sessionId) {
+      provenStart += 1;
+    }
+    return rows.slice(provenStart);
+  }
+
+  return [];
+}
 
 /**
  * Resolves a session's latest browser target from its history in reverse chronological order so
@@ -393,13 +628,15 @@ export type SessionBrowserTarget =
  */
 export function sessionBrowserTargetOf(rows: Record<string, unknown>[]): SessionBrowserTarget {
   let seenHostCall = false;
+  let pendingUrl: string | undefined;
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
     const tab = (row.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
-    if (tab?.target === "node") {
+    const isNodeTab = tab?.target === "node" || isNonEmptyString(tab?.node);
+    if (isNodeTab) {
       return seenHostCall
-        ? { kind: "pending" }
-        : { kind: "node", url: typeof tab.url === "string" ? tab.url : undefined };
+        ? { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) }
+        : { kind: "node", url: typeof tab?.url === "string" ? tab.url : undefined };
     }
     if (typeof tab?.targetId === "string") {
       return {
@@ -415,13 +652,18 @@ export function sessionBrowserTargetOf(rows: Record<string, unknown>[]): Session
         const call = browserToolCallOf(parts[j]);
         if (!call) continue;
         if (call.target === "node") {
-          return seenHostCall ? { kind: "pending" } : { kind: "node", url: call.url };
+          return seenHostCall
+            ? { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) }
+            : { kind: "node", url: call.url };
         }
+        if (!seenHostCall) pendingUrl = call.url;
         seenHostCall = true;
       }
     }
   }
-  return seenHostCall ? { kind: "pending" } : { kind: "none" };
+  return seenHostCall
+    ? { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) }
+    : { kind: "none" };
 }
 
 /** The tab the session's agent browsed in last, as its browser tool reported it. */
@@ -431,7 +673,7 @@ export function browserTabOf(
   for (let i = rows.length - 1; i >= 0; i--) {
     const tab = (rows[i].details as { browserTab?: Record<string, unknown> } | undefined)
       ?.browserTab;
-    if (typeof tab?.targetId === "string" && tab.target !== "node")
+    if (typeof tab?.targetId === "string" && tab.target !== "node" && !isNonEmptyString(tab.node))
       return {
         targetId: tab.targetId,
         profile: typeof tab.profile === "string" ? tab.profile : undefined,
@@ -2822,18 +3064,48 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         throw error;
       });
       if (!g) return null;
-      const { messages = [] } = await g.client.request<{ messages?: Record<string, unknown>[] }>(
-        "chat.history",
-        { sessionKey: sessionId, limit: 200 },
-      );
+      const historyResult = await g.client.request<{
+        messages?: Record<string, unknown>[];
+        sessionInfo?: Record<string, unknown>;
+      }>("chat.history", { sessionKey: sessionId, limit: 200 });
+      const messages = historyResult.messages ?? [];
+      let forkMeta = extractForkMetadata(historyResult.sessionInfo);
+      let ownMessages = ownSessionRows(messages, forkMeta);
       // Only attach to a gateway tab owned by this session: never post a targetless /screencast
       // request that could attach to (and offer control of) another session's open tab.
-      const target = sessionBrowserTargetOf(messages);
+      let target = sessionBrowserTargetOf(ownMessages);
+      if (target.kind === "host" || isForkMetadata(forkMeta)) {
+        const described = await g.client
+          .request<{ session?: Record<string, unknown> }>("sessions.describe", { key: sessionId })
+          .catch(() => ({ session: undefined }));
+        forkMeta = extractForkMetadata(historyResult.sessionInfo, described.session);
+        if (isForkMetadata(forkMeta)) {
+          const parentKey = forkParentKeyOf(forkMeta);
+          const parentMessages = parentKey
+            ? await g.client
+                .request<{ messages?: Record<string, unknown>[] }>("chat.history", {
+                  sessionKey: parentKey,
+                  limit: 200,
+                })
+                .then((r) => r.messages ?? [])
+                .catch(() => undefined)
+            : undefined;
+          ownMessages = ownSessionRows(messages, forkMeta, parentMessages);
+          target = sessionBrowserTargetOf(ownMessages);
+        }
+      }
       if (target.kind === "node") {
         return {
           url: null,
           page: target.url,
           unsupported: NODE_BROWSER_UNSUPPORTED,
+        } satisfies BrowserView;
+      }
+      if (target.kind === "pending") {
+        return {
+          url: null,
+          page: target.url,
+          pending: true,
         } satisfies BrowserView;
       }
       if (target.kind !== "host") return null;
@@ -2842,6 +3114,7 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         .request<{ wsPath: string; targetId?: string; url?: string }>("browser.request", {
           method: "POST",
           path: "/screencast",
+          target: "host",
           ...(target.profile ? { query: { profile: target.profile } } : {}),
           body: { targetId: target.targetId, maxWidth: width, maxHeight: height, quality: 70 },
         })

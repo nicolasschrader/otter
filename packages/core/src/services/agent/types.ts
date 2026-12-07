@@ -256,8 +256,9 @@ export type ForkPoint = { requestId?: string; fromEnd: number };
 
 /**
  * A live view of the tab a session's agent browses in: `url` is a WebSocket of JPEG frames
- * (OpenClaw's screencast), null when that tab is still `except`, or when `unsupported` explains
- * why the session's browser can't be watched live here.
+ * (OpenClaw's screencast), null when that tab is still `except`, when `pending` indicates an
+ * in-flight host browser call without a target ID yet, or when `unsupported` explains why the
+ * session's browser can't be watched live here.
  */
 export type BrowserView =
   | {
@@ -266,6 +267,7 @@ export type BrowserView =
       page?: string;
       profile?: string;
       unsupported?: undefined;
+      pending?: undefined;
     }
   | {
       targetId?: undefined;
@@ -273,6 +275,15 @@ export type BrowserView =
       page?: string;
       profile?: string;
       unsupported: string;
+      pending?: undefined;
+    }
+  | {
+      targetId?: undefined;
+      url: null;
+      page?: string;
+      profile?: string;
+      unsupported?: undefined;
+      pending: true;
     };
 
 /**
