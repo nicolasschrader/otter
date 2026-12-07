@@ -5,10 +5,15 @@ import {
   ChevronRightIcon,
   ChevronsLeftRightIcon,
   ChevronsRightLeftIcon,
+  CopyIcon,
   Maximize2Icon,
   MessageSquareIcon,
   Minimize2Icon,
+  PanelLeftOpenIcon,
+  PinIcon,
+  PinOffIcon,
   PlusIcon,
+  RotateCcwIcon,
   XIcon,
 } from "lucide-react";
 
@@ -26,12 +31,15 @@ import { closeChatTab } from "@otter/client/agents/chat-store";
 import {
   closeChatPage,
   closeTab,
+  duplicateTab,
   giveBack,
   giveToChat,
   newTab,
   panelTabs,
   reorderTabs,
+  resetPinnedTab,
   selectTab,
+  togglePinTab,
   useBrowser,
   type BrowserTab,
 } from "@otter/browser/ui/store";
@@ -67,14 +75,14 @@ export type FullView = {
 export type AgentChat = { chatId: string; title: string; onOpen: () => void };
 
 /** A chat's page, back to the chat's own way of closing it: its tab there goes too. */
-function closeAgentTab(tab: BrowserTab): void {
+export function closeAgentTab(tab: BrowserTab): void {
   if (!tab.chatId || !tab.chatTabId) return;
   closeChatTab(tab.chatId, tab.chatTabId);
   closeChatPage(tab.chatId, tab.chatTabId);
 }
 
 /** A chat's page made yours: the chat keeps no tab for it. */
-function takeBack(tab: BrowserTab): void {
+export function takeBack(tab: BrowserTab): void {
   if (!tab.chatId || !tab.chatTabId) return;
   const { chatId, chatTabId } = tab;
   giveBack(tab.id);
@@ -93,6 +101,7 @@ export function BrowserTabStrip({
   controlSlot,
   tabListRef,
   agentChat,
+  onOpenInBrowser,
 }: {
   full: FullView | null;
   onClose: (id: string) => void;
@@ -100,6 +109,8 @@ export function BrowserTabStrip({
   controlSlot: boolean;
   tabListRef?: MutableRefObject<HTMLDivElement | null>;
   agentChat?: AgentChat | null;
+  /** The Browser module, where these tabs show across the window with their sidebar. */
+  onOpenInBrowser?: () => void;
 }) {
   const all = useBrowser((s) => s.tabs);
   const tabs = panelTabs(all);
@@ -185,18 +196,40 @@ export function BrowserTabStrip({
         {tabs.map((tab) =>
           tabOf(
             tab,
-            agentChat ? (
+            <>
+              {agentChat ? (
+                <ContextMenuItem
+                  icon={<AgentIcon />}
+                  onClick={() => giveToChat(tab.id, agentChat.chatId)}
+                >
+                  Give to {agentChat.title}
+                </ContextMenuItem>
+              ) : (
+                <ContextMenuItem icon={<PlusIcon />} onClick={newTab}>
+                  New tab
+                </ContextMenuItem>
+              )}
+              <ContextMenuSeparator />
+              {tab.pinned && tab.pinnedUrl && tab.url && tab.url !== tab.pinnedUrl ? (
+                <ContextMenuItem icon={<RotateCcwIcon />} onClick={() => resetPinnedTab(tab.id)}>
+                  Back to pinned page
+                </ContextMenuItem>
+              ) : null}
               <ContextMenuItem
-                icon={<AgentIcon />}
-                onClick={() => giveToChat(tab.id, agentChat.chatId)}
+                icon={tab.pinned ? <PinOffIcon /> : <PinIcon />}
+                onClick={() => togglePinTab(tab.id)}
               >
-                Give to {agentChat.title}
+                {tab.pinned ? "Unpin tab" : "Pin tab"}
               </ContextMenuItem>
-            ) : (
-              <ContextMenuItem icon={<PlusIcon />} onClick={newTab}>
-                New tab
+              <ContextMenuItem
+                icon={<CopyIcon />}
+                onClick={() => {
+                  if (duplicateTab(tab.id)) full?.onShowPage();
+                }}
+              >
+                Duplicate tab
               </ContextMenuItem>
-            ),
+            </>,
           ),
         )}
         {agentChat && agentTabs.length > 0 ? (
@@ -223,6 +256,18 @@ export function BrowserTabStrip({
         </IconButton>
       </HintTooltip>
       <span className="min-w-0 flex-1" />
+      {onOpenInBrowser ? (
+        <HintTooltip label="Open in Browser module" side="bottom">
+          <IconButton
+            label="Open in Browser module"
+            size="icon"
+            className="no-drag shrink-0"
+            onClick={onOpenInBrowser}
+          >
+            <PanelLeftOpenIcon className="size-4" />
+          </IconButton>
+        </HintTooltip>
+      ) : null}
       <HintTooltip
         label={full ? "Exit full view" : "Enter full view"}
         hint={<ShortcutText command="browser.fullView" />}
@@ -337,6 +382,7 @@ export function BrowserPanel({
   full,
   onFullView,
   agentChat,
+  onOpenInBrowser,
 }: {
   closeTabRef: MutableRefObject<(() => boolean) | null>;
   onClosePanel: () => void;
@@ -344,6 +390,7 @@ export function BrowserPanel({
   full: FullView | null;
   onFullView: (full: boolean) => void;
   agentChat?: AgentChat | null;
+  onOpenInBrowser?: () => void;
 }) {
   const allTabs = useBrowser((s) => s.tabs);
   const activeId = useBrowser((s) => s.activeId);
@@ -486,6 +533,7 @@ export function BrowserPanel({
         controlSlot={controlSlot}
         tabListRef={tabListRef}
         agentChat={agentChat}
+        onOpenInBrowser={onOpenInBrowser}
       />
       {switching ? <TabSwitcher switching={switching} onPick={pick} home={full?.home} /> : null}
       {activeId ? (
