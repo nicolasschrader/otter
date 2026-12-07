@@ -23,6 +23,7 @@ import { MailboxAvatar } from "../frame/mail-places.tsx";
 import { mailFailure } from "../mail/mail-actions.tsx";
 import { useMailboxes } from "../mail/mailboxes.ts";
 import { mailSettingsKey } from "../notifications/use-mail-notifications.ts";
+import { MailAppearanceRows } from "./mail-appearance.tsx";
 import { ProviderMark } from "./provider-mark.tsx";
 
 export function SettingsScreen() {
@@ -76,6 +77,7 @@ export function SettingsScreen() {
             />
           ),
         ]}
+        appearance={<MailAppearanceRows />}
         modules={
           <SettingsRow title="Mail" icon="envelope" onPress={() => router.push("/settings/mail")} />
         }

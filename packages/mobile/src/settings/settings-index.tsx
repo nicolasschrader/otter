@@ -17,6 +17,7 @@ export function SettingsIndex({
   header,
   onOtterAccount,
   accounts,
+  appearance,
   modules,
   usage,
   shared,
@@ -29,6 +30,8 @@ export function SettingsIndex({
   onOtterAccount: () => void;
   /** The accounts' rows and Add account, in an app that uses them. */
   accounts?: ReactNode;
+  /** The app's own rows after Color scheme (the Mail app's message and list). */
+  appearance?: ReactNode;
   /** A row each, to the module's page. */
   modules: ReactNode;
   /** Whether usage can be shared from this app. */
@@ -46,6 +49,7 @@ export function SettingsIndex({
       {accounts ? <SettingsSection title="Accounts">{accounts}</SettingsSection> : null}
       <SettingsSection title="Appearance">
         <ColorSchemeRow />
+        {appearance}
       </SettingsSection>
       <SettingsSection title="Modules">{modules}</SettingsSection>
       <AboutSection
