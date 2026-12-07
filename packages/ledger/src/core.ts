@@ -906,6 +906,18 @@ export function openCore(sql: Sql, options: LedgerOptions = {}) {
     return entry.splits.length > 0 || entry.pairedWith !== null;
   }
 
+  /** Whether two entries are each other's side of a transfer still, for an undo that would pair them again. */
+  function stillPair(id: string, otherId: string): boolean {
+    const found = entriesById([id, otherId]);
+    const one = found.get(id);
+    const other = found.get(otherId);
+    if (!one || !other || one.accountId === other.accountId) return false;
+    if (other.pairedWith && other.pairedWith !== id) return false;
+    return one.currency === other.currency
+      ? one.amountMinor + other.amountMinor === 0
+      : one.amountMinor * other.amountMinor < 0;
+  }
+
   function undo(actor: Actor, batch: string): Changed<{ reverted: number; skipped: number }> {
     const target = sql.all("SELECT summary FROM ledger_batches WHERE id = ?", batch)[0];
     if (!target) throw notFound("That change");
@@ -933,6 +945,9 @@ export function openCore(sql: Sql, options: LedgerOptions = {}) {
             holdsAmount(id, before as LineState | null, after as LineState | null)
           )
             continue;
+          const pairedAgain =
+            kind === "layer" ? (before as { pairedWith?: string | null } | null)?.pairedWith : null;
+          if (pairedAgain && !stillPair(id, pairedAgain)) continue;
           apply(kind, id, before);
           record(kind, id, after, before);
           reverted++;

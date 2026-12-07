@@ -332,14 +332,22 @@ export function openStore(sql: Sql, options: LedgerOptions = {}) {
   }
 
   function applyImport(id: string, state: ImportState | null): void {
-    // Imported again since it was undone: bringing it back would count those lines twice.
+    // Its lines came into the ledger again since it was made (added later, or by an import brought
+    // back later): bringing it back would count them twice. A twin the ledger held before it
+    // was made is another line, and doesn't stand in its way.
     if (
       state &&
       sql.all(
         `SELECT 1 FROM ledger_lines mine JOIN ledger_lines other
-           ON other.account_id = mine.account_id AND other.voided = 0 AND other.seq > mine.seq
+           ON other.account_id = mine.account_id AND other.voided = 0
            AND (other.fingerprint = mine.fingerprint OR other.external_id = mine.external_id)
-         WHERE mine.import_id = ? AND mine.voided = 1 LIMIT 1`,
+         WHERE mine.import_id = ? AND mine.voided = 1
+           AND (other.seq > mine.seq OR EXISTS (
+             SELECT 1 FROM ledger_changes back
+             WHERE back.kind = 'import' AND back.target = other.import_id AND back.after IS NOT NULL
+               AND back.seq > (SELECT MIN(made.seq) FROM ledger_changes made
+                               WHERE made.kind = 'import' AND made.target = mine.import_id)))
+         LIMIT 1`,
         id,
       )[0]
     )

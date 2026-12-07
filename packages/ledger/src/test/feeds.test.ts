@@ -35,6 +35,8 @@ function scriptedBank(redirects = false) {
     failure: null as Error | null,
     consents: 0,
     refuses: false,
+    /** The application can't be used: its provider can't be made. */
+    down: false,
     /** The consent also covers a savings account. */
     savingsToo: false,
   };
@@ -81,7 +83,10 @@ function scriptedBank(redirects = false) {
   const host: BankHost = {
     redirectUrl: "https://accounting.example/api/feeds/callback",
     seal: async (owner, key) => `sealed(${owner}, ${key.length})`,
-    provider: async () => provider,
+    provider: async () => {
+      if (bank.down) throw new Error("The application's key can't be read.");
+      return provider;
+    },
   };
   return { bank, provider, host };
 }
@@ -206,6 +211,36 @@ describe("connecting a bank", () => {
       "Dollars is in USD, and the bank's account is in EUR.",
     );
     expect(ledger.feeds()).toEqual([]);
+  });
+
+  it("feeds none of a consent's accounts when one is in another currency", async () => {
+    const { bank, call, ledger } = setup();
+    bank.savingsToo = true;
+    ledger.createAccount(robin, {
+      name: "Dollar savings",
+      kind: "savings",
+      currency: "USD",
+      institution: null,
+      number: "DE02120300000000202051",
+      openingMinor: 0,
+    });
+    const refused = await call<ConnectBankResponse>("POST", ["feeds"], {
+      bank: { name: "N26", country: "DE" },
+    });
+    expect(refused.status).toBe(400);
+    expect(ledger.feeds()).toEqual([]);
+    expect(ledger.accounts().map((a) => a.name)).toEqual(["Dollar savings"]);
+  });
+
+  it("disconnects even when the bank's side can't be reached to end it", async () => {
+    const { bank, call } = setup();
+    const done = await call<ConnectBankResponse>("POST", ["feeds"], {
+      bank: { name: "N26", country: "DE" },
+    });
+    bank.down = true;
+    const left = await call<Feed[]>("DELETE", ["feeds", done.body.data.feeds[0]!.id]);
+    expect(left.status).toBe(200);
+    expect(left.body.data).toEqual([]);
   });
 
   it("ends a consent that feeds two accounts with the last of them", async () => {

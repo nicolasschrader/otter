@@ -176,6 +176,26 @@ describe("a statement imported again", () => {
     expect(() => ledger.undo(robin, undone.batch!)).toThrow("in the ledger again");
     expect(list(ledger).data).toHaveLength(4);
     expect(ledger.accounts()[0]!.balanceMinor).toBe(100_00 + 3200_00 - 62_10 - 9_00);
+
+    // Nor the second over the first, brought back in between.
+    const second = ledger.history(1)[0]!.batch;
+    const secondUndone = ledger.undo(robin, second);
+    ledger.undo(robin, undone.batch!);
+    expect(() => ledger.undo(robin, secondUndone.batch!)).toThrow("in the ledger again");
+    expect(list(ledger).data).toHaveLength(4);
+  });
+
+  it("brings back an undone import beside a twin the ledger held before it", () => {
+    const { ledger, account } = setup();
+    const coffee = line("2026-01-03", -4_50, "Card payment COFFEE CORNER");
+    const send = (key: string, lines: ReturnType<typeof line>[]) =>
+      ledger.importLines(robin, { accountId: account.id, name: key, format: "csv", lines, key });
+    send("morning.csv", [coffee]);
+    const whole = send("day.csv", [coffee, coffee]);
+    expect(whole.data).toMatchObject({ added: 1, duplicates: 1 });
+    const undone = ledger.undo(robin, whole.batch!);
+    ledger.undo(robin, undone.batch!);
+    expect(list(ledger).data).toHaveLength(2);
   });
 
   it("gives a line held from a CSV the bank's id, so the bank's later wording adds no second", () => {
@@ -353,6 +373,13 @@ describe("what was decided on an entry's amount", () => {
     expect(ledger.entry(into.id)).toMatchObject({ amountMinor: 50_00, pairedWith: out.id });
     ledger.amendEntry(robin, into.id, { description: "From the ATM" });
     expect(ledger.entry(out.id).pairedWith).toBe(into.id);
+
+    // Undone after the other side changed too, the two stay apart: they no longer add up.
+    const apart = ledger.amendEntry(robin, into.id, { amountMinor: 40_00 });
+    ledger.amendEntry(robin, out.id, { amountMinor: -60_00 });
+    expect(ledger.undo(robin, apart.batch!).data).toEqual({ reverted: 1, skipped: 2 });
+    expect(ledger.entry(into.id)).toMatchObject({ amountMinor: 50_00, pairedWith: null });
+    expect(ledger.entry(out.id)).toMatchObject({ amountMinor: -60_00, pairedWith: null });
   });
 
   it("keeps an amount its parts or its transfer were since decided on, when an older edit is undone", () => {

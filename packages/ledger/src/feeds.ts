@@ -206,10 +206,24 @@ export async function completeConsent(
   now: number,
 ): Promise<Feed[]> {
   const consent = await provider.finishConsent(code);
-  for (const remote of consent.accounts) {
-    const account =
+  const accounts = ledger.accounts();
+  // Each bank account's ledger account, where it has one: all checked before any is fed.
+  const theirs = consent.accounts.map((remote) => {
+    const id =
       (consent.accounts.length === 1 ? accountId : undefined) ??
-      (remote.iban ? ledger.accountByNumber(remote.iban) : null) ??
+      (remote.iban ? ledger.accountByNumber(remote.iban) : null);
+    const held = accounts.find((a) => a.id === id);
+    if (held && held.currency !== remote.currency)
+      throw new LedgerError(
+        400,
+        "invalid",
+        `${held.name} is in ${held.currency}, and the bank's account is in ${remote.currency}.`,
+      );
+    return id;
+  });
+  for (const [i, remote] of consent.accounts.entries()) {
+    const account =
+      theirs[i] ??
       ledger.createAccount(actor, {
         name: remote.name ?? bank.name,
         kind: remote.kind,
@@ -218,13 +232,6 @@ export async function completeConsent(
         number: remote.iban,
         openingMinor: 0,
       }).data.id;
-    const held = ledger.accounts().find((a) => a.id === account);
-    if (held && held.currency !== remote.currency)
-      throw new LedgerError(
-        400,
-        "invalid",
-        `${held.name} is in ${held.currency}, and the bank's account is in ${remote.currency}.`,
-      );
     const feed = ledger.saveFeed({
       accountId: account,
       bank,
@@ -334,7 +341,10 @@ export async function handleFeedRequest(
       // One consent can feed several accounts: it ends with the last of them. The bank's side is
       // closed where it can be; the ledger's is gone either way.
       if (!ledger.feeds().some((other) => ledger.feedAccess(other.id)?.session === feed.session))
-        await (await own()).endConsent(feed.session).catch(() => {});
+        await Promise.resolve()
+          .then(own)
+          .then((provider) => provider.endConsent(feed.session))
+          .catch(() => {});
       return ok(ledger.feeds());
     }
     return null;
