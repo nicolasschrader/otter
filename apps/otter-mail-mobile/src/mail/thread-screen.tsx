@@ -1,8 +1,14 @@
 import { getAccountColor, getAccountDisplayName } from "@otter/client/mail/account-style";
 import { pickAdvanceTarget } from "@otter/client/mail/advance-direction";
-import type { ListMessagesResult } from "@otter/client/mail/api";
+import { mailApi, type ListMessagesResult } from "@otter/client/mail/api";
 import { capabilitiesOf } from "@otter/client/mail/capabilities";
-import { queryKeys, useLabels, useModifyThread, useThread } from "@otter/client/mail/hooks";
+import {
+  queryKeys,
+  useLabels,
+  useModifyThread,
+  useSyncStatus,
+  useThread,
+} from "@otter/client/mail/hooks";
 import type { MessageSummary } from "@otter/client/mail/types";
 import { agentMarkImage } from "@otter/ui-native/components/agent-mark";
 import { Button } from "@otter/ui-native/components/button";
@@ -18,6 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import { LayoutAnimation, ScrollView, StyleSheet, View } from "react-native";
 
 import { CodeCard } from "./code-card.tsx";
+import type { NotificationThreadError } from "../notifications/notification-tap.ts";
 import { useFullWidthMessages } from "../settings/preferences.ts";
 import {
   confirmDelete,
@@ -33,12 +40,20 @@ import { MessageCard, type ReplyMode } from "./message-card.tsx";
 import { mailPointer, sendToAgent, useAgentsInstalled } from "./send-to-agent.ts";
 import { useVerificationCode } from "./verification-code.ts";
 
+const NOTIFICATION_SYNC_WAIT_MS = 12_000;
+
 export function ThreadScreen() {
-  const { account, label, thread } = useLocalSearchParams<{
-    account: string;
-    label: string;
-    thread: string;
-  }>();
+  const { account, label, thread, message, source, tap, error, errorMessage } =
+    useLocalSearchParams<{
+      account?: string;
+      label?: string;
+      thread?: string;
+      message?: string;
+      source?: string;
+      tap?: string;
+      error?: string;
+      errorMessage?: string;
+    }>();
   // The screen stays as it moves to the next conversation: each one is counted.
   useEffect(() => {
     if (!thread) return;
@@ -47,25 +62,64 @@ export function ThreadScreen() {
   }, [thread]);
   return (
     <Conversation
-      key={JSON.stringify([account, thread])}
-      scope={account}
-      label={label}
-      thread={thread}
+      key={JSON.stringify([
+        account ?? "",
+        thread ?? "",
+        thread ? "" : (message ?? ""),
+        error ?? "",
+      ])}
+      scope={account ?? ""}
+      label={label || "INBOX"}
+      thread={thread ?? ""}
+      message={message}
+      fromNotification={source === "notification"}
+      tap={tap}
+      routeError={error as NotificationThreadError | undefined}
+      routeErrorMessage={errorMessage}
     />
   );
 }
 
-function Conversation({ scope, label, thread }: { scope: string; label: string; thread: string }) {
+function Conversation({
+  scope,
+  label,
+  thread,
+  message,
+  fromNotification,
+  tap,
+  routeError,
+  routeErrorMessage,
+}: {
+  scope: string;
+  label: string;
+  thread: string;
+  message?: string;
+  fromNotification: boolean;
+  tap?: string;
+  routeError?: NotificationThreadError;
+  routeErrorMessage?: string;
+}) {
   const router = useRouter();
   const route = useSegments()[0] === "search" ? "/search/thread" : "/thread";
   const queries = useQueryClient();
   const theme = useTheme();
   const agentImage = useImage(agentMarkImage);
-  const { mailboxes } = useMailboxes();
+  const {
+    mailboxes,
+    isPending: mailboxesPending,
+    isFetching: mailboxesFetching,
+    refetch: refetchMailboxes,
+  } = useMailboxes();
   const mailbox = mailboxes.find(({ look }) => look.id === scope);
   const account = mailbox?.account;
   const alias = mailbox?.alias;
-  const result = useThread(account?.id ?? null, thread, alias);
+  const hasThread = thread.length > 0;
+  const result = useThread(
+    !routeError && account && hasThread ? account.id : null,
+    !routeError && hasThread ? thread : null,
+    alias,
+    { hydrate: true, messageId: message },
+  );
   const labels = useLabels(account?.id ?? null, alias);
   const { mutate: modify } = useModifyThread();
   const currentLabels = labels.data ?? [];
@@ -74,12 +128,24 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
   const fullWidth = useFullWidthMessages();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [labelPicker, setLabelPicker] = useState<LabelPicker | null>(null);
+  const [retryingTarget, setRetryingTarget] = useState(false);
+  const [retryError, setRetryError] = useState<string | undefined>(routeErrorMessage);
+  const [syncWaitExpiredFor, setSyncWaitExpiredFor] = useState<string | null>(null);
   const markedRead = useRef(false);
+  const lastTap = useRef(tap);
+  const { refetch: refetchThread } = result;
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const messages = result.data ?? [];
   const latest = messages.at(-1);
-  const replyTo = messages.findLast((message) => !message.labelIds.includes("DRAFT"));
+  const replyTo = messages.findLast((entry) => !entry.labelIds.includes("DRAFT"));
   const verification = useVerificationCode(account?.id, replyTo);
-  const starred = messages.some((message) => message.starred);
+  const starred = messages.some((entry) => entry.starred);
   const caps = capabilitiesOf(account);
   const flag = caps.stars ? "star" : "flag";
   const bin = label === "TRASH" || label === "SPAM";
@@ -87,19 +153,106 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
   const summary = latest
     ? {
         ...latest,
-        threadLabelIds: [...new Set(messages.flatMap((message) => message.labelIds))],
-        threadUnread: messages.some((message) => message.unread),
+        threadLabelIds: [...new Set(messages.flatMap((entry) => entry.labelIds))],
+        threadUnread: messages.some((entry) => entry.unread),
         threadStarred: starred,
       }
     : null;
+  const waitingForSync = useSyncStatus(
+    fromNotification && !routeError && hasThread && result.isSuccess && !latest
+      ? (account?.id ?? null)
+      : null,
+    (status) => status.syncing,
+  );
+  const syncingEmpty = Boolean(
+    fromNotification && !routeError && hasThread && result.isSuccess && !latest && waitingForSync,
+  );
+  const syncWaitKey = `${thread}:${tap ?? ""}`;
+  const syncWaitExpired = syncWaitExpiredFor === syncWaitKey;
 
   useEffect(() => {
-    if (!account || !result.data?.length || markedRead.current) return;
+    if (!syncingEmpty) return;
+    const timer = setTimeout(() => setSyncWaitExpiredFor(syncWaitKey), NOTIFICATION_SYNC_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [syncWaitKey, syncingEmpty]);
+
+  useEffect(() => {
+    if (!tap || tap === lastTap.current) return;
+    lastTap.current = tap;
+    markedRead.current = false;
+    if (!routeError && account && hasThread) void refetchThread();
+  }, [account, hasThread, refetchThread, routeError, tap]);
+
+  useEffect(() => {
+    if (!account || !hasThread || !result.data?.length || markedRead.current) return;
+    if (
+      fromNotification &&
+      message &&
+      result.isFetching &&
+      !result.data.some((entry) => entry.id === message)
+    ) {
+      return;
+    }
     markedRead.current = true;
-    if (result.data.some((message) => message.unread)) {
+    if (result.data.some((entry) => entry.unread)) {
       modify({ accountId: account.id, threadId: thread, removeLabelIds: ["UNREAD"] });
     }
-  }, [account, modify, result.data, thread]);
+  }, [
+    account,
+    fromNotification,
+    hasThread,
+    message,
+    modify,
+    result.data,
+    result.isFetching,
+    thread,
+  ]);
+
+  async function retryTarget() {
+    if (!account || !message) {
+      void refetchMailboxes();
+      return;
+    }
+    setRetryingTarget(true);
+    setRetryError(undefined);
+    try {
+      const detail = await mailApi.getMessage(account.id, message);
+      if (!mounted.current) return;
+      if (detail?.threadId) {
+        void queries.invalidateQueries({
+          queryKey: ["gmail:thread", account.id, detail.threadId],
+          refetchType: "none",
+        });
+        router.replace({
+          pathname: route,
+          params: {
+            account: scope,
+            label,
+            thread: detail.threadId,
+            message,
+            source: "notification",
+            tap: `${tap ?? "retry"}:r`,
+          },
+        });
+      } else {
+        router.replace({
+          pathname: route,
+          params: {
+            account: scope,
+            label,
+            message,
+            source: "notification",
+            tap: tap ?? "retry",
+            error: "unavailable",
+          },
+        });
+      }
+    } catch (err) {
+      if (!mounted.current) return;
+      setRetryError(err instanceof Error ? err.message : String(err));
+      setRetryingTarget(false);
+    }
+  }
 
   function compose(mode: ReplyMode | "draft", message: MessageSummary) {
     router.push({
@@ -255,17 +408,116 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingHorizontal: 0 }]}
       >
-        {result.isPending && <Spinner />}
-        {result.isError ? (
+        {routeError === "missing-account" ? (
+          <EmptyState
+            icon="envelope"
+            title="Mailbox unavailable"
+            description="This mailbox isn't connected on this iPhone."
+            actions={<Button title="Back to Mail" onPress={goBack} />}
+          />
+        ) : routeError === "signed-out" ? (
+          <EmptyState
+            icon="envelope"
+            title="Sign in required"
+            description={
+              account
+                ? `Sign in to ${account.email} in Settings to read this conversation.`
+                : "Sign in to this mailbox in Settings to read this conversation."
+            }
+            actions={
+              account ? (
+                <Button
+                  title="Mailbox settings"
+                  onPress={() =>
+                    router.push(
+                      { pathname: "/settings/mailbox", params: { account: account.id } },
+                      { withAnchor: true },
+                    )
+                  }
+                />
+              ) : (
+                <Button
+                  title="Settings"
+                  onPress={() => router.push("/settings", { withAnchor: true })}
+                />
+              )
+            }
+          />
+        ) : routeError === "unavailable" ? (
+          <EmptyState
+            icon="envelope"
+            title="Conversation unavailable"
+            description="This conversation may have been deleted."
+            actions={<Button title="Back to Mail" onPress={goBack} />}
+          />
+        ) : routeError === "failed" ? (
+          retryingTarget ? (
+            <Spinner />
+          ) : (
+            <EmptyState
+              icon="envelope"
+              title="Couldn't load conversation"
+              description={retryError}
+              actions={<Button title="Try again" onPress={() => void retryTarget()} />}
+            />
+          )
+        ) : !mailbox ? (
+          mailboxesPending || mailboxesFetching ? (
+            <Spinner />
+          ) : (
+            <EmptyState
+              icon="envelope"
+              title="Mailbox unavailable"
+              description="This mailbox isn't available right now."
+              actions={<Button title="Try again" onPress={() => void refetchMailboxes()} />}
+            />
+          )
+        ) : !hasThread ? (
+          message ? (
+            <Spinner />
+          ) : (
+            <EmptyState
+              icon="envelope"
+              title="Conversation unavailable"
+              actions={<Button title="Back to Mail" onPress={goBack} />}
+            />
+          )
+        ) : result.isPending ? (
+          <Spinner />
+        ) : result.isError ? (
           <EmptyState
             icon="envelope"
             title="Couldn't load conversation"
             description={result.error.message}
             actions={<Button title="Try again" onPress={() => void result.refetch()} />}
           />
-        ) : null}
-        {result.isSuccess && !latest ? (
-          <EmptyState icon="envelope" title="Conversation unavailable" />
+        ) : result.isSuccess && !latest ? (
+          account?.signedOut ? (
+            <EmptyState
+              icon="envelope"
+              title="Sign in required"
+              description={`Sign in to ${account.email} in Settings to read this conversation.`}
+              actions={
+                <Button
+                  title="Mailbox settings"
+                  onPress={() =>
+                    router.push(
+                      { pathname: "/settings/mailbox", params: { account: account.id } },
+                      { withAnchor: true },
+                    )
+                  }
+                />
+              }
+            />
+          ) : syncingEmpty && !syncWaitExpired ? (
+            <Spinner />
+          ) : (
+            <EmptyState
+              icon="envelope"
+              title="Conversation unavailable"
+              actions={<Button title="Try again" onPress={() => void result.refetch()} />}
+            />
+          )
         ) : null}
         {latest && account && (
           <>

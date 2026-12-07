@@ -81,7 +81,7 @@ import {
 import { aliasScope, resolveMailbox, restScope } from "../services/alias-mailboxes.ts";
 import { suggestSendAs } from "../services/send-as-suggestions.ts";
 import { ALL_MAIL_LABEL_ID } from "../types.ts";
-import type { ComposeAttachment } from "../types.ts";
+import type { ComposeAttachment, MessageDetail } from "../types.ts";
 import type { ScopedRule } from "../services/mail-store.ts";
 
 const LOCAL_PAGE_SIZE = 50;
@@ -846,14 +846,81 @@ export function registerMailHandlers(): void {
 
   handle("gmail:getThread", async (params: unknown) => {
     const p = params as Record<string, unknown>;
-    console.log("[gmail:getThread]", { accountId: p?.accountId, threadId: p?.threadId });
+    console.log("[gmail:getThread]", {
+      accountId: p?.accountId,
+      threadId: p?.threadId,
+      hydrate: p?.hydrate === true || undefined,
+    });
     try {
       const accountId = assertString(p?.accountId, "accountId");
       const threadId = assertString(p?.threadId, "threadId");
       const alias = asString(p?.alias)?.toLowerCase();
-      return providerKindOf(accountId) === "imap"
-        ? mailStore.getThreadForReading(accountId, threadId, alias)
-        : mailStore.getThreadMessages(accountId, threadId);
+      const hydrate = p?.hydrate === true;
+      const messageId = asString(p?.messageId);
+      const readCached = (tid = threadId) =>
+        providerKindOf(accountId) === "imap"
+          ? mailStore.getThreadForReading(accountId, tid, alias)
+          : mailStore.getThreadMessages(accountId, tid);
+
+      const cached = readCached();
+      const needsHydrate =
+        hydrate &&
+        (cached.length === 0 ||
+          (messageId !== undefined && !cached.some((m) => m.id === messageId)));
+      if (!needsHydrate) return cached;
+
+      const provider = providerFor(accountId);
+      const counted = mailStore.getSyncState(accountId).fullSyncDone;
+      if (provider.getThread) {
+        let details: MessageDetail[] | null;
+        try {
+          details = await provider.getThread(accountId, threadId);
+        } catch (err) {
+          if (provider.errorKind(err) === "notFound") {
+            details = null;
+          } else if (cached.length > 0) {
+            mailSync.syncAccount(accountId, { force: true, trigger: "push" });
+            return cached;
+          } else {
+            throw err;
+          }
+        }
+        if (details === null) return [];
+        if (details.length > 0) {
+          mailStore.upsertMessageDetails(accountId, details, { counted });
+          updateDockBadge();
+          mailSync.syncAccount(accountId, { force: true, trigger: "push" });
+        }
+        return readCached();
+      }
+
+      if (messageId) {
+        let detail: MessageDetail | null;
+        try {
+          detail = await provider.getMessage(accountId, messageId);
+        } catch (err) {
+          if (provider.errorKind(err) === "notFound") {
+            detail = null;
+          } else if (cached.length > 0) {
+            mailSync.syncAccount(accountId, { force: true, trigger: "push" });
+            return cached;
+          } else {
+            throw err;
+          }
+        }
+        if (!detail) {
+          mailSync.forgetMessage(accountId, messageId);
+          return readCached();
+        }
+        mailStore.upsertMessageDetail(accountId, detail, { counted });
+        updateDockBadge();
+        mailSync.syncAccount(accountId, { force: true, trigger: "push" });
+        const hydrated = readCached();
+        return hydrated.length > 0 ? hydrated : readCached(detail.threadId || detail.id);
+      }
+
+      mailSync.syncAccount(accountId, { force: true, trigger: "push" });
+      return cached;
     } catch (err) {
       console.log("[gmail:getThread] error", { error: String(err) });
       throw err;
