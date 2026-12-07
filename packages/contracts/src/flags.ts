@@ -1,3 +1,5 @@
+import type { AppPlatform } from "./extensions.ts";
+
 /** Which build the app is: a dev run, a nightly or a stable release. */
 export type ReleaseTrack = "dev" | "nightly" | "stable";
 
@@ -16,6 +18,8 @@ type FlagBase = {
   stage: LabStage;
   visibility: FlagVisibility;
   scope: FlagScope;
+  /** Which platforms have this flag; absent means all. */
+  platforms?: readonly AppPlatform[];
   /** A Settings pane that goes with the flag. */
   link?: { label: string; pane: string };
 };
@@ -61,6 +65,7 @@ export const LAB_FLAGS = [
     stage: "beta",
     visibility: "all",
     scope: "synced",
+    platforms: ["mac", "linux"],
   },
   {
     id: "labs:show-all-channels",

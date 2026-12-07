@@ -1,10 +1,10 @@
 import { isLabVisible } from "@otter/client/flags";
 import type { ExtensionCategory } from "@otter/contracts/extensions";
-import { LAB_FLAGS, type LabFlagId } from "@otter/contracts/flags";
+import { LAB_FLAGS, type FlagDefinition, type LabFlagId } from "@otter/contracts/flags";
 import { errorReportsAvailable } from "../error-reports";
 import { usageAvailable } from "../usage";
 import { features } from "../features";
-import { availableExtensions } from "../extensions/registry";
+import { APP_PLATFORM, availableExtensions } from "../extensions/registry";
 import {
   availableAppModules,
   isModuleSettingsPaneOn,
@@ -665,7 +665,10 @@ function normalizeSearchText(value: string): string {
 }
 
 function labSearchItems(): SettingsSearchItem[] {
-  return LAB_FLAGS.filter(isLabVisible).map((flag) => ({
+  return LAB_FLAGS.filter((flag) => {
+    const { platforms } = flag as FlagDefinition;
+    return isLabVisible(flag) && (!platforms || platforms.includes(APP_PLATFORM));
+  }).map((flag) => ({
     id: labSearchAnchorId(flag.id),
     title: flag.title,
     pane: "labs",

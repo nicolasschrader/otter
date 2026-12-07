@@ -1,20 +1,26 @@
 import { useNavigate } from "@tanstack/react-router";
-import { isModuleEnabled, setModuleEnabled } from "@otter/client/modules";
+import { setModuleEnabled, useModuleEnabled } from "@otter/client/modules";
 import { Badge } from "@otter/ui/components/badge";
 import { IconButton } from "@otter/ui/components/button";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "@otter/ui/components/settings";
+import {
+  SettingsGroup,
+  SettingsPageContainer,
+  SettingsSearchTarget,
+  SettingsSection,
+} from "@otter/ui/components/settings";
 import { Switch } from "@otter/ui/components/switch";
 import { toast } from "@otter/ui/components/toast";
 import { HintTooltip } from "@otter/ui/components/tooltip";
+import { cn } from "@otter/ui/lib/utils";
 import { ChevronRightIcon } from "lucide-react";
 
-import { useAvailableAppModules } from "../modules/registry";
+import { useAvailableAppModules, useEnabledAppModules } from "../modules/registry";
 import type { AppModule } from "../modules/types";
-import { moduleSearchAnchorId, searchableSetting } from "./settings-search";
+import { moduleSearchAnchorId } from "./settings-search";
 
 export function ModulesPane() {
   const modules = useAvailableAppModules();
-  const enabledCount = modules.filter((mod) => isModuleEnabled(mod.manifest)).length;
+  const enabledCount = useEnabledAppModules().length;
   const coreModules = modules.filter((mod) => mod.manifest.defaultEnabled !== false);
   const optionalModules = modules.filter((mod) => mod.manifest.defaultEnabled === false);
 
@@ -55,7 +61,7 @@ export function ModulesPane() {
           </SettingsSection>
         </>
       ) : (
-        <SettingsSection title="Modules">
+        <SettingsGroup>
           {modules.map((mod) => (
             <ModuleRow
               key={mod.id}
@@ -64,7 +70,7 @@ export function ModulesPane() {
               onToggle={handleToggle}
             />
           ))}
-        </SettingsSection>
+        </SettingsGroup>
       )}
     </SettingsPageContainer>
   );
@@ -80,60 +86,65 @@ function ModuleRow({
   onToggle: (id: string, on: boolean) => void;
 }) {
   const navigate = useNavigate();
-  const enabled = isModuleEnabled(manifest);
+  const enabled = useModuleEnabled(manifest);
   const isLastEnabled = enabled && enabledCount <= 1;
 
   return (
-    <SettingsRow
-      {...searchableSetting(moduleSearchAnchorId(manifest.id))}
-      title={
-        <span className="flex items-center gap-2.5">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.06] text-foreground">
-            <Icon selected={false} className="size-4" />
-          </span>
-          <span>{manifest.title}</span>
-          {manifest.defaultEnabled === false ? (
-            <Badge variant="outline" size="sm">
-              Optional
-            </Badge>
-          ) : null}
+    <SettingsSearchTarget
+      id={moduleSearchAnchorId(manifest.id)}
+      data-slot="settings-row"
+      className="flex items-center justify-between gap-4 px-4 py-3 outline-none"
+    >
+      <div className={cn("flex min-w-0 flex-1 items-center gap-3", !enabled && "opacity-60")}>
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.06] text-foreground">
+          <Icon selected={false} className="size-[18px]" />
         </span>
-      }
-      description={manifest.description}
-      control={
-        <div className="flex items-center gap-2">
-          {enabled && settingsPane ? (
-            <HintTooltip label={`${manifest.title} settings`}>
-              <IconButton
-                label={`${manifest.title} settings`}
-                onClick={() =>
-                  void navigate({ to: "/settings/$pane", params: { pane: settingsPane } })
-                }
-              >
-                <ChevronRightIcon className="size-4" />
-              </IconButton>
-            </HintTooltip>
-          ) : null}
-          <HintTooltip
-            label={
-              isLastEnabled
-                ? "Keep at least one module on"
-                : enabled
-                  ? `Turn off ${manifest.title}`
-                  : `Turn on ${manifest.title}`
-            }
-          >
-            <span className="flex">
-              <Switch
-                checked={enabled}
-                disabled={isLastEnabled || manifest.toggleable === false}
-                onCheckedChange={(on) => onToggle(manifest.id, on)}
-                aria-label={`${enabled ? "Turn off" : "Turn on"} ${manifest.title}`}
-              />
-            </span>
-          </HintTooltip>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-normal text-foreground">{manifest.title}</h3>
+            {manifest.defaultEnabled === false ? (
+              <Badge variant="outline" size="sm">
+                Optional
+              </Badge>
+            ) : null}
+          </div>
+          <p className="mt-0.5 text-body leading-[18px] text-muted-foreground">
+            {manifest.description}
+          </p>
         </div>
-      }
-    />
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {enabled && settingsPane ? (
+          <HintTooltip label={`${manifest.title} settings`}>
+            <IconButton
+              label={`${manifest.title} settings`}
+              onClick={() =>
+                void navigate({ to: "/settings/$pane", params: { pane: settingsPane } })
+              }
+            >
+              <ChevronRightIcon className="size-4" />
+            </IconButton>
+          </HintTooltip>
+        ) : null}
+        <HintTooltip
+          label={
+            isLastEnabled
+              ? "Keep at least one module on"
+              : enabled
+                ? `Turn off ${manifest.title}`
+                : `Turn on ${manifest.title}`
+          }
+        >
+          <span className="flex">
+            <Switch
+              checked={enabled}
+              disabled={isLastEnabled || manifest.toggleable === false}
+              onCheckedChange={(on) => onToggle(manifest.id, on)}
+              aria-label={`${enabled ? "Turn off" : "Turn on"} ${manifest.title}`}
+            />
+          </span>
+        </HintTooltip>
+      </div>
+    </SettingsSearchTarget>
   );
 }

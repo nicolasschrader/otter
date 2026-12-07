@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { isLabOverridden, resetLab, setLab, useLab, useVisibleLabs } from "@otter/client/flags";
+import { resetLab, setLab, useLab, useLabOverridden, useVisibleLabs } from "@otter/client/flags";
 import type { FlagDefinition, LabFlag } from "@otter/contracts/flags";
 import {
   SettingsGroup,
@@ -12,10 +12,14 @@ import {
 import { Switch } from "@otter/ui/components/switch";
 
 import type { SettingsPane } from "../app-api";
+import { APP_PLATFORM } from "../extensions/registry";
 import { labSearchAnchorId, searchableSetting } from "./settings-search";
 
 export function LabsPane() {
-  const visibleLabs = useVisibleLabs();
+  const visibleLabs = useVisibleLabs().filter((flag) => {
+    const { platforms } = flag as FlagDefinition;
+    return !platforms || platforms.includes(APP_PLATFORM);
+  });
   const betaFlags = visibleLabs.filter((flag) => flag.stage === "beta");
   const alphaFlags = visibleLabs.filter((flag) => flag.stage === "alpha");
 
@@ -53,7 +57,7 @@ export function LabsPane() {
 function LabFlagRow({ flag }: { flag: LabFlag }) {
   const navigate = useNavigate();
   const value = useLab(flag.id);
-  const overridden = isLabOverridden(flag.id);
+  const overridden = useLabOverridden(flag.id);
   const { link } = flag as FlagDefinition;
 
   return (

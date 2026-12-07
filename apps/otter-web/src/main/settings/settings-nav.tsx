@@ -261,7 +261,9 @@ export function SettingsNav({
                   )}
                 >
                   <PaneGlyph pane={section} />
-                  <span className="truncate">{settingsPaneLabel(section)}</span>
+                  <span className="truncate">
+                    {section === "modules" ? "All modules" : settingsPaneLabel(section)}
+                  </span>
                 </button>
               </Fragment>
             );

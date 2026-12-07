@@ -122,6 +122,10 @@ export function isLabOverridden(id: LabFlagId): boolean {
   return parseLabValue(def, readChoices(def.scope)[id]) !== undefined;
 }
 
+export function useLabOverridden(id: LabFlagId): boolean {
+  return useSyncExternalStore(subscribeLabs, () => isLabOverridden(id));
+}
+
 /** Whether Settings → Labs shows the flag on this build. */
 export function isLabVisible(def: FlagDefinition): boolean {
   return isVisibleOnTrack(def.visibility, getReleaseTrack()) || previewAllChannels();
