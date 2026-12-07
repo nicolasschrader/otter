@@ -1,0 +1,152 @@
+import { followTaps } from "@otter/client/agents/notifications";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+type Route = { name: string; params?: object; state?: Nav };
+type Nav = { key: string; index?: number; routes: Route[] };
+
+/** The root navigation: dispatches wait to be committed (Expo Router's POP lands later), or are held (a guarded sheet). */
+const nav = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  const queued: { count: number; target: string }[] = [];
+  const self = {
+    root: null as unknown as Nav,
+    held: new Set<string>(),
+    isReady: () => true,
+    getRootState: () => self.root,
+    dispatch(action: { type: string; payload: { count: number }; target: string }) {
+      queued.push({ count: action.payload.count, target: action.target });
+    },
+    addListener(_event: "state", listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    /** Applies the queued POPs a guarded sheet doesn't hold, and says the state changed. */
+    commit() {
+      for (const pop of queued.splice(0)) {
+        if (self.held.has(pop.target)) continue;
+        const find = (state: Nav): Nav | undefined =>
+          state.key === pop.target
+            ? state
+            : state.routes.map((r) => r.state && find(r.state)).find(Boolean);
+        const state = find(self.root)!;
+        state.routes = state.routes.slice(0, state.routes.length - pop.count);
+        if (state.index !== undefined) state.index = state.routes.length - 1;
+      }
+      listeners.forEach((listener) => listener());
+    },
+    reset() {
+      listeners.clear();
+      queued.length = 0;
+      self.held.clear();
+    },
+  };
+  return self;
+});
+
+const router = vi.hoisted(() => ({ navigate: vi.fn(), replace: vi.fn() }));
+
+vi.mock("expo-router", () => ({ router, useNavigationContainerRef: () => nav }));
+vi.mock("react", () => ({ useEffect: (effect: () => void) => effect() }));
+vi.mock("@otter/ui-native/haptics", () => ({ haptics: { tap: () => {} } }));
+vi.mock("@otter/client/agents/agent-providers", () => ({ useAgentProviders: () => ({}) }));
+vi.mock("@otter/client/agents/chat-store", () => ({ newChat: () => "new" }));
+
+const { cancelPendingOpen, openChat, presents, useFollowNavigation } =
+  await import("./navigation.ts");
+
+const chatsStack = (...routes: Route[]): Nav => ({
+  key: "chats",
+  routes: [{ name: "index" }, { name: "agents/[id]/index", params: { id: "A" } }, ...routes],
+});
+const tabs = (stack: Nav): Route => ({
+  name: "(tabs)",
+  state: { key: "tabs", index: 0, routes: [{ name: "chats", state: stack }] },
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+beforeEach(() => {
+  nav.reset();
+  router.navigate.mockClear();
+  router.replace.mockClear();
+  presents(["scheduled/new"]);
+  useFollowNavigation();
+});
+
+describe("opening a chat from behind sheets", () => {
+  it("opens the tapped chat once Settings over another chat has closed", async () => {
+    nav.root = { key: "root", index: 1, routes: [tabs(chatsStack()), { name: "settings" }] };
+    const taps = followTaps({ open: openChat, failed: vi.fn() });
+    taps.tap("push-B", async () => ({ chat: { id: "B" } }));
+    await flush();
+    expect(router.replace).not.toHaveBeenCalled();
+
+    taps.tap("push-B", async () => ({ chat: { id: "B" } }));
+    nav.commit();
+    await flush();
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: "/agents/[id]",
+      params: { id: "B" },
+    });
+  });
+
+  it("opens it once a dirty editor's changes are discarded", async () => {
+    nav.root = { key: "root", routes: [tabs(chatsStack({ name: "scheduled/new" }))] };
+    nav.held.add("chats");
+    const opened = openChat("B");
+    nav.commit();
+    expect(router.replace).not.toHaveBeenCalled();
+
+    nav.held.clear();
+    nav.dispatch({ type: "POP", payload: { count: 1 }, target: "chats" });
+    nav.commit();
+    expect(await opened).toBe(true);
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: "/agents/[id]",
+      params: { id: "B" },
+    });
+  });
+
+  it("gives up when the editor is kept, so leaving it later goes nowhere", async () => {
+    nav.root = { key: "root", routes: [tabs(chatsStack({ name: "scheduled/new" }))] };
+    nav.held.add("chats");
+    const open = vi.fn(openChat);
+    const taps = followTaps({ open, failed: vi.fn() });
+    taps.tap("push-B", async () => ({ chat: { id: "B" } }));
+    await flush();
+    nav.commit();
+    cancelPendingOpen();
+    expect(await open.mock.results[0].value).toBe(false);
+
+    nav.held.clear();
+    nav.dispatch({ type: "POP", payload: { count: 1 }, target: "chats" });
+    nav.commit();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+
+    // Not taken as opened: tapping it again tries again.
+    taps.tap("push-B", async () => ({ chat: { id: "B" } }));
+    await flush();
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: "/agents/[id]",
+      params: { id: "B" },
+    });
+  });
+
+  it("opens at once with nothing in front", () => {
+    nav.root = { key: "root", routes: [tabs(chatsStack())] };
+    expect(openChat("B")).toBe(true);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up when another sheet opens first", async () => {
+    nav.root = { key: "root", index: 1, routes: [tabs(chatsStack()), { name: "settings" }] };
+    nav.held.add("root");
+    const opened = openChat("B");
+    nav.root.routes[0].state!.routes[0].state!.routes.push({ name: "scheduled/new" });
+    nav.commit();
+    expect(await opened).toBe(false);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+});

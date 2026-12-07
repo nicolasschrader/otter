@@ -709,14 +709,19 @@ function deliveredSince(rows: Record<string, unknown>[], since: number): string[
   });
 }
 
-/** The last run, or delivery (when `includeDeliveries` is true), that shows something. */
+/**
+ * The last run that shows something and has ended (runs still going are followed on their own), or
+ * delivery when `deliveries` is true.
+ */
 export function lastShownRun(
   rows: Record<string, unknown>[],
-  includeDeliveries = true,
+  { deliveries = true, active = [] }: { deliveries?: boolean; active?: string[] } = {},
 ): string | undefined {
+  const going = new Set(active);
   const chain = runChains(rows).findLast(
     (c) =>
-      (includeDeliveries || !c.every(isDelivery)) &&
+      (deliveries || !c.every(isDelivery)) &&
+      !c.some((m) => going.has(String(runOf(m)))) &&
       transcript(c).some((m) => m.role === "assistant"),
   );
   return chain?.map(runOf).find((id): id is string => typeof id === "string");
@@ -2098,9 +2103,10 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         if (watched === undefined && pointer?.kind) {
           const last =
             pointer.kind === "finished"
-              ? (lastShownRun(rows, false) ?? lastShownRun(rows))
+              ? (lastShownRun(rows, { deliveries: false, active }) ??
+                lastShownRun(rows, { active }))
               : runs.length === 0 && pointer.settled
-                ? lastShownRun(rows)
+                ? lastShownRun(rows, { active })
                 : undefined;
           if (last && !runs.includes(last)) runs.push(last);
         }

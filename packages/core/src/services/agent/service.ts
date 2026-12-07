@@ -703,6 +703,8 @@ export function notifyAsk(
     title: string;
     body?: string;
     chat?: string;
+    /** The chat's session. */
+    session?: string;
     chatTitle?: string;
     taskName?: string;
     /** A question's choices, when one tap answers it. */
@@ -778,6 +780,7 @@ export function notifyAsk(
           },
           ...(ask.kind === "finished" ? { silent: true } : {}),
           chat: ask.chat,
+          ...(ask.session ? { session: { agentId: id, sessionKey: ask.session } } : {}),
         });
       },
     );

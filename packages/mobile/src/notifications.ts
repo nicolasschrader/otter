@@ -90,6 +90,7 @@ export function localNotifications(): Pick<
             threadIdentifier: notification.chat ?? notification.category,
             data: {
               ...(notification.chat ? { chat: notification.chat } : {}),
+              ...notification.session,
               ...(notification.open ? { open: notification.open } : {}),
               ...(agent ? { agentNotification: true, userId: agent.userId } : {}),
             },

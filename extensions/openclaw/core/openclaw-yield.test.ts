@@ -714,6 +714,15 @@ describe("lastShownRun", () => {
     expect(lastShownRun([sent, reply, delivery, silent])).toBe("delivery:d-1");
     expect(lastShownRun([sent])).toBeUndefined();
   });
+
+  it("passes over a run still going", () => {
+    const reply = row("req-1", [{ type: "text", text: "Done." }]);
+    const wake = row("wake-1", [
+      { type: "toolCall", id: "c-1", name: "exec", arguments: { command: "date" } },
+    ]);
+    expect(lastShownRun([sent, reply, wake])).toBe("wake-1");
+    expect(lastShownRun([sent, reply, wake], { active: ["wake-1"] })).toBe("req-1");
+  });
 });
 
 describe("waitingOnYield", () => {
@@ -1247,6 +1256,35 @@ describe("what an agent delivers to Otter", () => {
           "run:delivery:d-earlier",
           "run:req-finished",
         ]),
+      );
+    });
+
+    it("loads the finished reply on a Finished tap while a later wake run is still going", async () => {
+      const started = await point(
+        () => ({
+          messages: [
+            { ...sent, __openclaw: { idempotencyKey: "req-finished:user" } },
+            row("req-finished", [{ type: "text", text: "Finished reply." }], {
+              recordTimestampMs: now - 60_000,
+            }),
+            row("wake-1", [
+              { type: "toolCall", id: "c-1", name: "exec", arguments: { command: "date" } },
+            ]),
+          ],
+        }),
+        [
+          ...others,
+          {
+            key,
+            lastActivityAt: now - 60_000,
+            displayName: "Desktop chat",
+            activeRunIds: ["wake-1"],
+          },
+        ],
+        "finished",
+      );
+      await vi.waitFor(() =>
+        expect(started.map((r) => r.requestId).sort()).toEqual(["run:req-finished", "run:wake-1"]),
       );
     });
 

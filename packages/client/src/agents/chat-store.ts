@@ -531,8 +531,8 @@ async function loadChats(): Promise<void> {
     for (const c of s.conversations) {
       if (!listed.has(c.id) && (!known.has(c.id) || s.runs[c.id])) conversations.push(c);
     }
-    // Reconcile a derived chat (created by tap catch-up) once the original chat for the same
-    // session arrives from sync, so the list never keeps both.
+    // A derived chat (made by a tap's catch-up) gives way to the original chat for its session
+    // once that syncs, unless removing it now would lose what it holds.
     const originals = new Map<string, string>();
     for (const c of conversations) {
       if (c.sessionId && c.id !== deliveredChatId(c.provider, c.sessionId)) {
@@ -540,30 +540,101 @@ async function loadChats(): Promise<void> {
       }
     }
     const replaced = new Map<string, string>();
-    const deduped = conversations.filter((c) => {
-      if (!c.sessionId || c.id !== deliveredChatId(c.provider, c.sessionId)) return true;
+    heldDerived.clear();
+    for (const c of conversations) {
+      if (!c.sessionId || c.id !== deliveredChatId(c.provider, c.sessionId)) continue;
       const original = originals.get(`${c.provider}:${c.sessionId}`);
-      if (!original) return true;
-      replaced.set(c.id, original);
-      return false;
-    });
-    for (const dupId of replaced.keys()) {
-      if (coreIds.delete(dupId)) void chatsApi.delete(dupId).catch(() => {});
+      if (!original) continue;
+      if (derivedBusy(s, c)) heldDerived.add(c.id);
+      else if (!c.loaded || sentTurns(c).length > 0) void adoptDerived(c.id, original);
+      else replaced.set(c.id, original);
     }
-    const unseen = new Set([...s.unseen].filter((id) => deduped.some((c) => c.id === id)));
-    deduped.sort((a, b) => b.updatedAt - a.updatedAt);
-    let activeId = replaced.get(s.activeId) ?? s.activeId;
-    if (!deduped.some((c) => c.id === activeId)) {
+    const dropped = dropDerived(s, conversations, replaced);
+    const unseen = new Set(
+      [...s.unseen].filter((id) => dropped.conversations.some((c) => c.id === id)),
+    );
+    dropped.conversations.sort((a, b) => b.updatedAt - a.updatedAt);
+    let { activeId } = dropped;
+    if (!dropped.conversations.some((c) => c.id === activeId)) {
       const blank =
-        deduped.find((c) => isBlank(c) && !hasDraft(s.drafts, c.id)) ?? newConversation();
-      if (!deduped.includes(blank)) deduped.unshift(blank);
+        dropped.conversations.find((c) => isBlank(c) && !hasDraft(s.drafts, c.id)) ??
+        newConversation();
+      if (!dropped.conversations.includes(blank)) dropped.conversations.unshift(blank);
       activeId = blank.id;
     }
-    const watched = s.watched ? (replaced.get(s.watched) ?? s.watched) : s.watched;
-    const replacedIds =
-      replaced.size > 0 ? { ...s.replacedIds, ...Object.fromEntries(replaced) } : s.replacedIds;
-    return { conversations: deduped, device, ready: true, activeId, watched, unseen, replacedIds };
+    return { ...dropped, device, ready: true, activeId, unseen };
   });
+}
+
+/** Derived chats kept beside their original while they're busy: looked at again once they aren't. */
+const heldDerived = new Set<string>();
+const adopting = new Set<string>();
+
+/** What removing a derived chat would lose now: its run, a draft, a queued message. */
+function derivedBusy(s: ChatsState, c: Conversation): boolean {
+  return Boolean(
+    s.runs[c.id] ||
+    c.openRequest ||
+    hasDraft(s.drafts, c.id) ||
+    s.queue.some((m) => m.convoId === c.id) ||
+    s.editingQueued?.convoId === c.id,
+  );
+}
+
+/** What was said in a derived chat itself, and what answered it: from its first message on. */
+function sentTurns(c: Conversation): ChatTurn[] {
+  const first = c.turns.findIndex((t) => t.role === "user" && (t.id.startsWith("u-") || t.spoken));
+  return first === -1 ? [] : c.turns.slice(first);
+}
+
+/** Drops derived chats for their originals: in the list, the active and watched chat, and core. */
+function dropDerived(s: ChatsState, conversations: Conversation[], replaced: Map<string, string>) {
+  for (const id of replaced.keys())
+    if (coreIds.delete(id)) void chatsApi.delete(id).catch(() => {});
+  if (replaced.size === 0)
+    return { conversations, activeId: s.activeId, watched: s.watched, replacedIds: s.replacedIds };
+  return {
+    conversations: conversations.filter((c) => !replaced.has(c.id)),
+    activeId: replaced.get(s.activeId) ?? s.activeId,
+    watched: s.watched ? (replaced.get(s.watched) ?? s.watched) : s.watched,
+    replacedIds: { ...s.replacedIds, ...Object.fromEntries(replaced) },
+  };
+}
+
+/**
+ * Moves what was said in a derived chat onto its original, saved there before the derived chat
+ * is deleted: never deleted while that isn't saved.
+ */
+async function adoptDerived(id: string, originalId: string): Promise<void> {
+  if (adopting.has(id)) return;
+  adopting.add(id);
+  try {
+    await Promise.all([loadChat(originalId), loadChat(id)]);
+    const derived = get().conversations.find((c) => c.id === id);
+    const original = get().conversations.find((c) => c.id === originalId);
+    if (!derived || !original?.loaded || derivedBusy(get(), derived)) return;
+    const have = new Set(original.turns.map((t) => t.id));
+    const sent = sentTurns(derived).filter((t) => !have.has(t.id));
+    if (sent.length > 0) {
+      patchConversation(originalId, (c) => ({
+        ...c,
+        turns: [...c.turns, ...sent],
+        updatedAt: Math.max(c.updatedAt, derived.updatedAt),
+      }));
+      clearTimeout(saveTimers.get(originalId));
+      saveChat(originalId);
+      await Promise.all(saves);
+      if (unsaved.has(originalId)) return;
+    }
+    const now = get().conversations.find((c) => c.id === id);
+    if (!now || derivedBusy(get(), now)) return;
+    set((s) => {
+      const dropped = dropDerived(s, s.conversations, new Map([[id, originalId]]));
+      return { ...dropped, unseen: new Set([...s.unseen].filter((u) => u !== id)) };
+    });
+  } finally {
+    adopting.delete(id);
+  }
 }
 
 /** Loads under way: whoever asks while one is going waits for it, so nothing is added to a chat it then replaces. */
@@ -1687,6 +1758,7 @@ function notifyAsk(
       title,
       body,
       chat: run.convoId,
+      ...(convo?.sessionId ? { session: convo.sessionId } : {}),
       chatTitle: convo?.title,
       options,
       ...senderOf(run.provider, convo?.sessionId),
@@ -1724,6 +1796,7 @@ function notifyFinished(run: Run): void {
       kind: delivered ? "message" : "finished",
       title: delivered?.title ?? convo.title,
       chat: run.convoId,
+      ...(convo.sessionId ? { session: convo.sessionId } : {}),
       chatTitle: delivered?.title ?? convo.title,
       taskName: delivered?.taskName,
       body: text.length > 200 ? `${text.slice(0, 200)}…` : text,
@@ -2082,6 +2155,13 @@ export function startChats(): void {
 
 let reloadTimer: ReturnType<typeof setTimeout> | null = null;
 
+function reloadSoon(): void {
+  reloadTimer ??= setTimeout(() => {
+    reloadTimer = null;
+    void loadChats().catch(() => {});
+  }, 200);
+}
+
 /** The agents as listed now: chats picked up again, and sessions watched for runs of their own. */
 export function followAgents(providers: ProviderSnapshot[]): () => void {
   knownAgents = providers;
@@ -2125,10 +2205,13 @@ export function followChats(): () => void {
       for (const c of get().conversations)
         if (ids.includes(c.id) && !saving.has(c.id))
           for (const turn of c.turns) stored.delete(turn);
-      reloadTimer ??= setTimeout(() => {
-        reloadTimer = null;
-        void loadChats().catch(() => {});
-      }, 200);
+      reloadSoon();
+    }),
+    // A derived chat held beside its original gives way once its run, draft or queue is done.
+    useChats.subscribe((s) => {
+      if (reloadTimer || heldDerived.size === 0) return;
+      for (const c of s.conversations)
+        if (heldDerived.has(c.id) && !derivedBusy(s, c)) return reloadSoon();
     }),
   ];
   return () => offs.forEach((off) => off());

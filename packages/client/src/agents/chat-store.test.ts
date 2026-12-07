@@ -883,6 +883,107 @@ describe("the chat store, as the phone uses it", () => {
     expect(said[0].finishedAt).toBeTypeOf("number");
   });
 
+  describe("a derived chat whose original syncs", () => {
+    const original = (sessionId: string): ChatListing => ({
+      id: "original",
+      title: "Original",
+      provider: agent.id,
+      sessionId,
+      sessionOwned: true,
+      lastResponseId: null,
+      device: null,
+      createdAt: 1,
+      updatedAt: 1,
+      tabs: [],
+    });
+
+    function derive(sessionId: string, requestId: string) {
+      core.emit("agent:runStarted", {
+        provider: agent.id,
+        sessionId,
+        requestId,
+        chat: { title: "Delivered" },
+      });
+      return store.deliveredChatId(agent.id, sessionId);
+    }
+
+    function sync(listings: ChatListing[], turns: Record<string, unknown[]> = {}) {
+      core.answers["chats:list"] = () => ({ chats: listings, device: { id: "mac", name: "Mac" } });
+      core.answers["chats:get"] = ({ id }) => {
+        const listing = listings.find((l) => l.id === id);
+        return listing ? { ...listing, turns: turns[id] ?? [] } : null;
+      };
+      core.emit("chats:changed", {});
+      return vi.advanceTimersByTimeAsync(200);
+    }
+
+    it("stays while its run goes on, and gives way once it ends", async () => {
+      const id = derive("s-run", "r1");
+      await settle();
+      expect(store.useChats.getState().runs[id]).toBeDefined();
+
+      await sync([original("s-run")]);
+      expect(chat(id)).toBeDefined();
+      expect(core.calls("chats:delete")).toEqual([]);
+
+      event({ requestId: "r1", type: "done", responseId: null });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(chat(id)).toBeUndefined();
+      expect(store.useChats.getState().replacedIds[id]).toBe("original");
+    });
+
+    it("keeps a draft, then moves what was said in it onto the original before deleting it", async () => {
+      const id = derive("s-sent", "r1");
+      await settle();
+      event({ requestId: "r1", type: "text", id: "x", text: "Done." });
+      event({ requestId: "r1", type: "done", responseId: null });
+      send(id, "Follow up");
+      await settle();
+      const request = store.useChats.getState().runs[id].requestId;
+      event({ requestId: request, type: "done", responseId: null });
+      store.setDraft(id, "And then");
+      await vi.advanceTimersByTimeAsync(1500);
+      const derived = { ...chat(id), turns: undefined } as unknown as ChatListing;
+      const kept = chat(id).turns;
+
+      await sync([original("s-sent"), derived], { [id]: kept });
+      expect(chat(id)).toBeDefined();
+      expect(core.calls("chats:delete")).toEqual([]);
+
+      store.setDraft(id, "");
+      await vi.advanceTimersByTimeAsync(200);
+      expect(chat(id)).toBeUndefined();
+      expect(chat("original").turns.map((t) => t.id)).toEqual([`u-${request}`, `a-${request}`]);
+      const saved = core.invoke.mock.calls.findIndex(
+        ([channel, params]) => channel === "chats:save" && (params as any).chat.id === "original",
+      );
+      const deleted = core.invoke.mock.calls.findIndex(
+        ([channel, params]) => channel === "chats:delete" && (params as any).id === id,
+      );
+      expect(saved).toBeGreaterThan(-1);
+      expect(deleted).toBeGreaterThan(saved);
+      expect(store.useChats.getState().replacedIds[id]).toBe("original");
+    });
+
+    it("isn't deleted when what was said in it couldn't be saved on the original", async () => {
+      const id = derive("s-fail", "r1");
+      await settle();
+      event({ requestId: "r1", type: "done", responseId: null });
+      send(id, "Follow up");
+      await settle();
+      const request = store.useChats.getState().runs[id].requestId;
+      event({ requestId: request, type: "done", responseId: null });
+      await vi.advanceTimersByTimeAsync(1500);
+      const derived = { ...chat(id), turns: undefined } as unknown as ChatListing;
+      core.answers["chats:save"] = () => {
+        throw new Error("offline");
+      };
+      await sync([original("s-fail"), derived], { [id]: chat(id).turns });
+      expect(chat(id)).toBeDefined();
+      expect(core.calls("chats:delete")).toEqual([]);
+    });
+  });
+
   it("gives a delivered chat the id every device gives it", () => {
     expect(store.deliveredChatId("6f2c1d", "agent:main:otter-mail:x")).toBe(
       "6f2c1d-agent-main-otter-mail-x",

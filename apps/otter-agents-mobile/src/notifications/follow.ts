@@ -4,9 +4,11 @@ import { useChats } from "@otter/client/agents/chat-store";
 import {
   followTaps,
   localChat,
+  localSession,
   pushPointer,
   pushShows,
   pushedChat,
+  tapId,
   type PushFailure,
 } from "@otter/client/agents/notifications";
 import { host } from "@otter/client/host";
@@ -76,14 +78,15 @@ export function useFollowAgentNotifications(userId: string | null | undefined) {
     function tapped(response: NotificationResponse) {
       if (!userId || response.actionIdentifier !== DEFAULT_ACTION_IDENTIFIER) return;
       const { notification } = response;
-      const id = notification.request.identifier;
       const data = notification.request.content.data;
-      const pointer = pushPointer(pushTrigger(notification)?.payload?.otter ?? data?.otter, userId);
+      const metadata = pushTrigger(notification)?.payload?.otter ?? data?.otter;
+      const pointer = pushPointer(metadata, userId);
       const chat = data?.userId === userId && typeof data.chat === "string" ? data.chat : null;
       if (!pointer && !chat) return;
       clearLastNotificationResponse();
+      const id = tapId(notification.request.identifier, notification.date, metadata);
       if (pointer) taps.tap(id, () => pushedChat(pointer));
-      else if (chat) taps.tap(id, () => localChat(chat));
+      else if (chat) taps.tap(id, () => localChat(chat, localSession(data)));
     }
     const subscription = addNotificationResponseReceivedListener(tapped);
     const last = getLastNotificationResponse();

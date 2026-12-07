@@ -60,15 +60,49 @@ export function onChatReopened(listener: (id: string) => void): () => void {
   return () => reopened.delete(listener);
 }
 
+/** A chat waiting for the sheets in front of it to close, to open once they have. */
+let waiting: { cancel: () => void } | null = null;
+
+/** Gives up on the chat waiting to open: the sheet in front stayed ("Keep editing"). */
+export function cancelPendingOpen(): void {
+  waiting?.cancel();
+}
+
+const sheetCount = () => front().sheets.reduce((sum, { count }) => sum + count, 0);
+
 /**
  * Opens a chat in the Chats tab, over its list, from wherever you are: in place of the chat on
- * screen, or, when it's that chat, at its end.
+ * screen, or, when it's that chat, at its end. With sheets in front, once they've closed: false
+ * when one stays (a dirty Scheduled editor kept) or you go elsewhere first.
  */
-export function openChat(id: string, { morph = false }: { morph?: boolean } = {}): boolean {
-  const { route } = front();
+export function openChat(
+  id: string,
+  { morph = false }: { morph?: boolean } = {},
+): boolean | Promise<boolean> {
+  cancelPendingOpen();
+  if (front().sheets.length === 0) return show(id, morph);
+  const before = sheetCount();
   closeSheets();
-  // A guarded sheet (like a dirty Scheduled editor) can prevent POP; don't navigate behind it.
-  if (front().sheets.length > 0) return false;
+  if (!container || front().sheets.length === 0) return show(id, morph);
+  // Expo Router applies the POP later, and a guarded sheet asks first: wait for it to close.
+  const nav = container;
+  return new Promise<boolean>((resolve) => {
+    const off = nav.addListener("state", () => {
+      const left = sheetCount();
+      if (left === 0) finish(show(id, morph));
+      else if (left > before) finish(false);
+    });
+    const finish = (opened: boolean) => {
+      off();
+      waiting = null;
+      resolve(opened);
+    };
+    waiting = { cancel: () => finish(false) };
+  });
+}
+
+function show(id: string, morph: boolean): boolean {
+  const { route } = front();
   const shown = route?.name === CHAT ? (route.params as { id?: string } | undefined)?.id : null;
   if (shown === id) {
     for (const listener of reopened) listener(id);

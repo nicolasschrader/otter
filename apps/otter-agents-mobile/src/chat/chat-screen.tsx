@@ -39,7 +39,7 @@ import { haptics } from "@otter/ui-native/haptics";
 import { alpha, useTheme } from "@otter/ui-native/theme";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Linking from "expo-linking";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import * as WebBrowser from "expo-web-browser";
 import {
@@ -83,6 +83,7 @@ import { useAskMorph } from "../frame/ask-morph.tsx";
 import { KeyboardDock } from "../frame/keyboard-dock.tsx";
 import { onChatReopened } from "../frame/navigation.ts";
 import { useChatAgent } from "./chat-agent.ts";
+import { chatRouteAction } from "./chat-route.ts";
 import { ChatHeader, leaveChat } from "./chat-header.tsx";
 import { FindBar } from "./find-bar.tsx";
 import { openInMail } from "./open-in-mail.ts";
@@ -150,15 +151,18 @@ const atBottom = ({
 
 /** A chat: the transcript under its header, and the composer over its end (ChatScreen.swift). */
 export function ChatScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id: routeId } = useLocalSearchParams<{ id: string }>();
+  const replacedBy = useChats((s) => s.replacedIds[routeId]);
+  const id = replacedBy ?? routeId;
   const chat = useChats((s) => s.conversations.find((c) => c.id === id));
-  const redirect = useChats((s) => s.replacedIds[id]);
   const ready = useChats((s) => s.ready);
+  const focused = useIsFocused();
   const exists = chat !== undefined;
   useEffect(() => {
-    if (redirect) router.replace({ pathname: "/agents/[id]", params: { id: redirect } });
-    else if (ready && !exists) leaveChat();
-  }, [ready, exists, redirect]);
+    const action = chatRouteAction({ focused, ready, exists, replacedBy });
+    if (action === "leave") leaveChat();
+    else if (action) router.replace({ pathname: "/agents/[id]", params: { id: action.replace } });
+  }, [focused, ready, exists, replacedBy]);
   useFocusEffect(
     useCallback(() => {
       watchChat(id);

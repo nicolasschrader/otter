@@ -266,6 +266,8 @@ export const agentApi = {
     title: string;
     body?: string;
     chat?: string;
+    /** The chat's session, for a notification to find the chat by when its id changed. */
+    session?: string;
     chatTitle?: string;
     taskName?: string;
     options?: string[];

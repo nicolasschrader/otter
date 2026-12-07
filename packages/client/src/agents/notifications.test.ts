@@ -3,11 +3,13 @@ import {
   clearedSession,
   followTaps,
   localChat,
+  localSession,
   noticeShows,
   pointerChat,
   pushPointer,
   pushShows,
   pushedChat,
+  tapId,
 } from "./notifications.ts";
 import { useChats, type Conversation } from "./chat-store.ts";
 
@@ -100,6 +102,54 @@ describe("a tapped push", () => {
     const pending = localChat("deleted-chat");
     useChats.setState({ ready: true, conversations: [{ id: "other" } as Conversation] });
     expect(await pending).toEqual({ failure: "missing" });
+  });
+
+  it("opens a local notification's chat through the chat that replaced it", async () => {
+    const original = { id: "original", provider: "scout", sessionId: "s1" } as Conversation;
+    useChats.setState({
+      ready: true,
+      conversations: [original],
+      replacedIds: { "scout-s1": "original" },
+    });
+    expect(await localChat("scout-s1")).toEqual({ chat: original });
+  });
+
+  it("finds a local notification's chat by its session after a restart forgot what replaced it", async () => {
+    const original = { id: "original", provider: "scout", sessionId: "s1" } as Conversation;
+    useChats.setState({ ready: true, conversations: [original], replacedIds: {} });
+    const session = localSession({ chat: "scout-s1", agentId: "scout", sessionKey: "s1" });
+    expect(session).toEqual({ agentId: "scout", sessionKey: "s1" });
+    expect(await localChat("scout-s1", session)).toEqual({ chat: original });
+    expect(await localChat("scout-s1", { agentId: "other", sessionKey: "s1" })).toEqual({
+      failure: "missing",
+    });
+    expect(localSession({ chat: "scout-s1" })).toBeNull();
+  });
+
+  it("opens a chat's second push after another chat, though iOS gives both its collapse id", async () => {
+    const open = vi.fn(() => true);
+    const taps = followTaps({ open, failed: vi.fn() });
+    const push = (at: number) => ({
+      version: 1,
+      kind: "agent",
+      userId: "u",
+      pointer: { kind: "message", agentId: "scout", sessionKey: "s-A", at },
+    });
+    const first = tapId("u:s-A", 1_000, push(990));
+    taps.tap(first, async () => ({ chat: { id: "A" } }));
+    await vi.waitFor(() => expect(open).toHaveBeenLastCalledWith("A"));
+    taps.tap(tapId("u:s-B", 2_000, push(1_990)), async () => ({ chat: { id: "B" } }));
+    await vi.waitFor(() => expect(open).toHaveBeenLastCalledWith("B"));
+    const second = tapId("u:s-A", 3_000, push(2_990));
+    expect(second).not.toBe(first);
+    taps.tap(second, async () => ({ chat: { id: "A" } }));
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(3));
+    expect(open).toHaveBeenLastCalledWith("A");
+
+    // The same response heard twice (a tap that launched the app) still opens once.
+    taps.tap(tapId("u:s-A", 3_000, push(2_990)), async () => ({ chat: { id: "A" } }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(open).toHaveBeenCalledTimes(3);
   });
 
   it("does not latch opened when open returns false (e.g. guarded sheet refused dismissal)", async () => {

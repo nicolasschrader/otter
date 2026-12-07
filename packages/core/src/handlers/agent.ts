@@ -228,6 +228,7 @@ export function registerAgentHandlers(): void {
       title,
       body: str(p?.body) || undefined,
       chat: str(p?.chat) || undefined,
+      session: str(p?.session) || undefined,
       chatTitle: str(p?.chatTitle) || undefined,
       taskName: str(p?.taskName) || undefined,
       options: Array.isArray(p?.options)
