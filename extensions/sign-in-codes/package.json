@@ -30,6 +30,7 @@
     "name": "Sign-in codes",
     "description": "Puts the code a verification email carries on a card, with Copy & trash.",
     "category": "mail",
+    "kind": "feature",
     "dataUse": "Reads the open message on this device to find its code. Nothing is sent anywhere."
   }
 }

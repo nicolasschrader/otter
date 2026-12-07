@@ -16,7 +16,9 @@
     "./dev-data": "./src/dev-data.ts",
     "./agent-sync": "./src/agent-sync.ts",
     "./drive": "./src/drive.ts",
-    "./identity": "./src/identity.ts"
+    "./identity": "./src/identity.ts",
+    "./flags": "./src/flags.ts",
+    "./modules": "./src/modules.ts"
   },
   "scripts": {
     "test": "vp test run",

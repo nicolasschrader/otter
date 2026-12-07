@@ -1,10 +1,18 @@
+import { isLabVisible } from "@otter/client/flags";
+import type { ExtensionCategory } from "@otter/contracts/extensions";
+import { LAB_FLAGS, type FlagDefinition, type LabFlagId } from "@otter/contracts/flags";
 import { errorReportsAvailable } from "../error-reports";
 import { usageAvailable } from "../usage";
 import { features } from "../features";
-import { CATEGORY_PANE, availableExtensions } from "../extensions/registry";
+import { APP_PLATFORM, availableExtensions } from "../extensions/registry";
+import {
+  availableAppModules,
+  isModuleSettingsPaneOn,
+  settingsPaneModule,
+} from "../modules/registry";
 import { osNames } from "../os-names";
 import { commandLabel, DEFAULT_KEYBINDINGS, KEYBINDING_COMMANDS } from "../keybindings/commands";
-import type { SettingsPane } from "../app-api";
+import type { AppSettingsPane, SettingsPane } from "../app-api";
 
 export interface SettingsSearchItem {
   readonly id: string;
@@ -21,31 +29,49 @@ export interface SettingsSearchItem {
   readonly available?: boolean;
 }
 
-export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPane, string>> = {
+const APP_PANE_LABELS: Readonly<Record<AppSettingsPane, string>> = {
   general: "General",
   accounts: "Accounts",
   appearance: "Appearance",
   keybindings: "Keybindings",
-  mail: "Mail",
-  calendar: "Calendar",
-  drive: "Drive",
-  agents: "Agents",
-  integrations: "Integrations",
-  browser: "Browser",
+  modules: "Modules",
+  labs: "Labs",
 };
 
-/** The modules' panes, after the app's own: the nav sets them apart. */
-export const MODULE_PANES: readonly SettingsPane[] = [
-  "mail",
-  "calendar",
-  "drive",
-  "agents",
-  "integrations",
-  "browser",
-];
+const isAppPane = (pane: SettingsPane): pane is AppSettingsPane =>
+  Object.hasOwn(APP_PANE_LABELS, pane);
+
+/** A pane's name: Settings' own, or its module's title. */
+export function settingsPaneLabel(pane: SettingsPane): string {
+  return isAppPane(pane)
+    ? APP_PANE_LABELS[pane]
+    : (settingsPaneModule(pane)?.manifest.title ?? pane);
+}
+
+/** Whether Settings has the pane now: its own always, a module's while the module is on. */
+export function settingsPaneShown(pane: SettingsPane): boolean {
+  return isAppPane(pane) || isModuleSettingsPaneOn(pane);
+}
+
+/** Where an extension's settings are found, by its category. */
+const CATEGORY_PANE: Readonly<Record<ExtensionCategory, SettingsPane>> = {
+  agent: "agents",
+  integration: "accounts",
+  connection: "accounts",
+  mail: "mail",
+  drive: "drive",
+};
 
 export function keybindingSearchAnchorId(command: string) {
   return `keybinding-${command}`;
+}
+
+export function labSearchAnchorId(id: LabFlagId): `lab-${LabFlagId}` {
+  return `lab-${id}`;
+}
+
+export function moduleSearchAnchorId(id: string): `module-${string}` {
+  return `module-${id}`;
 }
 
 const KEYBINDING_SEARCH_ITEMS: ReadonlyArray<SettingsSearchItem> = KEYBINDING_COMMANDS.toSorted(
@@ -73,7 +99,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "otter-drive",
     title: "Otter Drive",
     pane: "drive",
-    available: window.desktopBridge.platform !== "web",
     searchTerms: ["artifacts files documents attachments save sign in organization"],
   },
   {
@@ -166,10 +191,28 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["next previous message select auto advance"],
   },
   {
+    id: "sign-in-codes",
+    title: "Sign-in codes",
+    pane: "mail",
+    searchTerms: ["otp verification 2fa two factor one time password code copy mail features"],
+  },
+  {
+    id: "calendar-invites",
+    title: "Calendar invites",
+    pane: "mail",
+    searchTerms: ["rsvp ics invitation accept decline tentative meeting mail features"],
+  },
+  {
+    id: "translation",
+    title: "Translation",
+    pane: "mail",
+    available: features.translation,
+    searchTerms: ["translate language foreign on device mail features"],
+  },
+  {
     id: "read-languages",
     title: "Languages I read",
     pane: "mail",
-    item: "translation",
     available: features.translation,
     searchTerms: ["translation translate language foreign"],
   },
@@ -177,7 +220,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "auto-translate",
     title: "Translate automatically",
     pane: "mail",
-    item: "translation",
     available: features.translation,
     searchTerms: ["translation language foreign auto"],
   },
@@ -599,6 +641,7 @@ export const SETTINGS_SEARCH_ITEMS = [
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
+export type DynamicSettingsSearchItemId = `lab-${LabFlagId}` | `module-${string}`;
 
 const SEARCH_ITEMS_BY_ID = new Map<string, SettingsSearchItem>(
   SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item]),
@@ -607,29 +650,62 @@ const SEARCH_ITEMS_BY_ID = new Map<string, SettingsSearchItem>(
 export function searchableSetting(id: SettingsSearchItemId): {
   readonly id: string;
   readonly title: string;
+};
+export function searchableSetting(id: DynamicSettingsSearchItemId): { readonly id: string };
+export function searchableSetting(id: SettingsSearchItemId | DynamicSettingsSearchItemId): {
+  readonly id: string;
+  readonly title?: string;
 } {
-  const { id: anchorId, title } = SEARCH_ITEMS_BY_ID.get(id)!;
-  return { id: anchorId, title };
+  const item = SEARCH_ITEMS_BY_ID.get(id);
+  return item ? { id: item.id, title: item.title } : { id };
 }
 
 function normalizeSearchText(value: string): string {
   return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-function extensionSearchItems(): SettingsSearchItem[] {
-  return availableExtensions().map(({ manifest }) => ({
-    id: `extension-${manifest.id}`,
-    title: manifest.name,
-    pane: CATEGORY_PANE[manifest.category],
-    // An agent's page is each agent's you add, not its kind's.
-    ...(manifest.category === "agent" ? {} : { item: manifest.id }),
-    searchTerms: [`${manifest.description} extension`],
+function labSearchItems(): SettingsSearchItem[] {
+  return LAB_FLAGS.filter((flag) => {
+    const { platforms } = flag as FlagDefinition;
+    return isLabVisible(flag) && (!platforms || platforms.includes(APP_PLATFORM));
+  }).map((flag) => ({
+    id: labSearchAnchorId(flag.id),
+    title: flag.title,
+    pane: "labs",
+    searchTerms: [flag.description, flag.stage, "labs experimental"],
   }));
+}
+
+function moduleSearchItems(): SettingsSearchItem[] {
+  return availableAppModules().map(({ id, manifest }) => ({
+    id: moduleSearchAnchorId(id),
+    title: manifest.title,
+    pane: "modules",
+    searchTerms: [manifest.description, "module sidebar rail"],
+  }));
+}
+
+function extensionSearchItems(): SettingsSearchItem[] {
+  return availableExtensions()
+    .filter(({ manifest }) => !SEARCH_ITEMS_BY_ID.has(manifest.id))
+    .map(({ manifest }) => ({
+      id: `extension-${manifest.id}`,
+      title: manifest.name,
+      pane: CATEGORY_PANE[manifest.category],
+      // An agent's page is each agent's you add, not its kind's.
+      ...(manifest.category === "agent" ? {} : { item: manifest.id }),
+      searchTerms: [`${manifest.description} extension`],
+    }));
 }
 
 export function searchSettings(
   query: string,
-  items: ReadonlyArray<SettingsSearchItem> = [...SETTINGS_SEARCH_ITEMS, ...extensionSearchItems()],
+  items: ReadonlyArray<SettingsSearchItem> = [
+    ...SETTINGS_SEARCH_ITEMS,
+    ...moduleSearchItems(),
+    ...labSearchItems(),
+    ...extensionSearchItems(),
+  ],
 ): ReadonlyArray<SettingsSearchItem> {
   const normalizedQuery = normalizeSearchText(query);
   if (normalizedQuery.length === 0) return [];
@@ -637,13 +713,13 @@ export function searchSettings(
 
   return items
     .flatMap((item, index) => {
+      if (item.available === false || !settingsPaneShown(item.pane)) return [];
       const title = normalizeSearchText(item.title);
       const fields = [
         title,
-        normalizeSearchText(SETTINGS_SECTION_LABELS[item.pane]),
+        normalizeSearchText(settingsPaneLabel(item.pane)),
         ...(item.searchTerms ?? []).map(normalizeSearchText),
       ];
-      if (item.available === false) return [];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
 
       const exactPhraseField = fields.findIndex((field) => field.includes(normalizedQuery));

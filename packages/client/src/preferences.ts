@@ -29,7 +29,10 @@ const SYNCED_KEYS = [
   "mail:custom-mailboxes",
   "mail:alias-mail-apart",
   "mail:sidebar",
+  // Before otter:modules, which reads it until it's first written; older devices still write it.
   "otter:extensions:disabled",
+  "otter:modules",
+  "otter:labs",
   "calendar:week-start",
   "calendar:show-weekends",
   "calendar:show-week-numbers",

@@ -47,6 +47,7 @@
     "name": "varys",
     "description": "Chats with your varys agent.",
     "category": "agent",
+    "kind": "agent",
     "dataUse": "Your messages, and the mail you ask about, go to your varys agent."
   }
 }

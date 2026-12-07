@@ -25,6 +25,7 @@ export {
   saveAgentSettings,
   updateProviderSettings,
 } from "./services/agent/service.ts";
+export { getCoreLabValue, isUserModuleEnabled } from "./modules.ts";
 export { onDriveChange, onOtterAccountChange, relayRequest } from "./services/otter-account.ts";
 export { deleteAgentChannel, makeAgentChannel } from "./services/agent/channels.ts";
 

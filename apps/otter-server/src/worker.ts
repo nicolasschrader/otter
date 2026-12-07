@@ -34,6 +34,7 @@ import {
   type AgentSyncResponse,
 } from "@otter/contracts/agent-sync";
 
+import { accountFlags } from "./account-flags.ts";
 import { createAuth, googleClientIds, googleKeys, type Auth } from "./auth.ts";
 import * as agentChannels from "./agent-channels.ts";
 import { retryingReset } from "./durable-objects.ts";
@@ -133,6 +134,11 @@ export interface Env {
   DEV_DEMO?: string;
   /** Set by scripts/local-config.ts for tests and dev runs: they never send error reports. */
   LOCAL?: string;
+  /**
+   * Lab flags and entitlements by account, for `/v1/me`: JSON from an address, or "*" for
+   * everyone, to `{ flags?, entitlements? }` (account-flags.ts).
+   */
+  OTTER_ACCOUNT_FLAGS?: string;
 }
 
 type Session = {
@@ -485,6 +491,7 @@ authed.get("/me", (c) => {
     user: c.var.session.user,
     pushTopic: env.PUSH_TOPIC,
     outlook: outlook.configured(env),
+    ...accountFlags(env.OTTER_ACCOUNT_FLAGS, c.var.session.user.email),
   } satisfies MeResponse);
 });
 

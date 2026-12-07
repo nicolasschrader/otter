@@ -47,6 +47,7 @@
     "name": "OpenClaw",
     "description": "Chats with your OpenClaw gateway.",
     "category": "agent",
+    "kind": "agent",
     "dataUse": "Your messages, and the mail and calendar data its tools read, go to your OpenClaw gateway."
   }
 }

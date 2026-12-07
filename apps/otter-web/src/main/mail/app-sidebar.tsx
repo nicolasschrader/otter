@@ -1,9 +1,12 @@
-import { memo, useState, type ComponentType, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { ChevronDownIcon, PlusIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
+import { useLab } from "@otter/client/flags";
 
+import { BrowserSidebar } from "../browser/browser-workspace";
 import { CalendarSidebar } from "../calendar/calendar-sidebar";
 import type { WorkspaceProps } from "../extensions/types";
-import { useWorkspaces, type Workspace } from "../extensions/workspaces";
+import type { Workspace } from "../extensions/workspaces";
+import { useEnabledAppModules } from "../modules/registry";
 import type { CalendarMode } from "../calendar/dates";
 import { MODE_JUMP_COMMANDS } from "../keybindings/commands";
 import { shortcutText } from "../keybindings/keys";
@@ -18,8 +21,6 @@ import {
   type SidebarSearch,
 } from "./accounts-sidebar";
 import { AddMailboxMenu } from "./add-mailbox";
-import { AgentIcon } from "../agent/agent-icon";
-import { type NavGlyphProps, OtterCalendarIcon, OtterMailIcon } from "./app-icons";
 import { AgentSidebar } from "../agent/agent-sidebar";
 import { useChats } from "@otter/client/agents/chat-store";
 import { useAddAccount } from "@otter/client/mail/hooks";
@@ -60,6 +61,7 @@ function AppSidebarView({
   spaceId,
   labelId,
   workspace,
+  browser,
   composing,
   onGo,
   onMoveMailbox,
@@ -77,6 +79,8 @@ function AppSidebarView({
   spaceId: string | null;
   labelId: string;
   workspace: (WorkspaceProps & { workspace: Workspace }) | null;
+  /** Where the Browser module is, while it's shown. */
+  browser: WorkspaceProps | null;
   composing: boolean;
   onGo: (spaceId: string, labelId?: string) => void;
   /** Puts mailbox `id` before or after `target`. */
@@ -113,6 +117,8 @@ function AppSidebarView({
           item={workspace.item}
           go={workspace.go}
         />
+      ) : browser && !composing ? (
+        <BrowserSidebar location={browser.location} item={browser.item} go={browser.go} />
       ) : mode === "calendar" ? (
         <CalendarSidebar mode={labelId as CalendarMode} />
       ) : mode === "agent" ? (
@@ -186,34 +192,15 @@ export function ModuleRail({
   const agentDot = useChats((s): boolean | "attention" =>
     s.approvals.length > 0 || s.questions.length > 0 ? "attention" : s.unseen.size > 0,
   );
-  const workspaces = useWorkspaces();
+  const dots: Partial<Record<AppMode, boolean | "attention">> = { mail: unread, agent: agentDot };
+  const modules = useEnabledAppModules();
+  const compact = useLab("sidebar:compact-rail");
   const [order, setOrder] = useState(loadModeOrder);
-  const modes: {
-    mode: AppMode;
-    label: string;
-    Icon: ComponentType<Pick<NavGlyphProps, "selected" | "className">>;
-    dot: boolean | "attention";
-  }[] = [
-    { mode: "mail", label: "Mail", Icon: OtterMailIcon, dot: unread },
-    {
-      mode: "calendar",
-      label: "Calendar",
-      Icon: OtterCalendarIcon,
-      dot: false,
-    },
-    ...workspaces.map((w) => ({
-      mode: `workspace:${w.id}` as const,
-      label: w.title,
-      Icon: w.Icon,
-      dot: false,
-    })),
-    { mode: "agent", label: "Agent", Icon: AgentIcon, dot: agentDot },
-  ];
-  const sorted = orderModes(modes, order);
+  const sorted = orderModes(modules, order);
   const move = (id: string, target: string, after: boolean) => {
     const shown = sorted.map((m) => m.mode as string).filter((m) => m !== id);
     shown.splice(shown.indexOf(target) + (after ? 1 : 0), 0, id);
-    // A mode hidden now (a workspace turned off) keeps its saved place.
+    // A module hidden now (turned off) keeps its saved place.
     const next = [...shown, ...order.filter((m) => !shown.includes(m))];
     setOrder(next);
     saveModeOrder(next);
@@ -221,20 +208,23 @@ export function ModuleRail({
   return (
     <SidebarRail
       tour="modes"
-      className="relative flex-1 pb-(--sidebar-content-inset) after:pointer-events-none after:absolute after:top-0 after:right-0 after:bottom-(--sidebar-content-inset) after:w-px after:bg-sidebar-line"
+      className={cn(
+        "relative flex-1 pb-(--sidebar-content-inset) after:pointer-events-none after:absolute after:top-0 after:right-0 after:bottom-(--sidebar-content-inset) after:w-px after:bg-sidebar-line",
+        compact && "gap-0.5 [&_button]:size-8 [&_button]:rounded-lg [&>div]:gap-0.5",
+      )}
       itemProps={PLACE}
       selectedId={settingsOpen ? null : mode}
       onSelect={(id) => onMode(id as AppMode)}
       onMove={move}
       items={sorted.map((m, i) => ({
         id: m.mode,
-        label: m.label,
+        label: m.manifest.title,
         icon: <m.Icon selected={!settingsOpen && m.mode === mode} />,
         hint:
           i < MODE_JUMP_COMMANDS.length ? (
             <ShortcutText command={MODE_JUMP_COMMANDS[i]} />
           ) : undefined,
-        dot: m.dot,
+        dot: dots[m.mode] ?? false,
       }))}
       footer={
         <>
@@ -253,7 +243,7 @@ export function ModuleRail({
   );
 }
 
-/** This computer's order of the rail's modes; not synced. */
+/** This computer's order of the rail's modes (`AppModule.mode`); not synced. */
 const MODE_ORDER_KEY = "otter:mode-order";
 /** Mailboxes closed in the sidebar on this computer; not synced. */
 const CLOSED_MAILBOXES_KEY = "otter:closed-mailboxes";
@@ -278,7 +268,7 @@ function saveList(key: string, list: string[]): void {
 export const loadModeOrder = () => loadList(MODE_ORDER_KEY);
 
 /** The rail's order: modes not yet ordered (new ones) keep their place after the ordered ones. */
-export function orderModes<T extends { mode: string }>(modes: T[], order: string[]): T[] {
+export function orderModes<T extends { mode: string }>(modes: readonly T[], order: string[]): T[] {
   const rank = (mode: string) => {
     const at = order.indexOf(mode);
     return at < 0 ? order.length : at;

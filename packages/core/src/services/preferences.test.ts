@@ -14,7 +14,7 @@ vi.mock("../json-file.ts", () => ({
 vi.mock("../platform.ts", () => ({ platform: () => state }));
 vi.mock("../logger.ts", () => ({ logger: { info: vi.fn(), warn: vi.fn(), failure: vi.fn() } }));
 vi.mock("../ipc.ts", () => ({ broadcast: vi.fn() }));
-vi.mock("../modules.ts", () => ({ runs: () => false }));
+vi.mock("../modules.ts", () => ({ runs: () => false, followUiPreferences: () => {} }));
 vi.mock("./otter-account.ts", () => ({ getOtterUser: () => ({ id: "test-user" }) }));
 vi.mock("./agent-sync.ts", () => ({
   syncAgentData: () => sync(),

@@ -1,6 +1,7 @@
 import type { MailAccount } from "./types.ts";
 import type { DemoGmailMailbox, DemoOutlookMailbox } from "@otter/contracts/demo";
 import type { ResourceKind, UpcomingEvent } from "@otter/contracts";
+import type { ReleaseTrack } from "@otter/contracts/flags";
 import type { SupportError } from "@otter/shared/support";
 
 export type SqlValue = string | number | bigint | null | Uint8Array;
@@ -103,6 +104,8 @@ export interface AsyncContext<T> {
 export interface Platform {
   kind: "desktop" | "web" | "mobile";
   appVersion: string;
+  /** Which build this is, for the labs that show only on some (absent: stable). */
+  releaseTrack?: ReleaseTrack;
   errorReports?: boolean;
   supportDiagnostics?(): Promise<{ environment: string; errors?: SupportError[] }>;
   log(

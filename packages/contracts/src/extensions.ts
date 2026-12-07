@@ -1,12 +1,25 @@
+import { isLabFlagId, type LabFlagId } from "./flags.ts";
+
 export type ExtensionManifest = {
   id: string;
   name: string;
   description: string;
   category: ExtensionCategory;
+  kind?: ExtensionKind;
   dataUse: string;
   platforms?: readonly AppPlatform[];
+  /** Off until the user turns it on (absent: on). */
+  defaultEnabled?: boolean;
+  /** A Lab flag that must be on before it runs. */
+  lab?: LabFlagId;
+  /** An account entitlement it needs. */
+  entitlement?: string;
   contributes?: ExtensionContributes;
 };
+
+export const EXTENSION_KINDS = ["module", "agent", "connection", "feature"] as const;
+
+export type ExtensionKind = (typeof EXTENSION_KINDS)[number];
 
 export type ExtensionContributes = {
   workspaces?: readonly WorkspaceManifest[];
@@ -61,14 +74,27 @@ export function extensionManifest(pkg: { otter?: unknown }): ExtensionManifest {
       !platforms.every((p) => (APP_PLATFORMS as readonly unknown[]).includes(p)))
   )
     throw new Error(`${String(m.id)}: otter.platforms lists ${APP_PLATFORMS.join(", ")}.`);
+  const { kind, defaultEnabled, lab, entitlement } = m;
+  if (kind !== undefined && !(EXTENSION_KINDS as readonly unknown[]).includes(kind))
+    throw new Error(`${String(m.id)}: otter.kind is ${EXTENSION_KINDS.join(", ")}.`);
+  if (defaultEnabled !== undefined && typeof defaultEnabled !== "boolean")
+    throw new Error(`${String(m.id)}: otter.defaultEnabled is true or false.`);
+  if (lab !== undefined && (typeof lab !== "string" || !isLabFlagId(lab)))
+    throw new Error(`${String(m.id)}: otter.lab is the id of a flag in LAB_FLAGS.`);
+  if (entitlement !== undefined && !text(entitlement))
+    throw new Error(`${String(m.id)}: otter.entitlement is a name.`);
   const contributes = readContributes(String(m.id), m.contributes);
   return {
     id: m.id as string,
     name: m.name as string,
     description: m.description as string,
     category: m.category as ExtensionCategory,
+    ...(kind !== undefined ? { kind: kind as ExtensionKind } : {}),
     dataUse: m.dataUse as string,
     ...(platforms ? { platforms: platforms as AppPlatform[] } : {}),
+    ...(defaultEnabled !== undefined ? { defaultEnabled } : {}),
+    ...(lab !== undefined ? { lab } : {}),
+    ...(entitlement !== undefined ? { entitlement: entitlement as string } : {}),
     ...(contributes ? { contributes } : {}),
   };
 }

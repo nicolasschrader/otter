@@ -1,5 +1,5 @@
 import { OTTER_ACCOUNT_STATE_CHANNEL, type OtterAccountState } from "@otter/contracts";
-import type { MeResponse, PutPushDeviceRequest, RelayEvent } from "@otter/contracts/relay";
+import type { PutPushDeviceRequest, RelayEvent } from "@otter/contracts/relay";
 
 import { SignInCancelledError } from "../google.ts";
 import { broadcast, handle } from "../ipc.ts";
@@ -23,9 +23,12 @@ import { calendarPushed, syncDueCalendars } from "../services/calendar-sync.ts";
 import {
   deleteOtterAccount,
   driveChanged,
+  getOtterAccountFlags,
   getOtterUser,
   listDevices,
   onOtterAccountChange,
+  onOtterAccountFlagsChange,
+  refreshOtterAccount,
   relayRequest,
   signIn,
   signInRedirect,
@@ -43,9 +46,11 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
 function otterState(): OtterAccountState {
   const user = getOtterUser();
+  const { flags, entitlements } = getOtterAccountFlags();
   return {
     user: user && { id: user.id, email: user.email, name: user.name, picture: user.picture },
     realtime: getRealtimeState(),
+    ...(user && { flags, entitlements: [...entitlements] }),
   };
 }
 
@@ -78,7 +83,7 @@ function refresh(): Promise<void> {
 
 async function refreshOnce(): Promise<void> {
   try {
-    const { pushTopic } = await relayRequest<MeResponse>("GET", "/v1/me");
+    const { pushTopic } = await refreshOtterAccount();
     await linkMailboxes();
     const linked = linkedAccountIds();
     const pushed: string[] = [];
@@ -141,7 +146,11 @@ function start(): void {
   if (platform().kind === "mobile") void syncAgentData();
   startRealtime({
     onConnected: () => {
-      void refresh();
+      if (runs("mail")) void refresh();
+      else
+        void refreshOtterAccount().catch((err: unknown) =>
+          logger.failure("otter-account", "Couldn't read the account's flags", err),
+        );
       void syncAgentData();
       driveChanged();
       if (runs("mail")) void syncAllAccounts({ force: true, trigger: "push" });
@@ -152,7 +161,7 @@ function start(): void {
       if (state !== "live") setPushedAccounts([]);
       publishState();
     },
-    onRefused: () => void relayRequest("GET", "/v1/me").catch(() => {}),
+    onRefused: () => void refreshOtterAccount().catch(() => {}),
   });
   refreshTimer ??= setInterval(() => {
     if (getRealtimeState() === "live") void refresh();
@@ -174,6 +183,7 @@ export function registerOtterAccountHandlers(): void {
     else stop();
     publishState();
   });
+  onOtterAccountFlagsChange(publishState);
 
   handle("otter:getState", async () => otterState());
 

@@ -32,6 +32,7 @@
     "name": "Translation",
     "description": "Translates mail in languages you don't read, on this device.",
     "category": "mail",
+    "kind": "feature",
     "dataUse": "Translates on this device. Nothing is sent anywhere.",
     "platforms": [
       "mac",

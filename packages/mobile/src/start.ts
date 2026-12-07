@@ -80,7 +80,10 @@ export async function startMobileCore(options: {
     if (!options.agents) extensions = withFakeAgents(extensions);
   }
   installBridge({ appVersion: platform.appVersion, storage });
-  setHost(phoneHost(storage, options.usage));
+  setHost({
+    ...phoneHost(storage, options.usage),
+    releaseTrack: () => (__DEV__ ? "dev" : "stable"),
+  });
   await options.prepare?.(platform);
   await startCore(platform, extensions, {
     modules: options.modules,

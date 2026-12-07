@@ -66,6 +66,7 @@ export async function startCore(
   } else {
     await loadOtterAccount();
   }
+  await getUiPreferences();
   const user = getOtterUser();
   if (user && existingAgentOutbox) {
     try {
@@ -164,6 +165,7 @@ export { readJson, writeJson } from "./json-file.ts";
 export { logger } from "./logger.ts";
 export type * from "./platform.ts";
 export type { CoreModule } from "./modules.ts";
+export { getCoreLabValue, isUserModuleEnabled } from "./modules.ts";
 export * as accountStore from "./services/account-store.ts";
 export * as mailStore from "./services/mail-store.ts";
 export { runAsTask, writesUnderway } from "./handlers/ipc-budget.ts";

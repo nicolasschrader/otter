@@ -1,16 +1,17 @@
 import { ipc, task } from "@otter/client/bridge";
 
-export type SettingsPane =
-  | "general"
-  | "accounts"
-  | "appearance"
-  | "keybindings"
-  | "mail"
-  | "calendar"
-  | "drive"
-  | "agents"
-  | "integrations"
-  | "browser";
+/** Settings' own panes, before and after the modules'. */
+export const APP_SETTINGS_PANES = [
+  "general",
+  "accounts",
+  "appearance",
+  "keybindings",
+  "modules",
+  "labs",
+] as const;
+export type AppSettingsPane = (typeof APP_SETTINGS_PANES)[number];
+/** One of Settings' own panes, or a module's (`AppModule.settingsPane`: "mail", "drive"…). */
+export type SettingsPane = AppSettingsPane | (string & {});
 export type SettingsTarget = { pane?: SettingsPane; item?: string };
 
 export type MailtoTarget = { to: string; cc: string; subject: string; body: string };

@@ -45,6 +45,7 @@
     "name": "Hermes",
     "description": "Chats with your Hermes Agent server.",
     "category": "agent",
+    "kind": "agent",
     "dataUse": "Your messages, and the mail and calendar data its tools read, go to your Hermes server."
   }
 }

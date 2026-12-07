@@ -14,13 +14,17 @@ import {
   useInterfaceSetting,
   useInterfaceToggle,
 } from "../theme/interface-settings";
-import { ExtensionCategoryPane } from "../extensions/extensions-pane";
+import {
+  availableExtensions,
+  setExtensionEnabled,
+  useDisabledExtensions,
+} from "../extensions/registry";
 import { features } from "../features";
 import { osNames } from "../os-names";
 import { appApi, type MailApp } from "../app-api";
 import { SettingSlider } from "./appearance-pane";
 import { ColorPicker } from "./mailbox-settings";
-import { searchableSetting } from "./settings-search";
+import { searchableSetting, type SettingsSearchItemId } from "./settings-search";
 import { aliasMailboxesOf } from "@otter/client/mail/alias-mailboxes";
 import { grantsService } from "@otter/client/mail/capabilities";
 import { useNavigate } from "@tanstack/react-router";
@@ -137,9 +141,7 @@ export function MailPane({ item }: { item?: string }) {
     );
   }
   return (
-    <ExtensionCategoryPane
-      category="mail"
-      item={item}
+    <SettingsPageContainer
       title="Mail"
       description="Your mailboxes in the sidebar, and how mail is checked and read. Each account's name, signature and addresses are on its page in Accounts."
       action={
@@ -185,7 +187,8 @@ export function MailPane({ item }: { item?: string }) {
         </SettingsSection>
       )}
       <MailBehavior />
-    </ExtensionCategoryPane>
+      <MailFeatures />
+    </SettingsPageContainer>
   );
 }
 
@@ -679,6 +682,55 @@ function MailBehavior() {
       </SettingsSection>
 
       {features.defaultMailApp ? <DefaultMailAppSection /> : null}
+    </>
+  );
+}
+
+const MAIL_FEATURE_SEARCH_IDS: ReadonlySet<string> = new Set([
+  "sign-in-codes",
+  "calendar-invites",
+  "translation",
+]);
+
+function MailFeatures() {
+  const disabled = useDisabledExtensions();
+  const mailFeatures = availableExtensions().filter((ext) => ext.manifest.category === "mail");
+  if (mailFeatures.length === 0) return null;
+
+  return (
+    <>
+      <SettingsSection title="Features">
+        {mailFeatures.map((ext) => {
+          const { id, name, description } = ext.manifest;
+          const enabled = !disabled.has(id);
+          const searchProps = MAIL_FEATURE_SEARCH_IDS.has(id)
+            ? searchableSetting(id as SettingsSearchItemId)
+            : { id, title: name };
+          return (
+            <SettingsRow
+              key={id}
+              {...searchProps}
+              title={name}
+              description={description}
+              control={
+                <Switch
+                  checked={enabled}
+                  onCheckedChange={(on) => {
+                    console.log("[Settings:setMailFeature]", { id, on });
+                    setExtensionEnabled(id, on);
+                  }}
+                  aria-label={`${enabled ? "Turn off" : "Turn on"} ${name}`}
+                />
+              }
+            />
+          );
+        })}
+      </SettingsSection>
+      {mailFeatures.map((ext) => {
+        if (disabled.has(ext.manifest.id) || !ext.Settings) return null;
+        const FeatureSettings = ext.Settings;
+        return <FeatureSettings key={ext.manifest.id} />;
+      })}
     </>
   );
 }

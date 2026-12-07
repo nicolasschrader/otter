@@ -25,7 +25,8 @@ import { loadLastLocation } from "@otter/client/mail/last-location";
 import { SEARCH_MAILBOX } from "@otter/client/mail/gmail-query";
 import { firstLabelOf } from "./mail/spaces";
 import { isWorkspaceSegment } from "./extensions/workspaces";
-import type { SettingsPane } from "./app-api";
+import { APP_SETTINGS_PANES, type SettingsPane } from "./app-api";
+import { isModuleSettingsPaneOn } from "./modules/registry";
 
 const rootRoute = createRootRouteWithContext<{
   queryClient: QueryClient;
@@ -59,18 +60,13 @@ const indexRoute = createRoute({
   component: () => null,
 });
 
-const SETTINGS_PANES = new Set<string>([
-  "general",
-  "accounts",
-  "appearance",
-  "keybindings",
-  "mail",
-  "calendar",
-  "drive",
-  "agents",
-  "integrations",
-  "browser",
-]);
+const APP_PANES = new Set<string>(APP_SETTINGS_PANES);
+
+/** Settings' own panes, and each module's that's on (`/settings/drive`). */
+function parseSettingsPane(pane: string): SettingsPane {
+  if (pane === "integrations") return "accounts";
+  return APP_PANES.has(pane) || isModuleSettingsPaneOn(pane) ? pane : "general";
+}
 
 export type SettingsSearch = { target?: string };
 
@@ -79,7 +75,7 @@ const settingsRoute = createRoute({
   path: "settings/$pane",
   params: {
     parse: ({ pane }) => ({
-      pane: SETTINGS_PANES.has(pane) ? (pane as SettingsPane) : "general",
+      pane: parseSettingsPane(pane),
     }),
     stringify: ({ pane }) => ({ pane }),
   },
@@ -100,7 +96,7 @@ const settingsItemRoute = createRoute({
   path: "settings/$pane/$item",
   params: {
     parse: ({ pane, item }) => ({
-      pane: SETTINGS_PANES.has(pane) ? (pane as SettingsPane) : "general",
+      pane: parseSettingsPane(pane),
       item,
     }),
     stringify: ({ pane, item }) => ({ pane, item }),
