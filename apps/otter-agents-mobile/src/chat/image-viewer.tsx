@@ -1,20 +1,35 @@
+import type { ChatSentAttachment } from "@otter/contracts/chats";
+import { sentImageSource } from "@otter/client/agents/chat-attachments";
 import { Button } from "@otter/ui-native/components/button";
 import { Text } from "@otter/ui-native/components/text";
 import { useTheme } from "@otter/ui-native/theme";
 import { Image } from "expo-image";
+import { useEffect, useState } from "react";
 import { Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-/** An image a message sent, over the whole screen, to pinch closer. */
+/** An image a message sent, over the whole screen, to pinch closer: whole where this device sent it. */
 export function ImageViewer({
   image,
   onClose,
 }: {
-  image: { name: string; thumb?: string } | null;
+  image: ChatSentAttachment | null;
   onClose: () => void;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const [source, setSource] = useState<{ for: ChatSentAttachment; uri?: string } | null>(null);
+  useEffect(() => {
+    if (!image) return;
+    let current = true;
+    void sentImageSource(image).then((uri) => {
+      if (current) setSource({ for: image, uri });
+    });
+    return () => {
+      current = false;
+    };
+  }, [image]);
+  const uri = source?.for === image ? source.uri : image?.thumb;
   return (
     <Modal
       visible={image !== null}
@@ -49,7 +64,7 @@ export function ImageViewer({
           contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
         >
           <Image
-            source={{ uri: image?.thumb }}
+            source={{ uri }}
             contentFit="contain"
             accessibilityLabel={image?.name}
             style={{ flex: 1, minHeight: 300 }}

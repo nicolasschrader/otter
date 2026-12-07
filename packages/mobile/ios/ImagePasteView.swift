@@ -79,7 +79,7 @@ final class ImagePasteView: ExpoView, UITextPasteDelegate {
       for provider in providers {
         let file: [String: Any]
         do {
-          file = try await ChatImages.file(from: provider)
+          file = try await ChatImages.file(from: provider).record
         } catch {
           self?.onPasteFailed.callAsFunction(["message": error.localizedDescription])
           return

@@ -1,5 +1,6 @@
 import type { AttachmentFiles, PickedFile } from "@otter/client/agents/chat-attachments";
 import { MAX_ATTACHMENTS } from "@otter/client/agents/chat-attachments";
+import { agentImage, discardTemporaryImage } from "@otter/mobile/chat-images";
 import { fileBytes } from "@otter/mobile/file-bytes";
 import { imageThumbnail } from "@otter/mobile/image-thumbnail";
 import { native } from "@otter/mobile/native";
@@ -16,7 +17,10 @@ export const cameraAvailable = CameraView.isDocumentScannerAvailable;
 
 const base64Bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
-/** What `useChatAttachments` asks of the phone: a file's bytes, an image's picture while it's in the composer, and the small one its message keeps. */
+/**
+ * What `useChatAttachments` asks of the phone: a file's bytes, an image's picture while it's in
+ * the composer, the small one its message keeps, and deleting the images it made once done.
+ */
 export const phoneFiles: AttachmentFiles<PhoneFile> = {
   bytes: (file) =>
     file.uri.startsWith("data:")
@@ -24,6 +28,7 @@ export const phoneFiles: AttachmentFiles<PhoneFile> = {
       : fileBytes(file.uri),
   preview: (file) => file.uri,
   thumbnail: imageThumbnail,
+  discard: (file) => discardTemporaryImage(file.uri),
 };
 
 const photo = (asset: ImagePicker.ImagePickerAsset): PhoneFile => ({
@@ -42,14 +47,17 @@ export async function pickPhotos(room: number): Promise<PhoneFile[]> {
     preferredAssetRepresentationMode:
       ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
   });
-  return result.canceled ? [] : result.assets.map(photo);
+  return result.canceled ? [] : Promise.all(result.assets.map((a) => agentImage(photo(a))));
 }
 
 export async function takePhoto(): Promise<PhoneFile[]> {
   const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.85 });
-  return result.canceled ? [] : result.assets.map((a) => ({ ...photo(a), name: "Photo.jpg" }));
+  return result.canceled
+    ? []
+    : Promise.all(result.assets.map((a) => agentImage({ ...photo(a), name: "Photo.jpg" })));
 }
 
+/** Files, with HEIC and HEIF photos made JPEG. */
 export async function pickDocuments(): Promise<PhoneFile[]> {
   const result = await DocumentPicker.getDocumentAsync({
     multiple: true,
@@ -57,12 +65,16 @@ export async function pickDocuments(): Promise<PhoneFile[]> {
   });
   return result.canceled
     ? []
-    : result.assets.map((a) => ({
-        uri: a.uri,
-        name: a.name,
-        type: a.mimeType ?? "application/octet-stream",
-        size: a.size ?? 0,
-      }));
+    : Promise.all(
+        result.assets.map((a) =>
+          agentImage({
+            uri: a.uri,
+            name: a.name,
+            type: a.mimeType ?? "application/octet-stream",
+            size: a.size ?? 0,
+          }),
+        ),
+      );
 }
 
 /** The images on the clipboard, asking to paste them. */

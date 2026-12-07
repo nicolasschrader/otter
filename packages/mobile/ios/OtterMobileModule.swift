@@ -14,6 +14,11 @@ public class OtterMobileModule: Module {
   public func definition() -> ModuleDefinition {
     Name("OtterMobile")
 
+    // What composers left in the temporary folder before the app last quit.
+    OnCreate {
+      DispatchQueue.global(qos: .utility).async { ChatImages.sweep(olderThan: 60 * 60) }
+    }
+
     ExpoSwiftUI.ViewDefinition(MailTranslationView.self, name: "MailTranslationView", elements: [])
 
     View(KeyboardDockView.self) {
@@ -190,9 +195,13 @@ public class OtterMobileModule: Module {
     AsyncFunction("pasteboardImages") { () async throws -> [[String: Any]] in
       var files: [[String: Any]] = []
       for provider in UIPasteboard.general.itemProviders where ChatImages.isImage(provider) {
-        files.append(try await ChatImages.file(from: provider))
+        files.append(try await ChatImages.file(from: provider).record)
       }
       return files
+    }
+
+    AsyncFunction("attachableImage") { (uri: String) throws -> [String: Any] in
+      try ChatImages.attachable(uri).record
     }
 
     // Ed25519 for Web Crypto's `subtle` (polyfills.ts), in base64.
