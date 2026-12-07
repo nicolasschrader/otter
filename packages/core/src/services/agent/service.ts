@@ -474,10 +474,25 @@ const USERS_TO_SETTLE = new Set([
   "origin_not_allowed",
 ]);
 const OFFLINE = new Set(["unreachable", "detached"]);
+const KNOWN_TURN_CODES = new Set([
+  ...USERS_TO_SETTLE,
+  ...OFFLINE,
+  "timeout",
+  "session_not_found",
+  "not_received",
+  "agent_error",
+]);
 
-/** Reports a turn's error by its code alone: the text after it (`agent_error: …`) can name the user's files. */
+function turnErrorCode(error: string): string {
+  const raw = /^[a-z][a-z0-9_]*(?=$|: )/.exec(error)?.[0];
+  if (!raw) return "agent_error";
+  if (KNOWN_TURN_CODES.has(raw) || /^http_[1-5]\d\d$/.test(raw)) return raw;
+  return "agent_error";
+}
+
+/** Reports a turn's error by its allowlisted code alone: text after it (`agent_error: …`) can name the user's files. */
 function reportTurnError(kind: string, error: string): void {
-  const code = /^[a-z][a-z0-9_]*(?=$|: )/.exec(error)?.[0] ?? "agent_error";
+  const code = turnErrorCode(error);
   if (USERS_TO_SETTLE.has(code)) return logger.info("agent", "turn ended", { kind, code });
   const message = OFFLINE.has(code)
     ? "Couldn't connect to an agent for a turn"
@@ -532,7 +547,14 @@ function runTurn(
           },
           (error: unknown) => {
             if (error instanceof UserError) {
-              reportTurnError(kind, "refused");
+              if (error.reported !== undefined) {
+                logger.failure("agent", "An agent's turn failed", error, {
+                  agent: kind,
+                  phase: "turn",
+                });
+              } else {
+                reportTurnError(kind, "refused");
+              }
               emit({ requestId, type: "error", message: `refused: ${error.message}` });
             } else {
               logger.failure("agent", "An agent's turn crashed", turnCrash(error), {

@@ -122,7 +122,10 @@ const SCRUBBED: [RegExp, string][] = [
   // A staged chat attachment's file is named after the user's file (core's `safeName`).
   [/(assistant-attachments[\\/])[\w.%\-+@, ()]+/g, "$1[file]"],
   // Node's file errors quote the path(s) they failed on: `ENOENT: …, open '/…/Jane's return.pdf'`.
-  [/\b(E[A-Z]{2,}: [^,\n]+, \w+) '[\s\S]*'(?=\s|$|[),.;:])/g, "$1 '[path]'"],
+  [
+    /\b(E[A-Z]{2,}: [^,\n]+, \w+) '(?:(?!\n\s+at [^\n]*:\d+:\d+\)?(?:\n|$))[\s\S])*'(?=\n\s+at [^\n]*:\d+:\d+\)?(?:\n|$)|[),.;:\s]*$)/g,
+    "$1 '[path]'",
+  ],
   [/\b([Bb]earer|[Bb]asic)\s+[\w.~+/=-]+/g, "$1 [redacted]"],
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[token]"],
   [/\bya29\.[\w.-]+|\b1\/\/[\w-]{20,}/g, "[token]"],

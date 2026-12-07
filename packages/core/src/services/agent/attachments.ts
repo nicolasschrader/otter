@@ -76,7 +76,12 @@ export async function stageAttachment(
 }
 
 export async function readAttachment(attachment: ChatAttachment): Promise<Uint8Array> {
-  const bytes = await platform().files.read(attachment.path);
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await platform().files.read(attachment.path);
+  } catch {
+    throw new UserError(`Couldn't read '${attachment.name}'.`, "Couldn't read a chat attachment.");
+  }
   if (!bytes) throw new UserError(`'${attachment.name}' is no longer attached.`);
   return bytes;
 }

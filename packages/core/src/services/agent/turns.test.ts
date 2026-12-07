@@ -72,6 +72,13 @@ describe("an agent's turn", () => {
 
     await send("a3", { type: "error", message: "Synthetic-Tax-Return-2026.pdf failed" });
     expect(failure.mock.calls[0]![2]).toEqual(new Error("agent_error"));
+
+    await send("a4", {
+      type: "error",
+      message: "confidential_board_minutes: couldn't read the attachment",
+    });
+    expect(failure.mock.calls[0]![2]).toEqual(new Error("agent_error"));
+    expect(JSON.stringify(failure.mock.calls)).not.toContain("confidential_board_minutes");
   });
 
   it("doesn't report what the user did or has to fix", async () => {
@@ -89,6 +96,24 @@ describe("an agent's turn", () => {
       requestId: "f",
       type: "error",
       message: "refused: 'Confidential-Board-Deck.xlsx' is no longer attached.",
+    });
+
+    await send(
+      "f2",
+      new UserError(
+        "Couldn't read 'Confidential-Board-Deck.xlsx'.",
+        "Couldn't read a chat attachment.",
+      ),
+    );
+    expect(failure).toHaveBeenCalledTimes(1);
+    expect(failure.mock.calls[0]![2]).toBeInstanceOf(UserError);
+    expect((failure.mock.calls[0]![2] as { reported?: string }).reported).toBe(
+      "Couldn't read a chat attachment.",
+    );
+    expect(broadcast).toHaveBeenCalledWith("agent:chatEvent", {
+      requestId: "f2",
+      type: "error",
+      message: "refused: Couldn't read 'Confidential-Board-Deck.xlsx'.",
     });
 
     await send("g", { type: "error", message: "refused: Those files are too large." });
