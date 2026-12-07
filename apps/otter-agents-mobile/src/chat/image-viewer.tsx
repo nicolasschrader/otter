@@ -1,0 +1,61 @@
+import { Button } from "@otter/ui-native/components/button";
+import { Text } from "@otter/ui-native/components/text";
+import { useTheme } from "@otter/ui-native/theme";
+import { Image } from "expo-image";
+import { Modal, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+/** An image a message sent, over the whole screen, to pinch closer. */
+export function ImageViewer({
+  image,
+  onClose,
+}: {
+  image: { name: string; thumb?: string } | null;
+  onClose: () => void;
+}) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal
+      visible={image !== null}
+      animationType="fade"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      <View style={{ flex: 1, backgroundColor: theme.colors.canvas }}>
+        <View
+          style={{
+            paddingTop: insets.top + 8,
+            paddingHorizontal: 16,
+            paddingBottom: 8,
+            flexDirection: "row",
+            alignItems: "center",
+          }}
+        >
+          <Text
+            size="lg"
+            weight="semibold"
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={{ position: "absolute", left: 96, right: 96, bottom: 18, textAlign: "center" }}
+          >
+            {image?.name}
+          </Text>
+          <Button title="Done" variant="glass" onPress={onClose} />
+        </View>
+        <ScrollView
+          maximumZoomScale={4}
+          centerContent
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
+        >
+          <Image
+            source={{ uri: image?.thumb }}
+            contentFit="contain"
+            accessibilityLabel={image?.name}
+            style={{ flex: 1, minHeight: 300 }}
+          />
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}

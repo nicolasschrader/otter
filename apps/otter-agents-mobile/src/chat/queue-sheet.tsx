@@ -15,6 +15,7 @@ import { SwipeRow } from "@otter/ui-native/components/swipe-row";
 import { Text } from "@otter/ui-native/components/text";
 import { haptics } from "@otter/ui-native/haptics";
 import { useTheme } from "@otter/ui-native/theme";
+import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect } from "react";
 import { Pressable, View } from "react-native";
@@ -73,6 +74,7 @@ function Row({
   };
   const remove = () => removeQueued(message.id);
   const words = queuedText(message);
+  const thumb = message.sent?.find((a) => a.thumb)?.thumb;
   return (
     <SwipeRow
       square
@@ -121,7 +123,15 @@ function Row({
                     </Text>
                   ) : message.sent?.length ? (
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                      <Icon name="paperclip" size={11} color="mutedForeground" />
+                      {thumb ? (
+                        <Image
+                          source={{ uri: thumb }}
+                          contentFit="cover"
+                          style={{ width: 20, height: 20, borderRadius: 4 }}
+                        />
+                      ) : (
+                        <Icon name="paperclip" size={11} color="mutedForeground" />
+                      )}
                       <Text size="xs" color="mutedForeground" numberOfLines={1} style={{ flex: 1 }}>
                         {message.sent.map((a) => a.name).join(", ")}
                       </Text>
