@@ -6,6 +6,7 @@
  */
 
 import { toBase64 } from "../../bytes.ts";
+import { UserError } from "../../logger.ts";
 import { platform } from "../../platform.ts";
 import type { ChatAttachment } from "./types.ts";
 
@@ -55,9 +56,11 @@ export async function stageAttachment(
   bytes: Uint8Array,
 ): Promise<ChatAttachment> {
   const type = mimeFor(name, mime);
-  if (bytes.byteLength === 0) throw new Error(`'${name}' is empty or could not be read.`);
+  if (bytes.byteLength === 0) throw new UserError(`'${name}' is empty or could not be read.`);
   if (bytes.byteLength > limitFor(type)) {
-    throw new Error(`'${name}' exceeds the ${limitFor(type) / 1024 / 1024} MB attachment limit.`);
+    throw new UserError(
+      `'${name}' exceeds the ${limitFor(type) / 1024 / 1024} MB attachment limit.`,
+    );
   }
   const id = crypto.randomUUID();
   const file = `${ATTACHMENTS_DIR}/${id.slice(0, 8)}-${safeName(name)}`;
@@ -73,8 +76,13 @@ export async function stageAttachment(
 }
 
 export async function readAttachment(attachment: ChatAttachment): Promise<Uint8Array> {
-  const bytes = await platform().files.read(attachment.path);
-  if (!bytes) throw new Error(`'${attachment.name}' is no longer attached.`);
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await platform().files.read(attachment.path);
+  } catch {
+    throw new UserError(`Couldn't read '${attachment.name}'.`, "Couldn't read a chat attachment.");
+  }
+  if (!bytes) throw new UserError(`'${attachment.name}' is no longer attached.`);
   return bytes;
 }
 

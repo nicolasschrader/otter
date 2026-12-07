@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 const log = vi.hoisted(() => vi.fn());
 vi.mock("./platform.ts", () => ({ platform: () => ({ log }) }));
 
-import { logger } from "./logger.ts";
+import { logger, UserError } from "./logger.ts";
 import { MailProtocolError } from "./protocols/common.ts";
 
 const levelOf = (message: string, error: Error) => {
@@ -61,5 +61,38 @@ describe("a message bigger than its server takes", () => {
     expect(
       levelOf("gmail:saveDraft failed", new MailProtocolError("APPEND failed: NO", "server")),
     ).toBe("error");
+  });
+});
+
+describe("an error that names the user's files", () => {
+  it("is a refusal theirs to settle when it says nothing to report: info, without its message", () => {
+    log.mockClear();
+    logger.failure(
+      "handlers",
+      "drive:publish failed",
+      new UserError("Synthetic-Tax-Return-2026.pdf is over 100 MB."),
+    );
+    expect(log.mock.calls).toEqual([["info", "handlers", "drive:publish failed", undefined]]);
+  });
+
+  it("reports what it says to, without the names", () => {
+    log.mockClear();
+    const error = new UserError(
+      "Couldn't upload Synthetic-Tax-Return-2026.pdf to Outlook (400).",
+      "Couldn't upload an attachment to Outlook (400).",
+    );
+    logger.failure("handlers", "gmail:sendMessage failed", error, { provider: "outlook" });
+    const [level, scope, message, data] = log.mock.calls[0]!;
+    expect([level, scope, message, data.tags]).toEqual([
+      "error",
+      "handlers",
+      "gmail:sendMessage failed",
+      { provider: "outlook" },
+    ]);
+    expect(data.error.message).toBe("Couldn't upload an attachment to Outlook (400).");
+    expect(data.error.stack).toMatch(
+      /^Error: Couldn't upload an attachment to Outlook \(400\)\.\n/,
+    );
+    expect(data.error.stack).not.toContain("Synthetic");
   });
 });

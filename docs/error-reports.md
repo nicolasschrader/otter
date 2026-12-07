@@ -31,9 +31,13 @@ Everything goes through `packages/shared/src/error-reports.ts`:
 - **Never**: screenshots, the view hierarchy or session replays: they show mail, which
   Google's Limited Use rules keep people from reading without the user's consent for it. Never
   native crash dumps (they hold memory, sign-in tokens with it), and never secrets: tokens
-  become `[token]`, `Bearer`/`Basic` credentials and long opaque strings `[redacted]`, query
-  strings (codes, searches) are cut, and requests' headers, cookies and bodies, the console
-  and local variables are left out.
+  become `[token]`, `Bearer`/`Basic` credentials, Graph's `$deltatoken`/`$skiptoken` and long
+  opaque strings `[redacted]`, query strings (codes, searches) are cut, and requests' headers,
+  cookies and bodies, the console and local variables are left out.
+- **Never the user's files or words**: an agent's failed turn is reported by its code alone
+  (`agent_error`, `http_500`), never the text after it; an error that names the user's files
+  is a `UserError` (below); and a staged attachment's path (`assistant-attachments/[file]`) and
+  the path a Node file error quotes are scrubbed.
 - **Tags**: `scope`, and for a handler that failed on a mailbox, `provider` (`gmail`, `imap`,
   `outlook`) and for IMAP `server` (a known provider's host or `other`). The channel is the
   `environment` (`stable`, `nightly`). Pass them as `logger.failure(scope, message, err, tags)`.
@@ -48,6 +52,10 @@ held, then sent or dropped.
 - `logger.failure(scope, message, err)`: something failed; a warning when it's the network's
   doing (offline, timed out, rate limited) or a mailbox is signed out, else an error.
 - `logger.warn` / `logger.info`: context, sent only as breadcrumbs.
+- `throw new UserError(message, reported?)` (core) for an error that names the user's own
+  things (a file, a sheet): they see `message`; a report says `reported`, or, without it, the
+  refusal is theirs to settle (too large, gone) and logs as info. An agent's turn that throws
+  one ends with `refused: <message>` in the chat.
 
 Give each reason a guard refuses its own message (one `throw` per reason, not `!a || b`):
 Sentry groups errors by where they're thrown, and the message is what an issue says happened.

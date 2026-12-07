@@ -114,14 +114,23 @@ export class ConsentGate {
   };
 }
 
-/** Secrets only: who and what are kept, a token would let whoever reads the event in. */
+/**
+ * Secrets, and the names of the user's files: who and what are kept, a token would let whoever
+ * reads the event in.
+ */
 const SCRUBBED: [RegExp, string][] = [
+  // A staged chat attachment's file is named after the user's file (core's `safeName`).
+  [/(assistant-attachments[\\/])[\w.%\-+@, ()]+/g, "$1[file]"],
+  // Node's file errors quote the path(s) they failed on: `ENOENT: …, open '/…/Jane's return.pdf'`.
+  [/\b(E[A-Z]{2,}: [^,\n]+, \w+) '[\s\S]*$/g, "$1 '[path]'"],
   [/\b([Bb]earer|[Bb]asic)\s+[\w.~+/=-]+/g, "$1 [redacted]"],
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[token]"],
   [/\bya29\.[\w.-]+|\b1\/\/[\w-]{20,}/g, "[token]"],
   // Query strings carry searches and codes; keep the address before them.
   [/(\b[a-z][\w+.-]*:\/\/[^\s?"'<>]*)\?[^\s"'<>#]*/gi, "$1"],
-  [/[\w+=-]{48,}/g, "[redacted]"],
+  // Microsoft Graph's paging tokens, on their own when a query string is reported apart.
+  [/((?:\$|%24)(?:delta|skip)token=)[^\s&"'<>#]+/gi, "$1[redacted]"],
+  [/[\w+=-]{48,}[\w+=.-]*/g, "[redacted]"],
 ];
 
 export function scrubText(text: string): string {
@@ -130,7 +139,16 @@ export function scrubText(text: string): string {
   return out.length > 2_000 ? `${out.slice(0, 2_000)}…` : out;
 }
 
-const DROPPED_KEYS = new Set(["vars", "cookies", "headers", "data", "query_string", "env"]);
+const DROPPED_KEYS = new Set([
+  "vars",
+  "cookies",
+  "headers",
+  "data",
+  "query_string",
+  "http.query",
+  "http.fragment",
+  "env",
+]);
 const KEPT_KEYS = new Set([
   "release",
   "environment",

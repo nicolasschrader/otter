@@ -40,16 +40,41 @@ function expected(message: string, error: unknown): boolean {
   return category === "network" || category === "timeout" || category === "rate limit";
 }
 
+/**
+ * An error worded for the user that names their own things (a file, a sheet): they see its
+ * message, reports never do. A failure says what to report instead (`reported`); without it,
+ * it's a refusal theirs to settle (too large, gone), logged as info.
+ */
+export class UserError extends Error {
+  constructor(
+    message: string,
+    readonly reported?: string,
+  ) {
+    super(message);
+  }
+}
+
+function reportable(error: UserError, reported: string): Error {
+  const copy = new Error(reported);
+  copy.stack = error.stack?.replace(error.message, () => reported);
+  return copy;
+}
+
 export const logger = {
   debug: (scope: string, message: string, data?: unknown) => log("debug", scope, message, data),
   info: (scope: string, message: string, data?: unknown) => log("info", scope, message, data),
   warn: (scope: string, message: string, data?: unknown) => log("warn", scope, message, data),
   error: (scope: string, message: string, data?: unknown) => log("error", scope, message, data),
-  failure: (scope: string, message: string, error: unknown, tags?: ReportTags) =>
+  failure: (scope: string, message: string, error: unknown, tags?: ReportTags) => {
+    if (error instanceof UserError) {
+      if (error.reported === undefined) return log("info", scope, message);
+      error = reportable(error, error.reported);
+    }
     log(
       expected(message, error) ? "warn" : "error",
       scope,
       message,
       tags ? { error, tags } : error,
-    ),
+    );
+  },
 };

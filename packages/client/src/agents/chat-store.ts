@@ -348,8 +348,8 @@ function friendlyError(code: string, provider: AgentId): string {
     case "not_received":
       return `${name} never got this message. Send it again.`;
     default:
-      return code.startsWith("agent_error: ")
-        ? code.slice("agent_error: ".length)
+      return /^(agent_error|refused): /.test(code)
+        ? code.slice(code.indexOf(": ") + 2)
         : `${name} answered with an error (${code}).`;
   }
 }

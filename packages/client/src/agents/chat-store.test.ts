@@ -366,6 +366,18 @@ describe("the chat store", () => {
     expect(store.useChats.getState().retries).toEqual({});
   });
 
+  it("says what the agent refused, naming the file", async () => {
+    const { id, request } = await running();
+    event({
+      requestId: request,
+      type: "error",
+      message: "refused: Hermes can't read Synthetic-Tax-Return-2026.pdf: its API takes images.",
+    });
+    expect(turn(id, `a-${request}`).error).toBe(
+      "Hermes can't read Synthetic-Tax-Return-2026.pdf: its API takes images.",
+    );
+  });
+
   it("sends a failed message again in place of the failed exchange", async () => {
     const { id, request } = await running("Try this");
     event({ requestId: request, type: "error", message: "unreachable" });

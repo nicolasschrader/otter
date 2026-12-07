@@ -162,7 +162,7 @@ export {
 } from "./google.ts";
 export { GRAPH_ME_URL, OUTLOOK_SIGNED_OUT_MESSAGE, signInFromMe } from "./microsoft.ts";
 export { readJson, writeJson } from "./json-file.ts";
-export { logger } from "./logger.ts";
+export { logger, UserError } from "./logger.ts";
 export type * from "./platform.ts";
 export type { CoreModule } from "./modules.ts";
 export { getCoreLabValue, isUserModuleEnabled } from "./modules.ts";

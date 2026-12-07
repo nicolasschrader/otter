@@ -1,4 +1,9 @@
-import type { AgentRun, ChatEvent } from "@otter/core/extension-kit";
+import {
+  UserError,
+  type AgentRun,
+  type ChatAttachment,
+  type ChatEvent,
+} from "@otter/core/extension-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { HermesSettings } from "./settings.ts";
 
@@ -264,6 +269,43 @@ describe("Hermes replies", () => {
     const events = await send({ sessionId: undefined, previousResponseId: "previous" });
     expect(replies(events)).toEqual(["I'll check.", "Done."]);
     expect(events.at(-1)).toMatchObject({ type: "done", responseId: "response" });
+  });
+});
+
+describe("Attachments Hermes can't take", () => {
+  const attachment = (name: string, mime: string): ChatAttachment => ({
+    id: name,
+    name,
+    mime,
+    size: 10,
+    path: `assistant-attachments/0000-${name}`,
+    kind: mime.startsWith("image/") ? "image" : "file",
+  });
+  const refusal = (attachments: ChatAttachment[]) =>
+    hermes
+      .sendTurn({ requestId: "req-1", input: "Read it", attachments }, settings, () => {})
+      .then(
+        () => null,
+        (error: unknown) => error as UserError,
+      );
+
+  it("are refused by name for the user, before anything is sent", async () => {
+    serve(started);
+    const error = await refusal([attachment("Synthetic-Tax-Return-2026.pdf", "application/pdf")]);
+    expect(error).toBeInstanceOf(UserError);
+    expect(error?.message).toBe(
+      "Hermes can't read Synthetic-Tax-Return-2026.pdf: its API takes images and text files only. Try Codex or Claude for PDFs and Office documents.",
+    );
+    expect(error?.reported).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
+  it("says which one is no longer attached", async () => {
+    serve(started);
+    const error = await refusal([attachment("Confidential-Board-Notes.txt", "text/plain")]);
+    expect(error).toBeInstanceOf(UserError);
+    expect(error?.message).toBe("'Confidential-Board-Notes.txt' is no longer attached.");
+    expect(calls).toEqual([]);
   });
 });
 
