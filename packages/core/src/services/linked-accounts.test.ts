@@ -1,377 +1,144 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { ImapSettings } from "@otter/contracts";
-import type { RelayAccount } from "@otter/contracts/relay";
+import type { MailboxRecord } from "@otter/contracts/agent-sync";
+
+import type { MailAccount } from "../types.ts";
 
 vi.mock("electron", () => ({ app: {}, safeStorage: {}, shell: {}, BrowserWindow: {} }));
-
-const relayRequests = vi.hoisted((): unknown[][] => []);
 vi.mock("./otter-account.ts", () => ({
   getOtterUser: () => ({ id: "u" }),
-  relayRequest: async (...args: unknown[]) => {
-    relayRequests.push(args);
-    return null;
-  },
+  onOtterAccountChange: () => {},
+  relayRequest: async () => null,
   RelayError: class extends Error {},
 }));
-vi.mock("./mail-store.ts", () => ({ getKv: () => '["a@x.com"]', setKv: () => {} }));
+vi.mock("./mail-store.ts", () => ({ getKv: () => "", setKv: () => {} }));
 
-const { accountEdited, accountFromRelay, linkRequest, planReconcile } =
-  await import("./linked-accounts.ts");
-
-const local = (
-  email: string,
-  extra: {
-    signedIn?: boolean;
-    displayName?: string;
-    color?: string;
-    name?: string;
-    picture?: string;
-    customPicture?: string;
-    aliasPictures?: Record<string, string>;
-    imap?: ImapSettings;
-  } = {},
-) => ({
-  email,
-  name: extra.name ?? "A",
-  picture: extra.picture,
-  imap: extra.imap,
-  signedIn: extra.signedIn ?? true,
-  displayName: extra.displayName,
-  color: extra.color,
-  customPicture: extra.customPicture,
-  aliasPictures: extra.aliasPictures,
-});
-
-const remote = (email: string, extra: Partial<RelayAccount> = {}): RelayAccount => ({
-  email,
-  provider: "gmail",
-  imap: null,
-  name: null,
-  picture: null,
-  displayName: null,
-  color: null,
-  customPicture: null,
-  aliasPictures: null,
-  ...extra,
-});
-
-const none = { link: [], unlink: [], add: [], remove: [], update: [], moved: [] };
+const { accountFromRecord, followed, linkRequest, shared } = await import("./linked-accounts.ts");
 
 const PICTURE = "data:image/webp;base64,UklGRg==";
-
-describe("planReconcile", () => {
-  it("does nothing when both sides agree", () => {
-    const plan = planReconcile([local("a@x.com")], [remote("a@x.com")], new Set(["a@x.com"]));
-    expect(plan).toEqual(none);
-  });
-
-  it("a signed-out Gmail account follows the relay's name and picture", () => {
-    const here = local("a@x.com", { signedIn: false, picture: "old" });
-    const there = remote("a@x.com", { name: "A", picture: "new" });
-    expect(planReconcile([here], [there], new Set(["a@x.com"]))).toEqual({
-      ...none,
-      update: [there],
-    });
-  });
-
-  it("a signed-in Gmail account keeps its own name and picture", () => {
-    const there = remote("a@x.com", { name: "Other", picture: "new" });
-    const plan = planReconcile(
-      [local("a@x.com", { picture: "old" })],
-      [there],
-      new Set(["a@x.com"]),
-    );
-    expect(plan).toEqual(none);
-  });
-
-  it("a signed-in Gmail account recolored elsewhere still keeps its own picture", () => {
-    const there = remote("a@x.com", { name: "Other", picture: "new", color: "#f00" });
-    const plan = planReconcile(
-      [local("a@x.com", { picture: "old" })],
-      [there],
-      new Set(["a@x.com"]),
-    );
-    expect(plan).toEqual({ ...none, update: [{ ...there, name: null, picture: null }] });
-  });
-
-  it("a relay row without a picture never blanks the local one", () => {
-    const here = local("a@x.com", { signedIn: false, picture: "mine" });
-    expect(planReconcile([here], [remote("a@x.com")], new Set(["a@x.com"]))).toEqual(none);
-  });
-
-  it("an IMAP account follows the relay's picture", () => {
-    const settings = { imap: { host: "i" }, smtp: { host: "s" } } as ImapSettings;
-    const there = remote("a@x.com", { provider: "imap", imap: settings, picture: "new" });
-    const here = local("a@x.com", { imap: settings, picture: "old" });
-    expect(planReconcile([here], [there], new Set(["a@x.com"]))).toEqual({
-      ...none,
-      update: [there],
-    });
-  });
-
-  it("first sign-in merges: links what's here, adds what's there", () => {
-    const plan = planReconcile(
-      [local("here@x.com"), local("both@x.com")],
-      [remote("there@x.com"), remote("both@x.com")],
-      new Set(),
-    );
-    expect(plan).toEqual({ ...none, link: ["here@x.com"], add: [remote("there@x.com")] });
-  });
-
-  it("can't link a signed-out account (no proof); leaves it alone", () => {
-    const plan = planReconcile([local("out@x.com", { signedIn: false })], [], new Set());
-    expect(plan).toEqual(none);
-  });
-
-  it("an account linked last time and now gone from the relay was removed elsewhere", () => {
-    const plan = planReconcile(
-      [local("a@x.com"), local("b@x.com")],
-      [remote("a@x.com")],
-      new Set(["a@x.com", "b@x.com"]),
-    );
-    expect(plan).toEqual({ ...none, remove: ["b@x.com"] });
-  });
-
-  it("an account linked last time and now gone from here was removed here", () => {
-    const plan = planReconcile(
-      [local("a@x.com")],
-      [remote("a@x.com"), remote("b@x.com")],
-      new Set(["a@x.com", "b@x.com"]),
-    );
-    expect(plan).toEqual({ ...none, unlink: ["b@x.com"] });
-  });
-
-  it("takes profile edits made elsewhere", () => {
-    const edited = remote("a@x.com", { displayName: "Work", color: "#f00" });
-    const plan = planReconcile([local("a@x.com")], [edited], new Set(["a@x.com"]));
-    expect(plan).toEqual({ ...none, update: [edited] });
-
-    const same = planReconcile(
-      [local("a@x.com", { displayName: "Work", color: "#f00" })],
-      [edited],
-      new Set(["a@x.com"]),
-    );
-    expect(same).toEqual(none);
-  });
-
-  it("takes a picture chosen elsewhere, even over a signed-in Gmail account's own", () => {
-    const there = remote("a@x.com", { name: "Other", picture: "new", customPicture: PICTURE });
-    const plan = planReconcile(
-      [local("a@x.com", { picture: "old" })],
-      [there],
-      new Set(["a@x.com"]),
-    );
-    expect(plan).toEqual({ ...none, update: [{ ...there, name: null, picture: null }] });
-  });
-
-  it("a picture removed elsewhere is removed here", () => {
-    const here = local("a@x.com", { customPicture: PICTURE });
-    expect(planReconcile([here], [remote("a@x.com")], new Set(["a@x.com"]))).toEqual({
-      ...none,
-      update: [remote("a@x.com")],
-    });
-  });
-
-  it("a relay that doesn't know pictures leaves this device's alone", () => {
-    const here = local("a@x.com", { customPicture: PICTURE });
-    const { customPicture: _, ...older } = remote("a@x.com");
-    const plan = planReconcile([here], [older as RelayAccount], new Set(["a@x.com"]));
-    expect(plan).toEqual(none);
-  });
-
-  it("takes alias mailboxes' pictures chosen elsewhere, whatever their order", () => {
-    const pictures = { "me@riverbank.example": PICTURE, "mail@riverbank.example": PICTURE };
-    const here = local("a@x.com", { aliasPictures: pictures });
-    const reordered = { "mail@riverbank.example": PICTURE, "me@riverbank.example": PICTURE };
-    expect(
-      planReconcile(
-        [here],
-        [remote("a@x.com", { aliasPictures: reordered })],
-        new Set(["a@x.com"]),
-      ),
-    ).toEqual(none);
-    const fewer = remote("a@x.com", { aliasPictures: { "me@riverbank.example": PICTURE } });
-    expect(planReconcile([here], [fewer], new Set(["a@x.com"]))).toEqual({
-      ...none,
-      update: [fewer],
-    });
-    const { aliasPictures: _, ...older } = remote("a@x.com");
-    expect(planReconcile([here], [older as RelayAccount], new Set(["a@x.com"]))).toEqual(none);
-  });
-
-  it("compares addresses without case", () => {
-    const plan = planReconcile([local("Me@X.com")], [remote("me@x.com")], new Set());
-    expect(plan).toEqual(none);
-  });
-});
-
-const imapSettings = {
+const imap = {
   username: "me@fastmail.com",
   imap: { host: "imap.fastmail.com", port: 993, security: "tls" as const },
   smtp: { host: "smtp.fastmail.com", port: 465, security: "tls" as const },
 };
+const record = (extra: Partial<MailboxRecord> = {}): MailboxRecord => ({
+  email: "a@gmail.com",
+  provider: "gmail",
+  addedAt: 1,
+  ...extra,
+});
 
-describe("IMAP mailboxes", () => {
-  it("adds one linked elsewhere, like Gmail", () => {
-    const linked = remote("me@fastmail.com", { provider: "imap", imap: imapSettings });
-    const plan = planReconcile([], [linked], new Set());
-    expect(plan).toEqual({ ...none, add: [linked] });
-  });
-
-  it("arrives with its settings, signed out (no password here)", () => {
-    const linked = remote("me@fastmail.com", {
-      provider: "imap",
-      imap: imapSettings,
-      name: "Me",
-      color: "#0a0",
-    });
-    expect(accountFromRelay(linked)).toEqual({
-      id: "me@fastmail.com",
-      email: "me@fastmail.com",
-      name: "Me",
-      provider: "imap",
-      imap: imapSettings,
-      signature: undefined,
-      picture: undefined,
-      displayName: undefined,
-      color: "#0a0",
-    });
-  });
-
-  it("never adopts other servers for a mailbox signed in here; asks for the password", () => {
-    const here = { ...local("me@fastmail.com"), imap: imapSettings };
-    const elsewhere = (host: string) =>
-      remote("me@fastmail.com", {
-        provider: "imap",
-        imap: { ...imapSettings, imap: { ...imapSettings.imap, host } },
-      });
-    const linked = new Set(["me@fastmail.com"]);
-    expect(planReconcile([here], [elsewhere("IMAP.fastmail.com")], linked)).toEqual(none);
-    expect(planReconcile([here], [elsewhere("imap.evil.example")], linked)).toEqual({
-      ...none,
-      moved: ["me@fastmail.com"],
-    });
-    const out = { ...here, signedIn: false };
-    expect(planReconcile([out], [elsewhere("imap.evil.example")], linked)).toEqual(none);
-  });
-
-  it("a Gmail account from the relay stays a plain Gmail account", () => {
-    const account = accountFromRelay(remote("a@gmail.com"));
-    expect(account.provider).toBeUndefined();
-    expect(account.imap).toBeUndefined();
-  });
-
-  it("arrives with the picture chosen for it", () => {
-    expect(accountFromRelay(remote("a@x.com", { customPicture: PICTURE })).customPicture).toBe(
-      PICTURE,
-    );
-    expect(accountFromRelay(remote("a@x.com")).customPicture).toBeUndefined();
-    const aliasPictures = { "me@riverbank.example": PICTURE };
-    expect(accountFromRelay(remote("a@x.com", { aliasPictures })).aliasPictures).toEqual(
-      aliasPictures,
-    );
-  });
-
-  it("links with its settings and no ID token", async () => {
+describe("linking", () => {
+  it("links IMAP with its settings and no ID token", async () => {
     const idToken = vi.fn(async () => "token");
-    const body = await linkRequest(
-      {
-        id: "me@fastmail.com",
-        email: "me@fastmail.com",
-        name: "Me",
-        provider: "imap",
-        imap: imapSettings,
-        color: "#0a0",
-        customPicture: PICTURE,
-      },
-      idToken,
-    );
-    expect(body).toEqual({
+    const account = { id: "me@fastmail.com", email: "me@fastmail.com", name: "Me", imap };
+    expect(await linkRequest({ ...account, provider: "imap" }, idToken)).toEqual({
       provider: "imap",
-      imap: imapSettings,
-      name: "Me",
-      picture: null,
-      displayName: null,
-      color: "#0a0",
-      customPicture: PICTURE,
+      imap,
     });
     expect(idToken).not.toHaveBeenCalled();
   });
 
-  it("Gmail still links with an ID token", async () => {
-    const body = await linkRequest(
-      { id: "a@gmail.com", email: "a@gmail.com", name: "A" },
-      async (id) => `token-for-${id}`,
-    );
-    expect(body).toMatchObject({ idToken: "token-for-a@gmail.com", name: "A" });
-    expect(body).not.toHaveProperty("provider");
-    // A device that hasn't pulled the picture yet mustn't clear it.
-    expect(body).not.toHaveProperty("customPicture");
-  });
-
-  it("Outlook links with a Microsoft ID token, never its photo", async () => {
-    const body = await linkRequest(
-      {
-        id: "me@contoso.com",
-        email: "me@contoso.com",
-        name: "Me",
-        provider: "outlook",
-        picture: "data:image/jpeg;base64,AAAA",
-      },
-      async (id) => `token-for-${id}`,
-    );
-    expect(body).toEqual({
+  it("links Gmail and Outlook with an ID token, and nothing of their profile", async () => {
+    const token = async (id: string) => `token-for-${id}`;
+    const gmail = { id: "a@gmail.com", email: "a@gmail.com", name: "A", color: "#f00" };
+    expect(await linkRequest(gmail, token)).toEqual({ idToken: "token-for-a@gmail.com" });
+    expect(await linkRequest({ ...gmail, provider: "outlook" }, token)).toEqual({
       provider: "outlook",
-      idToken: "token-for-me@contoso.com",
-      name: "Me",
-      picture: null,
-      displayName: null,
-      color: null,
+      idToken: "token-for-a@gmail.com",
     });
-  });
-
-  it("an Outlook mailbox from the relay stays Outlook", () => {
-    const account = accountFromRelay({ ...remote("me@contoso.com"), provider: "outlook" });
-    expect(account.provider).toBe("outlook");
-    expect(account.imap).toBeUndefined();
   });
 });
 
-describe("accountEdited", () => {
-  const account = {
-    id: "a@x.com",
-    email: "a@x.com",
+describe("what the account knows of a mailbox", () => {
+  it("never an Outlook photo, only this device's to read", () => {
+    const outlook: MailAccount = {
+      id: "me@contoso.com",
+      email: "me@contoso.com",
+      name: "Me",
+      provider: "outlook",
+      picture: "data:image/jpeg;base64,AAAA",
+      signature: "<p>Me</p>",
+    };
+    expect(shared(outlook)).toEqual({
+      provider: "outlook",
+      services: ["mail", "calendar"],
+      name: "Me",
+      signature: "<p>Me</p>",
+    });
+  });
+
+  it("never Gmail's signature or addresses, which Gmail keeps", () => {
+    const gmail: MailAccount = {
+      id: "a@gmail.com",
+      email: "a@gmail.com",
+      name: "A",
+      signature: "<p>A</p>",
+      sendAs: ["b@example.com"],
+      services: ["calendar"],
+    };
+    expect(shared(gmail)).toEqual({ provider: "gmail", name: "A", services: ["calendar"] });
+  });
+
+  it("arrives as a mailbox signed out here, with what its sign-in was granted", () => {
+    expect(accountFromRecord(record({ services: ["mail", "calendar"] }))).not.toHaveProperty(
+      "services",
+    );
+    expect(accountFromRecord(record({ services: ["calendar"], color: "#0a0" }))).toEqual({
+      id: "a@gmail.com",
+      email: "a@gmail.com",
+      name: "a@gmail.com",
+      services: ["calendar"],
+      color: "#0a0",
+    });
+    expect(
+      accountFromRecord(record({ email: "me@fastmail.com", provider: "imap", imap, name: "Me" })),
+    ).toEqual({
+      id: "me@fastmail.com",
+      email: "me@fastmail.com",
+      name: "Me",
+      provider: "imap",
+      imap,
+    });
+  });
+});
+
+describe("following the account's record", () => {
+  const here: MailAccount = {
+    id: "a@gmail.com",
+    email: "a@gmail.com",
     name: "Ada",
-    picture: "https://example.com/a.png",
-    displayName: "Work",
-    color: "#f00",
+    picture: "https://google.example/ada.png",
+    signature: "<p>Gmail's</p>",
+    services: ["mail"],
   };
 
-  it("a new label or color sends just those, never this device's name and picture", async () => {
-    relayRequests.length = 0;
-    await accountEdited(account, ["displayName", "color"]);
-    expect(relayRequests).toEqual([
-      [
-        "PUT",
-        "/v1/accounts/a%40x.com?providers=gmail,imap,outlook",
-        { displayName: "Work", color: "#f00" },
-      ],
-    ]);
+  it("takes the label, color and pictures, and clears what the account cleared", () => {
+    const next = followed(
+      { ...here, displayName: "Old", customPicture: PICTURE },
+      record({ color: "#f00", aliasPictures: { "b@x.com": PICTURE } }),
+      true,
+    );
+    expect(next).toMatchObject({ color: "#f00", aliasPictures: { "b@x.com": PICTURE } });
+    expect(next).not.toHaveProperty("displayName");
+    expect(next).not.toHaveProperty("customPicture");
   });
 
-  it("Google's name and picture go without the label and color", async () => {
-    relayRequests.length = 0;
-    await accountEdited(account, ["name", "picture"]);
-    expect(relayRequests[0]?.[2]).toEqual({ name: "Ada", picture: "https://example.com/a.png" });
+  it("leaves what a sign-in here keeps current: Google's name and picture, its grant", () => {
+    const next = followed(
+      here,
+      record({ name: "Stale", picture: "https://old", services: [] }),
+      true,
+    );
+    expect(next).toMatchObject({ name: "Ada", picture: here.picture, services: ["mail"] });
+    const out = followed(here, record({ name: "Ada L.", services: ["calendar"] }), false);
+    expect(out).toMatchObject({ name: "Ada L.", services: ["calendar"] });
   });
 
-  it("a chosen picture goes alone, and removing it sends null", async () => {
-    relayRequests.length = 0;
-    await accountEdited({ ...account, customPicture: PICTURE }, ["customPicture"]);
-    await accountEdited(account, ["customPicture"]);
-    expect(relayRequests.map((request) => request[2])).toEqual([
-      { customPicture: PICTURE },
-      { customPicture: null },
-    ]);
+  it("never Gmail's signature, but Outlook's and IMAP's", () => {
+    expect(followed(here, record(), true).signature).toBe("<p>Gmail's</p>");
+    const outlook = { ...here, provider: "outlook" as const };
+    expect(followed(outlook, record({ signature: "<p>New</p>" }), true).signature).toBe(
+      "<p>New</p>",
+    );
   });
 });

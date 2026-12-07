@@ -85,21 +85,17 @@ describe("push routing store", () => {
 
   it("registers linked IMAP mailboxes with the same session isolation", async () => {
     await register(env, session, { ...registration, mailboxes: ["imap@example.com"] });
-    expect(await devices(env, "owner", "imap@example.com")).toHaveLength(1);
-    expect(await devices(env, "another-user", "imap@example.com")).toHaveLength(0);
+    expect(await devices(env, "owner", "imap@example.com", {})).toHaveLength(1);
+    expect(await devices(env, "another-user", "imap@example.com", {})).toHaveLength(0);
   });
 
   it("rechecks access and notification mode at delivery, and cascades unlink", async () => {
     await register(env, session, registration);
-    expect(await devices(env, "owner", "me@example.com")).toHaveLength(1);
-    expect(await devices(env, "another-user", "me@example.com")).toHaveLength(0);
-    db.exec(
-      `INSERT INTO preferences (user_id,data,updated_at) VALUES ('owner','{"settings":{"notificationsMode":"off"}}',0)`,
-    );
-    expect(await devices(env, "owner", "me@example.com")).toHaveLength(0);
-    db.exec("DELETE FROM preferences");
+    expect(await devices(env, "owner", "me@example.com", {})).toHaveLength(1);
+    expect(await devices(env, "another-user", "me@example.com", {})).toHaveLength(0);
+    expect(await devices(env, "owner", "me@example.com", { mail: "off" })).toHaveLength(0);
     db.exec("DELETE FROM linked_accounts WHERE email='me@example.com'");
-    expect(await devices(env, "owner", "me@example.com")).toHaveLength(0);
+    expect(await devices(env, "owner", "me@example.com", {})).toHaveLength(0);
     expect(db.prepare("SELECT * FROM push_mailboxes").all()).toHaveLength(0);
   });
 
@@ -107,7 +103,7 @@ describe("push routing store", () => {
     await register(env, session, registration);
     await remove(env, "owner", session.id, true);
     await expect(register(env, session, registration)).rejects.toMatchObject({ status: 401 });
-    expect(await devices(env, "owner", "me@example.com")).toHaveLength(0);
+    expect(await devices(env, "owner", "me@example.com", {})).toHaveLength(0);
     await remove(env, "owner", undefined, true);
     await expect(
       register(env, { ...session, id: "unregistered-in-flight" }, registration),
@@ -117,29 +113,30 @@ describe("push routing store", () => {
       { ...session, id: "new-sign-in", createdAt: Date.now() + 100 },
       registration,
     );
-    expect(await devices(env, "owner", "me@example.com")).toHaveLength(1);
+    expect(await devices(env, "owner", "me@example.com", {})).toHaveLength(1);
   });
 
   it("carries the more restrictive account/device filter without reading any mail", async () => {
     await register(env, session, { ...registration, mode: "all" });
-    expect((await devices(env, "owner", "me@example.com"))[0]?.notification_mode).toBe("all");
-    db.exec(
-      `INSERT INTO preferences (user_id,data,updated_at) VALUES ('owner','{"settings":{"notificationsMode":"inbox"}}',0)`,
-    );
-    expect((await devices(env, "owner", "me@example.com"))[0]?.notification_mode).toBe("inbox");
-    db.exec(`UPDATE preferences SET data='{"settings":{"notificationsMode":"all"}}'`);
+    expect((await devices(env, "owner", "me@example.com", {}))[0]?.notification_mode).toBe("all");
+    expect(
+      (await devices(env, "owner", "me@example.com", { mail: "inbox" }))[0]?.notification_mode,
+    ).toBe("inbox");
     await register(env, session, registration);
-    expect((await devices(env, "owner", "me@example.com"))[0]?.notification_mode).toBe("inbox");
+    expect(
+      (await devices(env, "owner", "me@example.com", { mail: "all" }))[0]?.notification_mode,
+    ).toBe("inbox");
+    expect(await devices(env, "owner", "me@example.com", { mail: "off" })).toHaveLength(0);
   });
 
   it("doesn't retain expired sessions or let invalid-token cleanup delete a newer rotation", async () => {
     await register(env, session, registration);
-    const [old] = await devices(env, "owner", "me@example.com");
+    const [old] = await devices(env, "owner", "me@example.com", {});
     await register(env, session, { ...registration, token: "b".repeat(64) });
     await invalidate(env, old!);
-    expect(await devices(env, "owner", "me@example.com")).toHaveLength(1);
+    expect(await devices(env, "owner", "me@example.com", {})).toHaveLength(1);
     await register(env, { ...session, expiresAt: 0 }, registration);
-    expect(await devices(env, "owner", "me@example.com")).toHaveLength(0);
+    expect(await devices(env, "owner", "me@example.com", {})).toHaveLength(0);
   });
 
   it("filters agent push devices by synced agentNotificationsMode", async () => {
@@ -154,12 +151,10 @@ describe("push routing store", () => {
       mode: "all",
       mailboxes: [],
     });
-    expect((await agentDevices(agentEnv, "owner"))[0]?.agent_notification_mode).toBe("all");
-    db.exec(
-      `INSERT INTO preferences (user_id,data,updated_at) VALUES ('owner','{"settings":{"agentNotificationsMode":"needs-you"}}',0)`,
-    );
-    expect((await agentDevices(agentEnv, "owner"))[0]?.agent_notification_mode).toBe("needs-you");
-    db.exec(`UPDATE preferences SET data='{"settings":{"agentNotificationsMode":"off"}}'`);
-    expect(await agentDevices(agentEnv, "owner")).toHaveLength(0);
+    expect((await agentDevices(agentEnv, "owner", {}))[0]?.agent_notification_mode).toBe("all");
+    expect(
+      (await agentDevices(agentEnv, "owner", { agents: "needs-you" }))[0]?.agent_notification_mode,
+    ).toBe("needs-you");
+    expect(await agentDevices(agentEnv, "owner", { agents: "off" })).toHaveLength(0);
   });
 });

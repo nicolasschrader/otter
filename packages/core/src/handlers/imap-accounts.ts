@@ -6,9 +6,8 @@ import { capabilitiesOf } from "../providers/index.ts";
 import * as accountStore from "../services/account-store.ts";
 import { appPasswordUrl, discoverImap, mxHosts, servesImap } from "../services/imap-discovery.ts";
 import { setImapPassword } from "../services/imap-passwords.ts";
-import { accountAdded } from "../services/linked-accounts.ts";
+import { accountAdded, recordOf } from "../services/linked-accounts.ts";
 import * as mailSync from "../services/mail-sync.ts";
-import { syncedAliasMailboxes, syncedSendAs, syncedSignature } from "../services/preferences.ts";
 import type { MailAccount } from "../types.ts";
 
 const VERIFY_TIMEOUT_MS = 20_000;
@@ -106,6 +105,7 @@ export async function addImapAccount(params: unknown): Promise<MailAccount> {
   await verifyLogin(imap, password, email);
   await setImapPassword(id, password);
   const name = typeof p.name === "string" && p.name.trim() ? p.name.trim() : email;
+  const kept = recordOf(email);
   const account: MailAccount = {
     ...existing,
     id,
@@ -113,9 +113,9 @@ export async function addImapAccount(params: unknown): Promise<MailAccount> {
     name,
     provider: "imap",
     imap,
-    signature: existing?.signature ?? syncedSignature(email),
-    sendAs: existing?.sendAs ?? syncedSendAs(email),
-    aliasMailboxes: existing?.aliasMailboxes ?? syncedAliasMailboxes(email),
+    signature: existing?.signature ?? kept?.signature,
+    sendAs: existing?.sendAs ?? kept?.sendAs,
+    aliasMailboxes: existing?.aliasMailboxes ?? kept?.aliasMailboxes,
   };
   await accountStore.addAccount(account);
   await accountAdded(account);

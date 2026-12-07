@@ -14,14 +14,14 @@ import {
 } from "./account-store.ts";
 import { parseAliasMailboxes } from "./alias-mailboxes.ts";
 import { validAliasMailboxes } from "@otter/contracts";
-import { preferenceChanged } from "./preferences.ts";
+import { accountEdited } from "./linked-accounts.ts";
 import type { MailAccount } from "../types.ts";
 
 export async function saveSignature(account: MailAccount, html: string): Promise<MailAccount> {
   const signatures = findProvider(account)?.signatures;
   if (!signatures) {
     const updated = await updateAccount(account.id, { signature: html });
-    preferenceChanged("signatures");
+    await accountEdited(updated, ["signature"]);
     return updated;
   }
   try {
@@ -78,8 +78,7 @@ export async function saveSendAs(account: MailAccount, entered: unknown[]): Prom
   const aliases = account.aliasMailboxes ?? [];
   const aliasMailboxes = aliases.filter((alias) => kept.has(alias.address.toLowerCase()));
   const updated = await updateAccount(account.id, { sendAs: addresses, aliasMailboxes });
-  preferenceChanged("sendAs");
-  if (aliasMailboxes.length !== aliases.length) preferenceChanged("aliasMailboxes");
+  await accountEdited(updated, ["sendAs", "aliasMailboxes"]);
   return updated;
 }
 
@@ -99,7 +98,7 @@ export async function saveAliasMailboxes(
     address: account.sendAs!.find((a) => a.toLowerCase() === alias.address.toLowerCase())!,
   }));
   const updated = await updateAccount(account.id, { aliasMailboxes });
-  preferenceChanged("aliasMailboxes");
+  await accountEdited(updated, ["aliasMailboxes"]);
   return updated;
 }
 

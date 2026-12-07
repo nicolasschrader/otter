@@ -2,6 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import {
   agentKey,
+  mailboxKey,
+  type AgentChange,
   type AgentSyncRequest,
   type AgentSyncResponse,
 } from "@otter/contracts/agent-sync";
@@ -35,12 +37,6 @@ const relayAccount = (account: MailAccount): RelayAccount => ({
   email: account.email.toLowerCase(),
   provider: account.provider ?? "gmail",
   imap: account.imap ?? null,
-  name: account.name,
-  picture: null,
-  displayName: null,
-  color: null,
-  customPicture: null,
-  aliasPictures: null,
 });
 
 class FakeSocket {
@@ -122,14 +118,14 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit): Pro
       });
     }
     if (route === "GET /v1/accounts") return json({ accounts: relayAccounts });
-    if (route === "GET /v1/preferences") return json({ preferences: {}, agentKeys: null });
     if (route === "POST /v1/agent-sync") {
       const request = JSON.parse(String(init?.body)) as AgentSyncRequest;
       const agent = { id: "gateway", kind: "openclaw", name: "OpenClaw", settings: {}, addedAt: 1 };
+      const changes = [{ key: agentKey(agent.id), value: agent }, ...storeChanges];
       return json({
-        version: 1,
+        version: changes.length,
         lastMutationId: request.mutations.at(-1)?.id ?? 0,
-        changes: [{ key: agentKey(agent.id), value: agent }],
+        changes: changes.slice(request.since),
         more: false,
       } satisfies AgentSyncResponse);
     }
@@ -158,6 +154,9 @@ const gmailCalls = (path: string, account?: string) =>
     (c) =>
       c.host === GMAIL && c.path.endsWith(path) && (account === undefined || c.account === account),
   );
+/** What other devices wrote to the account's store, after its agent. */
+let storeChanges: AgentChange[] = [];
+
 const relayCalls = (route: string) =>
   calls.filter((c) => c.host === "relay.test" && `${c.method} ${c.path}` === route);
 
@@ -299,6 +298,7 @@ beforeEach(() => {
   imapSyncs = [];
   historyGate = null;
   relayAccounts = [gmail, signedOut, imap].map(relayAccount);
+  storeChanges = [];
   FakeSocket.all = [];
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-09-29T12:00:00Z"));
@@ -326,7 +326,7 @@ describe("Gmail realtime", { timeout: 15_000 }, () => {
     expect(states.at(-1)).toBe("live");
     expect(relayCalls("GET /v1/me").length).toBeGreaterThan(0);
     expect(relayCalls("GET /v1/accounts").length).toBeGreaterThan(0);
-    expect(relayCalls("GET /v1/preferences").length).toBeGreaterThan(0);
+    expect(relayCalls("POST /v1/agent-sync").length).toBeGreaterThan(0);
   });
 
   it("watches exactly the linked, signed-in Gmail accounts, once a day", async () => {
@@ -441,24 +441,23 @@ describe("Gmail realtime", { timeout: 15_000 }, () => {
     expect(imapSyncs.length).toBe(imapBefore);
   });
 
-  it("refreshes the linked accounts and pulls preferences when the relay says they changed", async () => {
+  it("refreshes the links, and follows the account's store, when the relay says they changed", async () => {
     await boot();
     await goLive();
     const accounts = relayCalls("GET /v1/accounts").length;
-    const preferences = relayCalls("GET /v1/preferences").length;
-
-    const added: MailAccount = { id: "new@gmail.test", email: "new@gmail.test", name: "New" };
-    relayAccounts = [...relayAccounts, relayAccount(added)];
-    const changed = broadcasts.filter((b) => b.channel === "gmail:accounts-changed").length;
     socket().event({ type: "accounts" });
     await until(() => relayCalls("GET /v1/accounts").length === accounts + 1, "the refresh");
+
+    const changed = broadcasts.filter((b) => b.channel === "gmail:accounts-changed").length;
+    const added = { email: "new@gmail.test", provider: "gmail", name: "New", addedAt: 5 };
+    storeChanges = [{ key: mailboxKey(added.email), value: added }];
+    socket().event({ type: "agent-sync", email: "" });
     await until(
       () => broadcasts.filter((b) => b.channel === "gmail:accounts-changed").length > changed,
       "accounts-changed",
     );
-
-    socket().event({ type: "preferences" });
-    await until(() => relayCalls("GET /v1/preferences").length === preferences + 1, "the pull");
+    const { getAccount } = await import("../account-store.ts");
+    expect(await getAccount("new@gmail.test")).toMatchObject({ name: "New" });
   });
 
   it("sends the previous iPhone install's queued edits under their original exchange IDs", async () => {
@@ -509,7 +508,7 @@ describe("Gmail realtime", { timeout: 15_000 }, () => {
       { headers: { Authorization: "Bearer otter-token" } },
     ]);
     socket().open();
-    await until(() => relayCalls("GET /v1/preferences").length > 0, "the preferences");
+    await until(() => relayCalls("POST /v1/agent-sync").length > 0, "the account's store");
 
     socket().event({ type: "accounts" });
     socket().event({ type: "mail", email: "live@gmail.test", historyId: "101" });

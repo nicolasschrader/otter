@@ -1,10 +1,10 @@
 /**
- * This device's copy of the account's agents and chats (contracts' agent-sync.ts), in SQLite: the
- * app reads it and never waits on the relay. A change is applied here at once and kept in the
+ * This device's copy of the account's store (contracts' agent-sync.ts: preferences, mailboxes,
+ * agents and chats), in SQLite: the app reads it and never waits on the relay. A change is applied here at once and kept in the
  * outbox until the relay has it; each exchange sends the outbox and takes what changed since,
  * writes that over the copy and applies again what the relay hasn't had yet. Agents' secrets are
  * kept in the platform's secrets (the copy only marks that one exists). Without an Otter account
- * there are no agents: the copy waits, unseen, for its account to sign in again.
+ * changes wait in the outbox for the account that signs in next; signing out empties the copy.
  */
 
 import {
@@ -215,11 +215,27 @@ export function onAgentsChanged(listener: Listener): void {
   agentListeners.add(listener);
 }
 
-const syncedListeners = new Set<() => void>();
+const syncedListeners = new Set<(kinds: ReadonlySet<string>) => void>();
+/** The kinds of entry (`pref`, `mailbox`, `chat`…) other devices changed since the copy last caught up. */
+let arrived = new Set<string>();
 
-/** The copy caught up with the relay, its outbox sent. */
-export function onSynced(listener: () => void): void {
+/** The copy caught up with the relay, its outbox sent: with the kinds of entry that arrived. */
+export function onSynced(listener: (kinds: ReadonlySet<string>) => void): void {
   syncedListeners.add(listener);
+}
+
+/**
+ * After the copy catches up, when entries of `kind` arrived from another device, and after each
+ * account's first sync here (to give the account what only this device has).
+ */
+export function onArrived(kind: string, listener: () => void): void {
+  let account: string | null = null;
+  onSynced((kinds) => {
+    const user = getOtterUser()?.id ?? null;
+    if (!kinds.has(kind) && user === account) return;
+    account = user;
+    listener();
+  });
 }
 
 /** Tells what really changed (an entry written and written back is the same): the windows, the agents. */
@@ -233,9 +249,10 @@ async function settle(db: SqlDatabase, touched: Touched, remote: boolean): Promi
     const after = row ? (row.value === null ? null : String(row.value)) : undefined;
     if ((after ?? null) === (before ?? null)) continue;
     const [kind, id] = segments(key);
+    if (remote) arrived.add(kind!);
     if (kind === "chat" || kind === "turn") chats.add(id!);
     else if (kind === "selected") selected = true;
-    else agents.add(id!);
+    else if (kind === "agent" || kind === "agent-device" || kind === "secret") agents.add(id!);
   }
   for (const [key, value] of touched.secrets) {
     const name = secretName(key);
@@ -256,11 +273,25 @@ async function settle(db: SqlDatabase, touched: Touched, remote: boolean): Promi
     for (const listener of agentListeners) listener({ agents, selected });
 }
 
-/** The unsent mutation this one can join, so a streaming turn sends its latest, not each step. */
+/**
+ * The unsent mutation this one can join, so a streaming turn sends its latest, not each step, and
+ * a preference dragged through many values only its last.
+ */
 function joinable(
   db: SqlDatabase,
   mutation: AgentMutation,
 ): { id: number; mutation: AgentMutation } | null {
+  if (mutation.op === "pref.set" && !mutation.missing) {
+    const rows = db
+      .prepare("SELECT id, mutation FROM agent_outbox WHERE id > ? ORDER BY id DESC")
+      .all(state<number>("sent") ?? 0);
+    for (const row of rows) {
+      const queued = JSON.parse(String(row.mutation)) as AgentMutation;
+      if (queued.op === "pref.set" && queued.name === mutation.name)
+        return { id: Number(row.id), mutation: queued };
+    }
+    return null;
+  }
   const plain = (m: AgentMutation) =>
     (m.op === "turns" && !m.imported) || (m.op === "chat.set" && !m.ifNewer);
   if (!plain(mutation)) return null;
@@ -440,12 +471,14 @@ export function syncAgentData(): Promise<void> {
         await exchange();
       } while (again);
       failures = 0;
-      for (const listener of syncedListeners) listener();
+      const kinds = arrived;
+      arrived = new Set();
+      for (const listener of syncedListeners) listener(kinds);
     } catch (err) {
       const delay = RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]!;
       failures += 1;
       if (!(err instanceof RelayError && err.status === 401))
-        logger.failure("agent-sync", "Couldn't sync agents and chats, retrying", err, {
+        logger.failure("agent-sync", "Couldn't sync with the Otter account, retrying", err, {
           phase: "sync",
         });
       requestSync(delay);

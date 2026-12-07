@@ -490,11 +490,10 @@ export function registerMailHandlers(): void {
         updated = await saveAliasMailboxes(updated, p.aliasMailboxes);
       }
       broadcast("gmail:accounts-changed");
-      if (displayName !== undefined || color !== undefined) {
-        void accountEdited(updated, ["displayName", "color"]);
-      }
-      if (customPicture !== undefined) void accountEdited(updated, ["customPicture"]);
-      if (aliasPictures !== undefined) void accountEdited(updated, ["aliasPictures"]);
+      const edited = Object.entries({ displayName, color, customPicture, aliasPictures })
+        .filter(([, value]) => value !== undefined)
+        .map(([field]) => field as "displayName" | "color" | "customPicture" | "aliasPictures");
+      if (edited.length > 0) void accountEdited(updated, edited);
       updateDockBadge();
       return updated;
     } catch (err) {

@@ -111,8 +111,8 @@ mail in … too** switch (under the Send from addresses) is off. IMAP only for n
 (`capabilities.sendAs === "device"`).
 
 - Data: `account.aliasMailboxes` (contracts' `AliasMailbox`: address, name, color, signature),
-  synced as the `aliasMailboxes` preference, `{ [parent address, lower-cased]: AliasMailbox[] }`,
-  like `sendAs` (`services/preferences.ts`). Each address must be one the parent sends from and
+  synced in the parent's mailbox record with its `sendAs` (contracts' `MailboxRecord`,
+  `services/linked-accounts.ts`). Each address must be one the parent sends from and
   not a mailbox added of its own (`services/alias-mailboxes.ts`, `saveAliasMailboxes` in
   `services/signatures.ts`); taking an address out of Send from takes its mailbox away. Its id
   (route, `mail:mailboxes`, a notification's `open.mailbox`) is its address lower-cased. Its

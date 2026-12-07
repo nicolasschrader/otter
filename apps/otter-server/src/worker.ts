@@ -18,7 +18,6 @@ import {
   type MeResponse,
   type CalendarWatchResponse,
   type OutlookWatchResponse,
-  type PreferencesResponse,
   type RelayEvent,
   type RelayUser,
   TUNNEL_CLOSE,
@@ -45,7 +44,6 @@ import identity from "./identity.ts";
 import { MICROSOFT_JWKS_URL, provesMailbox, verifyMicrosoftJwt } from "./microsoft-jwt.ts";
 import * as outlook from "./outlook.ts";
 import * as calendarPush from "./calendar-push.ts";
-import * as preferences from "./preferences.ts";
 import * as store from "./store.ts";
 import * as push from "./push.ts";
 import * as notificationConnections from "./notification-connections.ts";
@@ -579,10 +577,10 @@ const mailServer = z.object({
 });
 
 /**
- * Link a mailbox, or update its profile. Linking a Gmail or Outlook account
- * needs an ID token (Google's, Microsoft's) for that address: the caller
- * signed in to it. Linking an IMAP one needs its settings. Later edits need
- * neither, and can't change the provider.
+ * Link a mailbox. Linking a Gmail or Outlook account needs an ID token (Google's, Microsoft's)
+ * for that address: the caller signed in to it. Linking an IMAP one needs its settings, which a
+ * later request can change; none can change the provider. What devices know of a mailbox (its
+ * name, color, pictures…) is its record in the account's store, not here.
  */
 authed.put(
   "/accounts/:email",
@@ -595,6 +593,7 @@ authed.put(
       imap: z
         .object({ username: z.string().min(1).max(320), imap: mailServer, smtp: mailServer })
         .optional(),
+      // Only builds from before mailbox records send these: `GET` answers them back to them.
       name: profileField,
       picture: profileField,
       displayName: profileField,
@@ -653,31 +652,6 @@ authed.delete(
   },
 );
 
-authed.get("/preferences", async (c) =>
-  c.json((await preferences.read(c.var.db, c.var.session.user.id)) satisfies PreferencesResponse),
-);
-
-authed.put(
-  "/preferences",
-  zValidator(
-    "json",
-    z.object({
-      preferences: z
-        .record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/), z.unknown())
-        .optional(),
-    }),
-    rejectInvalid,
-  ),
-  async (c) => {
-    const userId = c.var.session.user.id;
-    if (!(await preferences.write(c.var.db, userId, c.req.valid("json")))) {
-      throw new HTTPException(413, { message: "Preferences too large." });
-    }
-    await hub(c.env, userId).publish({ type: "preferences" });
-    return c.body(null, 204);
-  },
-);
-
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const timestamp = z.number().int().nonnegative();
 const settings = z.record(z.string().max(64), z.unknown());
@@ -730,6 +704,37 @@ const turn = z.looseObject({
   role: z.enum(["user", "assistant"]),
   text: z.string(),
 });
+const mailboxFields = {
+  provider: z.enum(["gmail", "imap", "outlook"]),
+  imap: z.object({ username: z.string().min(1).max(320), imap: mailServer, smtp: mailServer }),
+  services: z.array(z.enum(["mail", "calendar"])).max(2),
+  name: z.string().max(2048),
+  picture: z.string().max(2048),
+  displayName: z.string().max(2048),
+  color: z.string().max(64),
+  customPicture: z.string().refine(isMailboxPicture),
+  aliasPictures: z.record(z.string(), z.string()).refine(isAliasPictures),
+  signature: z.string().max(100_000),
+  sendAs: z.array(z.string().max(320)).max(100),
+  aliasMailboxes: z
+    .array(
+      z.object({
+        address: z.string().max(320),
+        name: z.string().max(200).optional(),
+        color: z.string().max(64).optional(),
+        signature: z.string().max(100_000).optional(),
+      }),
+    )
+    .max(100),
+};
+const optional = <T extends Record<string, z.ZodType>>(fields: T) =>
+  Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.optional()])) as {
+    [K in keyof T]: z.ZodOptional<T[K]>;
+  };
+const removable = <T extends Record<string, z.ZodType>>(fields: T) =>
+  Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.nullable().optional()])) as {
+    [K in keyof T]: z.ZodOptional<z.ZodNullable<T[K]>>;
+  };
 const mutation = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("agent.set"),
@@ -763,6 +768,28 @@ const mutation = z.discriminatedUnion("op", [
     removed: z.array(z.string().max(200)).max(20_000).optional(),
     imported: z.literal(true).optional(),
   }),
+  z.object({
+    op: z.literal("pref.set"),
+    name: z.string().regex(/^[a-zA-Z0-9:._-]{1,100}$/),
+    value: z.unknown(),
+    missing: z.literal(true).optional(),
+  }),
+  z.object({
+    op: z.literal("mailbox.add"),
+    mailbox: z.object({
+      ...optional(mailboxFields),
+      provider: mailboxFields.provider,
+      email: mailbox,
+      addedAt: timestamp,
+    }),
+  }),
+  z.object({
+    op: z.literal("mailbox.set"),
+    email: mailbox,
+    fields: z.object(removable(mailboxFields)).omit({ provider: true }),
+    missing: z.literal(true).optional(),
+  }),
+  z.object({ op: z.literal("mailbox.remove"), email: mailbox }),
 ]);
 
 authed.post(
@@ -864,7 +891,7 @@ async function notifyAgentDevices(env: Env, userId: string, pointer: AgentPointe
   if (!apns.configured(env)) return;
   const decision = await hub(env, userId).routeAgentPush(userId, pointer);
   if (decision !== "push") return;
-  await deliverAgentPush(env, userId, pointer);
+  await deliverAgentPush(env, userId, pointer, await hub(env, userId).notificationModes(userId));
 }
 
 /** A provider's push, sent on to the devices of everyone who linked the mailbox; `then` runs after, per user. */

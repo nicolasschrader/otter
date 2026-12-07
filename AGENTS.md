@@ -162,10 +162,11 @@ when a feature lands or goes.
   (`./demo-mailboxes`), which core's fake and demo draw from.
 - `apps/otter-server`: https://relay.otterware.app (and https://relay.mail.otterware.app, for clients from
   before the rename; `src/hosts.ts`), a Cloudflare Worker (Hono, better-auth,
-  Drizzle on D1, a Durable Object per user). Otter accounts, the Gmail accounts linked to them,
-  the account's preferences (core's `services/preferences.ts` syncs them), its agents and chats
-  (kept by the relay, whole, with a copy on each device that the app reads from: contracts'
-  `agent-sync.ts`, core's `services/agent-sync.ts`; agents need an Otter account), and realtime
+  Drizzle on D1, a Durable Object per user). Otter accounts, the mailboxes linked to them, the
+  account's store of everything that follows it to each device (its preferences, mailboxes,
+  agents and chats: kept by the relay, with a copy on each device that the app reads from:
+  contracts' `agent-sync.ts`, core's `services/agent-sync.ts`, `services/preferences.ts`,
+  `services/linked-accounts.ts`; agents need an Otter account), and realtime
   mail: Gmail → Pub/Sub → relay → WebSocket to each signed-in device. Opt-in background
   notifications use encrypted limited Gmail/Outlook grants (or an IMAP password) to verify
   unread arrivals and renew watches; APNs carries routing IDs and generic text, and the iPhone

@@ -1,152 +1,125 @@
-// Compare both account lists with the previous snapshot to distinguish remote additions from local removals.
+// The account's mailboxes are records in its store (agent-sync.ts): added, changed and removed
+// here as mutations, and followed once the copy has caught up. Apart from them, the relay links
+// each mailbox, with proof of its sign-in, for what it does itself (push, notifications).
 
-import type { ImapSettings } from "@otter/contracts";
-import type {
-  AliasPictures,
-  ListAccountsResponse,
-  PutAccountRequest,
-  RelayAccount,
-} from "@otter/contracts/relay";
+import { ACCOUNT_SERVICES, type ImapSettings, type ResourceKind } from "@otter/contracts";
+import { mailboxKey, type MailboxFields, type MailboxRecord } from "@otter/contracts/agent-sync";
+import type { ListAccountsResponse, PutAccountRequest } from "@otter/contracts/relay";
 
 import { logger } from "../logger.ts";
 import { broadcast } from "../ipc.ts";
+import { runs } from "../modules.ts";
 import * as accountStore from "./account-store.ts";
+import { keepsSendAsOnDevice, keepsSignatureOnDevice } from "./account-store.ts";
 import { platform } from "../platform.ts";
 import { isSignedIn } from "../providers/index.ts";
 import * as mailStore from "./mail-store.ts";
+import { entries, entry, mutate } from "./agent-sync.ts";
 import { getImapPassword, setAsideImapPassword } from "./imap-passwords.ts";
 import { getOtterUser, relayRequest, RelayError } from "./otter-account.ts";
-import { syncedAliasMailboxes, syncedSendAs, syncedSignature } from "./preferences.ts";
 import type { MailAccount } from "../types.ts";
 
-export type LocalAccount = Pick<
-  MailAccount,
-  | "email"
-  | "name"
-  | "picture"
-  | "displayName"
-  | "color"
-  | "customPicture"
-  | "aliasPictures"
-  | "imap"
-> & {
-  signedIn: boolean;
-};
-
-export type ReconcilePlan = {
-  link: string[];
-  unlink: string[];
-  add: RelayAccount[];
-  remove: string[];
-  update: RelayAccount[];
-  moved: string[];
-};
-
 const key = (email: string) => email.toLowerCase();
+
+/** The mailbox as the account has it: undefined if never added, null once removed. */
+export function recordOf(email: string): MailboxRecord | null | undefined {
+  return entry<MailboxRecord>(mailboxKey(email));
+}
+
+/** What every device of the account knows of the mailbox. */
+export function shared(account: MailAccount): MailboxFields {
+  const fields: MailboxFields = {
+    provider: account.provider ?? "gmail",
+    imap: account.imap,
+    // Every service named, unlike the account's absent: a record without any is from before.
+    services: account.services ?? [...ACCOUNT_SERVICES],
+    name: account.name,
+    // Outlook's photo is a data URL, only this device's to read.
+    picture: account.picture?.startsWith("data:") ? undefined : account.picture,
+    displayName: account.displayName,
+    color: account.color,
+    customPicture: account.customPicture,
+    aliasPictures: account.aliasPictures,
+    ...(keepsSignatureOnDevice(account) && { signature: account.signature }),
+    ...(keepsSendAsOnDevice(account) && {
+      sendAs: account.sendAs,
+      aliasMailboxes: account.aliasMailboxes,
+    }),
+  };
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  ) as MailboxFields;
+}
+
+/** The record's grant as the account keeps it: absent for every service. */
+const grantOf = (record: MailboxRecord): ResourceKind[] | undefined =>
+  record.services && ACCOUNT_SERVICES.every((s) => record.services!.includes(s))
+    ? undefined
+    : record.services;
+
+export function accountFromRecord(record: MailboxRecord): MailAccount {
+  const { addedAt: _, provider, name, services: __, ...fields } = record;
+  const services = grantOf(record);
+  return {
+    ...fields,
+    id: key(record.email),
+    name: name ?? record.email,
+    ...(provider !== "gmail" && { provider }),
+    ...(services && { services }),
+  };
+}
 
 const sameServers = (a: ImapSettings, b: ImapSettings) =>
   a.imap.host.toLowerCase() === b.imap.host.toLowerCase() &&
   a.smtp.host.toLowerCase() === b.smtp.host.toLowerCase();
 
-const samePictures = (a: AliasPictures | null | undefined, b: AliasPictures | null) => {
-  const entries = (p: AliasPictures | null | undefined) =>
-    JSON.stringify(Object.entries(p ?? {}).sort());
-  return entries(a) === entries(b);
-};
-
-export function planReconcile(
-  local: LocalAccount[],
-  remote: RelayAccount[],
-  snapshot: ReadonlySet<string>,
-): ReconcilePlan {
-  const plan: ReconcilePlan = { link: [], unlink: [], add: [], remove: [], update: [], moved: [] };
-  const localByKey = new Map(local.map((account) => [key(account.email), account]));
-  const remoteKeys = new Set(remote.map((account) => key(account.email)));
-
-  for (const account of remote) {
-    const here = localByKey.get(key(account.email));
-    if (!here) {
-      if (snapshot.has(key(account.email))) plan.unlink.push(account.email);
-      else plan.add.push(account);
-    } else {
-      // A signed-in Gmail or Outlook account refreshes its name and picture
-      // from Google or Microsoft itself; the relay's copy could be staler, so
-      // even an update for its label or color leaves them alone. A null one
-      // never blanks ours.
-      const fromGoogle = here.signedIn && !here.imap;
-      if (
-        (here.displayName ?? null) !== account.displayName ||
-        (here.color ?? null) !== account.color ||
-        // undefined: a relay from before pictures, which mustn't blank ours.
-        (account.customPicture !== undefined &&
-          (here.customPicture ?? null) !== account.customPicture) ||
-        (account.aliasPictures !== undefined &&
-          !samePictures(here.aliasPictures, account.aliasPictures)) ||
-        (!fromGoogle && account.name !== null && here.name !== account.name) ||
-        (!fromGoogle && account.picture !== null && (here.picture ?? null) !== account.picture)
-      ) {
-        plan.update.push(fromGoogle ? { ...account, name: null, picture: null } : account);
-      }
-      if (here.signedIn && here.imap && account.imap && !sameServers(here.imap, account.imap)) {
-        plan.moved.push(account.email);
-      }
-    }
+/** `here` with what the account has of it, but what this device's own sign-in keeps current. */
+export function followed(here: MailAccount, record: MailboxRecord, signedIn: boolean): MailAccount {
+  const next: MailAccount = { ...here };
+  const take = <K extends keyof MailAccount>(field: K, value: MailAccount[K] | undefined) => {
+    if (value === undefined) delete next[field];
+    else next[field] = value;
+  };
+  take("displayName", record.displayName);
+  take("color", record.color);
+  take("customPicture", record.customPicture);
+  take("aliasPictures", record.aliasPictures);
+  // A signed-in Gmail or Outlook account reads its name and picture from Google or Microsoft.
+  if (!signedIn || here.imap) {
+    if (record.name) next.name = record.name;
+    if (record.picture) next.picture = record.picture;
   }
-  for (const account of local) {
-    if (remoteKeys.has(key(account.email))) continue;
-    if (snapshot.has(key(account.email))) plan.remove.push(account.email);
-    else if (account.signedIn) plan.link.push(account.email);
+  if (keepsSignatureOnDevice(here)) take("signature", record.signature);
+  if (keepsSendAsOnDevice(here)) {
+    take("sendAs", record.sendAs);
+    take("aliasMailboxes", record.aliasMailboxes);
   }
-  return plan;
+  if (!signedIn) take("services", grantOf(record));
+  return next;
 }
 
-const SNAPSHOT_KEY = "otter:linkedAccounts";
+const LINKED_KEY = "otter:linkedAccounts";
 
-function readSnapshot(): Set<string> {
-  const saved = mailStore.getKv(SNAPSHOT_KEY);
-  if (!saved) return new Set();
+/** The mailboxes the relay has linked, as last heard. */
+export function linkedAccountIds(): Set<string> {
   try {
-    return new Set(JSON.parse(saved) as string[]);
+    return new Set(JSON.parse(mailStore.getKv(LINKED_KEY) || "[]") as string[]);
   } catch {
     return new Set();
   }
 }
 
-function writeSnapshot(emails: Iterable<string>): void {
-  mailStore.setKv(SNAPSHOT_KEY, JSON.stringify([...new Set([...emails].map(key))]));
+function writeLinked(emails: Iterable<string>): void {
+  mailStore.setKv(LINKED_KEY, JSON.stringify([...new Set([...emails].map(key))]));
 }
 
-export function clearLinkedSnapshot(): void {
-  mailStore.setKv(SNAPSHOT_KEY, "");
-}
-
-export function linkedAccountIds(): Set<string> {
-  return readSnapshot();
+export function forgetLinked(): void {
+  mailStore.setKv(LINKED_KEY, "");
 }
 
 const PROVIDERS = "?providers=gmail,imap,outlook";
 const accountRoute = (email: string) =>
   `/v1/accounts/${encodeURIComponent(key(email))}${PROVIDERS}`;
-
-const profile = (account: MailAccount) => ({
-  name: account.name,
-  // Outlook's photo is a data URL, too big for the relay and only this device's to read.
-  picture: account.picture?.startsWith("data:") ? null : (account.picture ?? null),
-  displayName: account.displayName ?? null,
-  color: account.color ?? null,
-  customPicture: account.customPicture ?? null,
-  aliasPictures: account.aliasPictures ?? null,
-});
-
-// This device may not have pulled the pictures another device chose: linking mustn't clear them.
-function linkProfile(account: MailAccount) {
-  const { customPicture, aliasPictures, ...rest } = profile(account);
-  return {
-    ...rest,
-    ...(customPicture ? { customPicture } : {}),
-    ...(aliasPictures ? { aliasPictures } : {}),
-  };
-}
 
 /**
  * What links an account: Gmail proves the sign-in with a Google ID token,
@@ -157,13 +130,10 @@ export async function linkRequest(
   account: MailAccount,
   idToken: (accountId: string) => Promise<string>,
 ): Promise<PutAccountRequest> {
-  if (account.provider === "imap") {
-    return { provider: "imap", imap: account.imap, ...linkProfile(account) };
-  }
-  if (account.provider === "outlook") {
-    return { provider: "outlook", idToken: await idToken(account.id), ...linkProfile(account) };
-  }
-  return { idToken: await idToken(account.id), ...linkProfile(account) };
+  if (account.provider === "imap") return { provider: "imap", imap: account.imap };
+  if (account.provider === "outlook")
+    return { provider: "outlook", idToken: await idToken(account.id) };
+  return { idToken: await idToken(account.id) };
 }
 
 async function link(account: MailAccount): Promise<void> {
@@ -175,137 +145,138 @@ async function link(account: MailAccount): Promise<void> {
   await relayRequest("PUT", accountRoute(account.email), body);
 }
 
-export function accountFromRelay(account: RelayAccount): MailAccount {
-  const imap = account.provider === "imap" && account.imap;
-  return {
-    id: account.email,
-    email: account.email,
-    name: account.name ?? account.email,
-    ...(imap
-      ? {
-          provider: "imap",
-          imap,
-          signature: syncedSignature(account.email),
-          sendAs: syncedSendAs(account.email),
-          aliasMailboxes: syncedAliasMailboxes(account.email),
-        }
-      : {}),
-    ...(account.provider === "outlook"
-      ? { provider: "outlook", signature: syncedSignature(account.email) }
-      : {}),
-    picture: account.picture ?? undefined,
-    displayName: account.displayName ?? undefined,
-    color: account.color ?? undefined,
-    customPicture: account.customPicture ?? undefined,
-    aliasPictures: account.aliasPictures ?? undefined,
-  };
-}
-
+/** Signed in to here, with or without an Otter account: the account has it once one signs in. */
 export async function accountAdded(account: MailAccount): Promise<void> {
+  const email = key(account.email);
+  await mutate([
+    { op: "mailbox.add", mailbox: { ...shared(account), email, addedAt: Date.now() } },
+  ]);
   if (!getOtterUser()) return;
   try {
     await link(account);
-    writeSnapshot([...readSnapshot(), account.email]);
+    writeLinked([...linkedAccountIds(), account.email]);
   } catch (err) {
     logger.failure("linked-accounts", `Couldn't link ${account.email}`, err);
   }
 }
 
 export async function accountRemoved(email: string): Promise<void> {
+  await mutate([{ op: "mailbox.remove", email: key(email) }]);
   if (!getOtterUser()) return;
   try {
     await relayRequest("DELETE", accountRoute(email));
-    const snapshot = readSnapshot();
-    snapshot.delete(key(email));
-    writeSnapshot(snapshot);
+    const linked = linkedAccountIds();
+    linked.delete(key(email));
+    writeLinked(linked);
   } catch (err) {
     logger.failure("linked-accounts", `Couldn't unlink ${email}`, err);
   }
 }
 
-export async function accountEdited(
+export function accountEdited(
   account: MailAccount,
-  fields: (keyof ReturnType<typeof profile>)[],
+  fields: (keyof MailboxFields)[],
 ): Promise<void> {
-  if (!getOtterUser() || !readSnapshot().has(key(account.email))) return;
-  const all = profile(account);
-  const edited = Object.fromEntries(fields.map((field) => [field, all[field]]));
-  await relayRequest("PUT", accountRoute(account.email), edited).catch((err: unknown) => {
-    logger.failure("linked-accounts", `Couldn't update ${account.email}`, err);
-  });
+  const all = shared(account);
+  return mutate([
+    {
+      op: "mailbox.set",
+      email: key(account.email),
+      fields: Object.fromEntries(fields.map((field) => [field, all[field] ?? null])),
+    },
+  ]);
 }
 
-export async function reconcileAccounts(
-  removeLocal: (accountId: string) => Promise<void>,
-): Promise<void> {
+/**
+ * Links the mailboxes signed in to here that the relay doesn't have yet (added before the Otter
+ * account, or a link that failed), and unlinks those the account removed.
+ */
+export async function linkMailboxes(): Promise<void> {
   if (!getOtterUser()) return;
-  const { accounts: remote } = await relayRequest<ListAccountsResponse>(
-    "GET",
-    `/v1/accounts${PROVIDERS}`,
-  );
-  const localAccounts = await accountStore.listAccounts();
-  const byKey = new Map(localAccounts.map((account) => [key(account.email), account]));
-  const plan = planReconcile(
-    localAccounts.map((account) => ({
-      ...account,
-      signedIn: isSignedIn(account),
-    })),
-    remote,
-    readSnapshot(),
-  );
-
-  const linked = new Set(remote.map((account) => key(account.email)));
-  for (const email of plan.unlink) {
-    await relayRequest("DELETE", accountRoute(email));
-    linked.delete(key(email));
-  }
-  for (const email of plan.link) {
+  const { accounts } = await relayRequest<ListAccountsResponse>("GET", `/v1/accounts${PROVIDERS}`);
+  const linked = new Set(accounts.map((account) => key(account.email)));
+  for (const account of await accountStore.listAccounts()) {
+    if (linked.has(key(account.email)) || !isSignedIn(account)) continue;
+    if (recordOf(account.email) === null) continue;
     try {
-      await link(byKey.get(key(email))!);
-      linked.add(key(email));
+      await link(account);
+      linked.add(key(account.email));
     } catch (err) {
       if (err instanceof RelayError && err.status === 401) throw err;
-      logger.failure("linked-accounts", `Couldn't link ${email}`, err);
+      logger.failure("linked-accounts", `Couldn't link ${account.email}`, err);
     }
   }
-  for (const account of plan.add) {
-    if (account.provider === "imap" && !account.imap) continue;
-    await accountStore.addAccount(accountFromRelay(account));
+  for (const email of linked) {
+    if (recordOf(email) !== null) continue;
+    await relayRequest("DELETE", accountRoute(email));
+    linked.delete(email);
   }
-  for (const email of plan.remove) {
-    await removeLocal(byKey.get(key(email))!.id);
-  }
-  for (const account of plan.update) {
-    await accountStore.updateAccount(byKey.get(key(account.email))!.id, {
-      name: account.name ?? undefined,
-      picture: account.picture ?? undefined,
-      displayName: account.displayName ?? "",
-      color: account.color ?? "",
-      customPicture:
-        account.customPicture === undefined ? undefined : (account.customPicture ?? ""),
-      aliasPictures:
-        account.aliasPictures === undefined ? undefined : (account.aliasPictures ?? {}),
-    });
-  }
-  for (const email of plan.moved) {
-    const here = byKey.get(key(email))!;
-    const password = getImapPassword(here.id);
-    if (password) {
-      setAsideImapPassword(here.id, password, "the Otter account lists other servers for it");
-    }
-  }
-  writeSnapshot(linked);
+  writeLinked(linked);
+}
 
-  const changed = plan.add.length + plan.remove.length + plan.update.length > 0;
-  if (changed) broadcast("gmail:accounts-changed");
-  if (Object.values(plan).some((list) => list.length > 0)) {
-    logger.info("linked-accounts", "Reconciled", {
-      linked: plan.link.length,
-      unlinked: plan.unlink.length,
-      added: plan.add.length,
-      removed: plan.remove.length,
-      updated: plan.update.length,
-      moved: plan.moved.length,
-    });
-  }
+let following: Promise<void> = Promise.resolve();
+
+/**
+ * Makes this device's mailboxes the account's: adds those added elsewhere (signed out here),
+ * removes those removed, takes their changes, and gives the account those only this device has.
+ */
+export function followMailboxes(removeLocal: (accountId: string) => Promise<void>): Promise<void> {
+  following = following
+    .then(async () => {
+      if (!getOtterUser() || !runs("mail")) return;
+      const accounts = await accountStore.listAccounts();
+      const here = new Set(accounts.map((account) => key(account.email)));
+      let changed = false;
+      const records = entries<MailboxRecord>("mailbox/")
+        .map(({ value }) => value)
+        .sort((a, b) => a.addedAt - b.addedAt);
+      for (const record of records) {
+        if (here.has(key(record.email)) || (record.provider === "imap" && !record.imap)) continue;
+        await accountStore.addAccount(accountFromRecord(record));
+        changed = true;
+      }
+      const missing: MailAccount[] = [];
+      const granted: MailAccount[] = [];
+      for (const account of accounts) {
+        const record = recordOf(account.email);
+        const signedIn = isSignedIn(account);
+        if (record === null) {
+          await removeLocal(account.id);
+          changed = true;
+          continue;
+        }
+        if (record === undefined) {
+          if (signedIn) missing.push(account);
+          continue;
+        }
+        // Records from before grants were synced say every service: a sign-in here knows better.
+        if (signedIn && account.services && !record.services) granted.push(account);
+        if (signedIn && account.imap && record.imap && !sameServers(account.imap, record.imap)) {
+          const password = getImapPassword(account.id);
+          if (password)
+            setAsideImapPassword(
+              account.id,
+              password,
+              "the Otter account lists other servers for it",
+            );
+        }
+        if (await accountStore.editAccount(account.id, (a) => followed(a, record, signedIn)))
+          changed = true;
+      }
+      if (changed) broadcast("gmail:accounts-changed");
+      for (const account of missing) await accountAdded(account);
+      // Only while the account still has no grant for it: a sign-in elsewhere since knows better.
+      await mutate(
+        granted.map((account) => ({
+          op: "mailbox.set",
+          email: key(account.email),
+          fields: { services: account.services },
+          missing: true,
+        })),
+      );
+    })
+    .catch((err: unknown) =>
+      logger.failure("linked-accounts", "Couldn't follow the account's mailboxes", err),
+    );
+  return following;
 }

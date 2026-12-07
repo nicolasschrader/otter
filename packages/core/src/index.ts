@@ -27,7 +27,12 @@ import {
 import { keepDeviceId, restoreAgentOutbox } from "./services/agent-sync.ts";
 import { getOtterUser, loadOtterAccount } from "./services/otter-account.ts";
 import { importLocalAgentData } from "./services/agent/local-import.ts";
-import { getUiPreferences, preferenceChanged, setUiPreference } from "./services/preferences.ts";
+import {
+  getUiPreferences,
+  keybindingsChanged,
+  setUiPreference,
+  settingsChanged,
+} from "./services/preferences.ts";
 import { getSettings, onSettingsChanged } from "./services/settings-store.ts";
 import { refreshProfiles } from "./services/google-profile.ts";
 import { startCalendarReminders } from "./services/calendar-reminders.ts";
@@ -96,14 +101,13 @@ export async function startCore(
     await setUiPreference(key, value);
   });
   onSettingsChanged((settings, patch) => {
-    preferenceChanged("settings");
-    if (patch.usageAnalytics !== undefined) preferenceChanged("usage");
+    void settingsChanged(patch);
     broadcast("settings:changed", settings);
   });
   handle("keybindings:write", async (params: unknown) => {
     const result = await writeKeybindings((params as { rules?: unknown } | undefined)?.rules);
     broadcast("keybindings:updated");
-    preferenceChanged("keybindings");
+    await keybindingsChanged();
     return result;
   });
 

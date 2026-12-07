@@ -1,11 +1,11 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle, type DrizzleD1Database } from "drizzle-orm/d1";
 import type { MailProviderKind } from "@otter/contracts/mail";
-import type { Preferences, RelayAccount } from "@otter/contracts/relay";
+import type { RelayAccount } from "@otter/contracts/relay";
 
 import * as schema from "./schema.ts";
 
-const { linkedAccounts, preferences } = schema;
+const { linkedAccounts } = schema;
 
 export type Db = DrizzleD1Database<typeof schema>;
 
@@ -39,6 +39,8 @@ const accountFields = {
   email: linkedAccounts.email,
   provider: linkedAccounts.provider,
   imap: linkedAccounts.imap,
+  // Only for builds from before mailboxes were records in the account's store, which read and
+  // write them here and would clear their own copies without them. Dropped with the columns.
   name: linkedAccounts.name,
   picture: linkedAccounts.picture,
   displayName: linkedAccounts.displayName,
@@ -83,7 +85,9 @@ export async function linkedProvider(
   return row?.provider ?? null;
 }
 
-export type AccountPatch = Partial<Omit<RelayAccount, "email">>;
+export type AccountPatch = Partial<
+  Omit<typeof linkedAccounts.$inferInsert, "userId" | "email" | "linkedAt">
+>;
 
 export async function putAccount(
   db: Db,
@@ -136,38 +140,4 @@ export async function usersWithMailbox(
     .from(linkedAccounts)
     .where(and(eq(linkedAccounts.email, email), eq(linkedAccounts.provider, provider)));
   return rows.map((row) => row.userId);
-}
-
-export async function getPreferences(db: Db, userId: string): Promise<{ data: Preferences }> {
-  const row = await db.query.preferences.findFirst({ where: eq(preferences.userId, userId) });
-  return { data: row ? (JSON.parse(row.data) as Preferences) : {} };
-}
-
-/**
- * Replaces the given sections (the others stay) in one statement: devices writing at once can't
- * lose each other's sections. False (nothing written) when the result would exceed `maxBytes`.
- */
-export async function putPreferences(
-  db: Db,
-  userId: string,
-  sections: Preferences,
-  maxBytes: number,
-): Promise<boolean> {
-  const fresh = JSON.stringify(sections);
-  if (fresh.length > maxBytes) return false;
-  const merged = Object.entries(sections).reduce(
-    (data, [name, value]) =>
-      sql`json_set(${data}, ${`$."${name}"`}, json(${JSON.stringify(value)}))`,
-    sql`${preferences.data}`,
-  );
-  const result = await db
-    .insert(preferences)
-    .values({ userId, data: fresh })
-    .onConflictDoUpdate({
-      target: preferences.userId,
-      set: { data: merged, updatedAt: new Date() },
-      setWhere: sql`length(${merged}) <= ${maxBytes}`,
-    })
-    .run();
-  return result.meta.changes > 0;
 }
