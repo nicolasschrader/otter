@@ -192,7 +192,12 @@ export interface MailProvider {
   /** Resolves a message's current id when moves change ids (IMAP). */
   currentMessageId?(accountId: string, messageId: string): string;
   getSummaries(accountId: string, messageIds: string[]): Promise<MessageSummary[]>;
-  getMessage(accountId: string, messageId: string, opened?: Opened): Promise<MessageDetail>;
+  getMessage(
+    accountId: string,
+    messageId: string,
+    opened?: Opened,
+    lane?: Lane,
+  ): Promise<MessageDetail>;
   getThread?(accountId: string, threadId: string): Promise<MessageDetail[]>;
   /** Where the conversation opens in the provider's own web app; absent: it has none (IMAP). */
   webLink?(accountId: string, threadId: string, messageId: string): Promise<string | null>;

@@ -3,7 +3,7 @@ import { ARCHIVE_LABEL_ID, SNOOZED_LABEL_ID } from "@otter/contracts";
 import { throwIfAborted } from "../../pool.ts";
 import * as store from "../../services/mail-store.ts";
 import type { MailLabel } from "../../types.ts";
-import type { Opened } from "../provider.ts";
+import type { Lane, Opened } from "../provider.ts";
 import { graph, graphAll, graphBatch, isAccessDenied, ok } from "./graph.ts";
 
 export const FOLDER_PREFIX = "folder:";
@@ -130,11 +130,15 @@ function lastListed(accountId: string, mailbox: Mailbox | null, parent: string):
 
 const recoverableRetry = new Map<string, number>();
 
-export async function readMailbox(accountId: string, opened?: Opened): Promise<Mailbox> {
+export async function readMailbox(
+  accountId: string,
+  opened?: Opened,
+  lane?: Lane,
+): Promise<Mailbox> {
   const previous = mailboxOf(accountId);
   const known = previous?.wellKnown;
   const wellKnown: Mailbox["wellKnown"] = {};
-  const init = opened ? { opened } : undefined;
+  const init = opened || lane ? { opened, lane } : undefined;
   let triedRecoverable = false;
   if (known?.inbox) {
     Object.assign(wellKnown, known);
@@ -293,9 +297,10 @@ export async function stillInMailbox(
   accountId: string,
   folderId: string | undefined,
   opened?: Opened,
+  lane?: Lane,
 ) {
   if (inMailbox(accountId, folderId)) return true;
-  await readMailbox(accountId, opened);
+  await readMailbox(accountId, opened, lane);
   return inMailbox(accountId, folderId);
 }
 

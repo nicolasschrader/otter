@@ -221,6 +221,40 @@ describe("Graph's requests in flight", () => {
     for (const p of pending) p.answer();
     await Promise.all(allFour);
   });
+
+  it("honors explicit lane: 'prefetch' even without AsyncContext (Web Worker) so a foreground open keeps a free slot", async () => {
+    setPlatform({
+      microsoft: { getAccessToken: async () => "token" },
+      asyncContext: () => ({
+        run: (_v: unknown, fn: () => unknown) => fn(),
+        get: () => undefined,
+      }),
+    } as unknown as Platform);
+
+    const prefetches = Array.from({ length: 4 }, (_, i) =>
+      graph(ME, `/prefetch/${i}`, { lane: "prefetch" }),
+    );
+    await settle();
+    expect(pending.map((p) => p.path)).toEqual([
+      "/v1.0/prefetch/0",
+      "/v1.0/prefetch/1",
+      "/v1.0/prefetch/2",
+    ]);
+
+    const opened = graph(ME, "/me/messages/clicked", {
+      opened: { signal: new AbortController().signal, mark: () => {} },
+    });
+    await settle();
+    expect(pending.at(-1)?.path).toBe("/v1.0/me/messages/clicked");
+    pending.pop()!.answer();
+    await opened;
+
+    while (pending.length) {
+      pending.shift()!.answer();
+      await settle();
+    }
+    await Promise.all(prefetches);
+  });
 });
 
 describe("errorKind", () => {

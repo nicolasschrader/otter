@@ -10,7 +10,10 @@ const provider = {
   kind: "gmail",
   background: vi.fn((_lane: Lane, fn: () => Promise<unknown>) => fn()),
   currentMessageId: vi.fn<(accountId: string, id: string) => string>((_accountId, id) => id),
-  getMessage: vi.fn<(accountId: string, id: string, opened?: Opened) => Promise<MessageDetail>>(),
+  getMessage:
+    vi.fn<
+      (accountId: string, id: string, opened?: Opened, lane?: Lane) => Promise<MessageDetail>
+    >(),
   errorKind: (err: unknown) =>
     err instanceof Error && err.message === "gone" ? ("notFound" as const) : null,
 };
@@ -115,7 +118,7 @@ describe("opening a message", () => {
     expect(provider.background).toHaveBeenCalledTimes(1);
     expect(provider.background).toHaveBeenCalledWith("prefetch", expect.any(Function));
     expect(provider.getMessage).toHaveBeenCalledTimes(1);
-    expect(provider.getMessage).toHaveBeenNthCalledWith(1, ME, "m5");
+    expect(provider.getMessage).toHaveBeenNthCalledWith(1, ME, "m5", undefined, "prefetch");
 
     // An explicit open for the same message starts an "opened" read immediately instead of waiting behind prefetch.
     const explicit = openMessage(ME, "m5");
@@ -129,8 +132,35 @@ describe("opening a message", () => {
     finishOpen(detail("m5"));
     expect(await explicit).toEqual(detail("m5"));
 
+    // The superseded prefetch drops its late result rather than overwriting newer state.
     finishPrefetch(detail("m5"));
-    expect(await Promise.all([prefetch1, prefetch2])).toEqual([detail("m5"), detail("m5")]);
+    expect(await Promise.all([prefetch1, prefetch2])).toEqual([null, null]);
+  });
+
+  it("drops a late prefetch response so it cannot resurrect a message an explicit open confirmed deleted", async () => {
+    let finishPrefetch!: (d: MessageDetail) => void;
+    provider.getMessage
+      .mockReturnValueOnce(new Promise((resolve) => (finishPrefetch = resolve)))
+      .mockRejectedValueOnce(new Error("gone"));
+    const prefetch = openMessage(ME, "m-deleted", { prefetch: true });
+    const explicit = openMessage(ME, "m-deleted");
+    expect(await explicit).toBeNull();
+    expect(forgetMessage).toHaveBeenCalledWith(ME, "m-deleted");
+
+    finishPrefetch(detail("m-deleted"));
+    expect(await prefetch).toBeNull();
+    expect(cached.has("m-deleted")).toBe(false);
+  });
+
+  it("skips speculative hover prefetch on IMAP so clicks never stall behind a single-connection fetch", async () => {
+    const prevKind = provider.kind;
+    (provider as { kind: string }).kind = "imap";
+    try {
+      expect(await openMessage(ME, "m-imap", { prefetch: true })).toBeNull();
+      expect(provider.getMessage).not.toHaveBeenCalled();
+    } finally {
+      (provider as { kind: string }).kind = prevKind;
+    }
   });
 
   it("reuses an in-flight explicit open when a prefetch arrives for the same message", async () => {

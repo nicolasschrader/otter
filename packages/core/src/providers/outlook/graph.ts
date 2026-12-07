@@ -122,11 +122,12 @@ async function takeSlot(
   accountId: string,
   opened: boolean,
   signal?: AbortSignal,
+  explicitLane?: Lane,
 ): Promise<() => void> {
   throwIfAborted(signal);
   let s = slots.get(accountId);
   if (!s) slots.set(accountId, (s = { inFlight: 0, waiting: [] }));
-  const lane = tier().get();
+  const lane = explicitLane ?? tier().get();
   const rank = opened ? RANK.opened : lane ? RANK[lane] : RANK.user;
   if (!opened && lane && isCoolingDown(accountId)) {
     await sleepAbortable((cooldownUntil.get(accountId) ?? 0) - Date.now(), signal);
@@ -180,6 +181,7 @@ export type GraphInit = {
   once?: boolean;
   opened?: Opened;
   signal?: AbortSignal;
+  lane?: Lane;
 };
 
 const IMMUTABLE_IDS = 'IdType="ImmutableId"';
@@ -198,8 +200,8 @@ async function request<T>(
   const { opened } = init;
   const signal = opened?.signal ?? init.signal;
   throwIfAborted(signal);
-  const background = tier().get() !== undefined;
-  const release = await takeSlot(accountId, opened !== undefined, signal);
+  const background = (init.lane ?? tier().get()) !== undefined;
+  const release = await takeSlot(accountId, opened !== undefined, signal, init.lane);
   let timeout: ReturnType<typeof requestTimeout> | undefined;
   try {
     let response: Response;
@@ -341,7 +343,7 @@ const BATCH_SIZE = 20;
 export async function graphBatch(
   accountId: string,
   requests: BatchRequest[],
-  init: Pick<GraphInit, "opened" | "signal"> = {},
+  init: Pick<GraphInit, "opened" | "signal" | "lane"> = {},
 ): Promise<BatchResponse[]> {
   const signal = init.opened?.signal ?? init.signal;
   const results: BatchResponse[] = Array.from({ length: requests.length });
@@ -362,6 +364,7 @@ export async function graphBatch(
         method: "POST",
         opened: init.opened,
         signal: init.signal,
+        lane: init.lane,
         body: {
           requests: pending.map(({ index, request }) => ({
             id: String(index),
