@@ -123,7 +123,7 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
   let seq = 0;
   let disposed = false;
   let inFlightId: string | null = null;
-  let initialClaimedId: string | null = null;
+  let initialClaimed: { id: string; token: number; failed: boolean } | null = null;
   let lastFailed: NotificationTapInput | null = null;
 
   const isCurrent = (token: number) => !disposed && token === seq;
@@ -134,16 +134,17 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
     if ((push && push.userId !== deps.userId) || (!push && !local)) return false;
 
     if (inFlightId === input.id) return false;
-    if (!input.fromInitial && initialClaimedId === input.id) {
-      initialClaimedId = null;
-      return false;
+    if (!input.fromInitial && initialClaimed?.id === input.id) {
+      const retryableFailure = initialClaimed.failed && initialClaimed.token === seq;
+      initialClaimed = null;
+      if (!retryableFailure) return false;
     }
-    if (input.fromInitial) initialClaimedId = input.id;
 
     // Clear before async work so an effect re-run mid-await cannot replay this tap.
     deps.clearLastResponse();
 
     const token = ++seq;
+    if (input.fromInitial) initialClaimed = { id: input.id, token, failed: false };
     const tap = String(token);
     inFlightId = input.id;
     lastFailed = null;
@@ -280,12 +281,13 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
       return true;
     } finally {
       if (inFlightId === input.id) inFlightId = null;
-      if (!succeeded && isCurrent(token) && initialClaimedId === input.id) initialClaimedId = null;
+      if (!succeeded && initialClaimed?.token === token) initialClaimed.failed = true;
     }
   }
 
   function retry(): Promise<boolean> {
     if (disposed || !lastFailed) return Promise.resolve(false);
+    if (initialClaimed?.id === lastFailed.id) initialClaimed = null;
     return handle(lastFailed);
   }
 

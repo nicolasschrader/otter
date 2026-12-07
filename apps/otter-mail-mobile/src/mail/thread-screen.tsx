@@ -507,9 +507,10 @@ function Conversation({
                   },
                 ]}
               >
-                <Text size="sm" color="mutedForeground">
-                  That message is no longer in this conversation.
+                <Text size="sm" color="mutedForeground" style={{ flex: 1 }}>
+                  The notified message isn&apos;t in this conversation yet.
                 </Text>
+                <Button title="Try again" size="sm" onPress={() => void result.refetch()} />
               </View>
             ) : null}
             <Text
@@ -677,6 +678,9 @@ const styles = StyleSheet.create({
   mailboxDot: { width: 7, height: 7, borderRadius: 4 },
   label: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 9, overflow: "hidden" },
   missingNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     marginHorizontal: 20,
     marginBottom: 4,
     paddingHorizontal: 12,
