@@ -10,6 +10,7 @@ vi.mock("../../../packages/core/src/platform.ts", () => ({
 const account = vi.hoisted(() => ({ user: { id: "u1" } as unknown }));
 vi.mock("../../../packages/core/src/services/otter-account.ts", () => ({
   getOtterUser: () => account.user,
+  onOtterAccountChange: () => {},
 }));
 const channels = vi.hoisted(() => ({
   made: [] as string[],
