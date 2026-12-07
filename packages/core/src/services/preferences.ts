@@ -6,7 +6,7 @@ import { prefKey } from "@otter/contracts/agent-sync";
 import { broadcast } from "../ipc.ts";
 import { readJson, writeJson } from "../json-file.ts";
 import { logger } from "../logger.ts";
-import { runs } from "../modules.ts";
+import { followUiPreferences, runs } from "../modules.ts";
 import { platform, type Platform } from "../platform.ts";
 import { entries, entry, mutate, onArrived, syncAgentData } from "./agent-sync.ts";
 import { readKeybindings, writeKeybindings } from "./keybindings-store.ts";
@@ -26,6 +26,7 @@ export async function getUiPreferences(initialize = false): Promise<UiPreference
   if (!cached) {
     cached = (await readJson<UiPreferences>(UI_FILE)) ?? {};
     uiCache.set(p, cached);
+    followUiPreferences(cached);
   }
   // A new browser has no palette yet. Sync before its first render instead of
   // waiting for the event stream; returning browsers keep the local fast path.
@@ -52,6 +53,7 @@ export function onUiPreferencesChanged(listener: (ui: UiPreferences) => void): (
 
 async function writeUiPreferences(ui: UiPreferences): Promise<void> {
   uiCache.set(platform(), ui);
+  followUiPreferences(ui);
   await writeJson(UI_FILE, ui);
   for (const listener of uiListeners) listener(ui);
   if (runs("mail")) {

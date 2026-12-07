@@ -9,7 +9,7 @@
 
 import { readJson, writeJson } from "../../../json-file.ts";
 import { logger } from "../../../logger.ts";
-import { runs } from "../../../modules.ts";
+import { isUserModuleEnabled, runs } from "../../../modules.ts";
 import { turnChat } from "../turn-chats.ts";
 import type { ApprovalDecision, ApprovalRequest } from "../types.ts";
 import { browserTools, hasBrowser } from "./browser.ts";
@@ -31,16 +31,21 @@ export function toolTitle(name: string): string | undefined {
   return TOOLS.find((t) => t.name === name)?.title;
 }
 
-/** Mail's tools (views are mail's too) and the calendar's go with their modules; the browser's with an app that has one. */
+const hasMail = () => runs("mail") && isUserModuleEnabled("mail");
+const hasCalendar = () => runs("calendar") && isUserModuleEnabled("calendar");
+const hasBrowserModule = () => hasBrowser() && isUserModuleEnabled("browser");
+
+/** Mail's tools (views are mail's too) and the calendar's go with their modules, as the user has them on; the browser's with an app that has one. */
 function available(tool: AgentTool): boolean {
-  if (calendarTools.includes(tool)) return runs("calendar");
-  if (browserTools.includes(tool)) return hasBrowser();
-  return runs("mail") || themeTools.includes(tool);
+  if (themeTools.includes(tool)) return true;
+  if (calendarTools.includes(tool)) return hasCalendar();
+  if (browserTools.includes(tool)) return hasBrowserModule();
+  return hasMail();
 }
 
 /** This device has tools to lend an agent elsewhere (an OpenClaw gateway's): mail, calendars or a browser. */
 export function hostsTools(): boolean {
-  return runs("mail") || runs("calendar") || hasBrowser();
+  return hasMail() || hasCalendar() || hasBrowserModule();
 }
 
 /** The tools a caller can use: attachments need files on the device, and its access may leave out changes. */

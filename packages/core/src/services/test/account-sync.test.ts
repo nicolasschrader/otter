@@ -71,7 +71,7 @@ vi.mock("../otter-account.ts", () => ({
     return null;
   },
 }));
-vi.mock("../../modules.ts", () => ({ runs: () => true }));
+vi.mock("../../modules.ts", () => ({ runs: () => true, followUiPreferences: () => {} }));
 vi.mock("../mail-sync.ts", () => ({
   configureAutoSync: () => {},
   followMailboxArrangement: () => {},

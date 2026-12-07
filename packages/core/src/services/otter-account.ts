@@ -11,8 +11,59 @@ const PENDING_SIGN_OUTS_SECRET = "otter-pending-sign-outs";
 
 export const OTTER_SIGNED_OUT_MESSAGE = "Not signed in to Otter.";
 
-let session: { token: string | null; user: RelayUser } | null = null;
+type Session = {
+  token: string | null;
+  user: RelayUser;
+  /** What the relay's `/v1/me` last said the account sets: lab overrides and entitlements. */
+  flags?: Record<string, boolean | string>;
+  entitlements?: string[];
+};
+
+let session: Session | null = null;
 const listeners = new Set<() => void>();
+const flagListeners = new Set<() => void>();
+
+export function onOtterAccountFlagsChange(listener: () => void): void {
+  flagListeners.add(listener);
+}
+
+const NO_ENTITLEMENTS: ReadonlySet<string> = new Set();
+let entitlementSet: { from: string[] | undefined; set: ReadonlySet<string> } = {
+  from: undefined,
+  set: NO_ENTITLEMENTS,
+};
+
+export function getOtterAccountFlags(): {
+  flags: Record<string, boolean | string>;
+  entitlements: ReadonlySet<string>;
+} {
+  const from = session?.entitlements;
+  if (entitlementSet.from !== from) entitlementSet = { from, set: new Set(from ?? []) };
+  return { flags: session?.flags ?? {}, entitlements: entitlementSet.set };
+}
+
+const fromMe = ({ user, flags, entitlements }: MeResponse) => ({ user, flags, entitlements });
+
+/** Keeps what `/v1/me` answered for the signed-in account's flags and entitlements. */
+export async function followMe(me: MeResponse): Promise<void> {
+  const current = session;
+  if (!current || current.user.id !== me.user.id) return;
+  if (
+    JSON.stringify([current.flags, current.entitlements]) ===
+    JSON.stringify([me.flags, me.entitlements])
+  )
+    return;
+  session = { ...current, flags: me.flags, entitlements: me.entitlements };
+  if (!usesCookie()) await platform().secrets.set(SESSION_SECRET, JSON.stringify(session));
+  for (const listener of flagListeners) listener();
+}
+
+/** Asks the relay what it sets for the account now. */
+export async function refreshOtterAccount(): Promise<MeResponse> {
+  const me = await relayRequest<MeResponse>("GET", "/v1/me");
+  await followMe(me);
+  return me;
+}
 
 export function onOtterAccountChange(listener: () => void): void {
   listeners.add(listener);
@@ -46,21 +97,20 @@ async function setSession(next: typeof session): Promise<void> {
 export async function loadOtterAccount(): Promise<void> {
   try {
     if (usesCookie()) {
-      const { user } = await request<MeResponse>("GET", "/v1/me");
-      session = { token: null, user };
+      session = { token: null, ...fromMe(await request<MeResponse>("GET", "/v1/me")) };
     } else {
       const saved = await platform().secrets.get(SESSION_SECRET);
       if (saved && platform().kind === "mobile" && !saved.startsWith("{")) {
         // Swift Otter Agents stored only the bearer token. Look up its account before rewriting it.
         try {
-          const { user } = await request<MeResponse>("GET", "/v1/me", { token: saved });
-          await setSession({ token: saved, user });
+          const me = await request<MeResponse>("GET", "/v1/me", { token: saved });
+          await setSession({ token: saved, ...fromMe(me) });
         } catch (error) {
           if (error instanceof RelayError && error.status === 401) await setSession(null);
           else throw error;
         }
       } else {
-        session = saved ? (JSON.parse(saved) as { token: string; user: RelayUser }) : null;
+        session = saved ? (JSON.parse(saved) as Session) : null;
       }
     }
   } catch {
@@ -196,9 +246,9 @@ export async function signIn(idToken: string): Promise<RelayUser> {
 }
 
 export async function signInWithSession(token: string): Promise<RelayUser> {
-  const { user } = await request<MeResponse>("GET", "/v1/me", { token });
-  await setSession({ token, user });
-  return user;
+  const me = await request<MeResponse>("GET", "/v1/me", { token });
+  await setSession({ token, ...fromMe(me) });
+  return me.user;
 }
 
 export async function clearOtterSession(): Promise<void> {
