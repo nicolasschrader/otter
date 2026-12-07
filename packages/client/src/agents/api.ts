@@ -192,6 +192,32 @@ export type AgentChannel = {
   lastUsedAt: number | null;
 };
 
+export type BrowserView =
+  | {
+      targetId: string;
+      url: string | null;
+      page?: string;
+      profile?: string;
+      unsupported?: undefined;
+      pending?: undefined;
+    }
+  | {
+      targetId?: undefined;
+      url: null;
+      page?: string;
+      profile?: string;
+      unsupported: string;
+      pending?: undefined;
+    }
+  | {
+      targetId?: undefined;
+      url: null;
+      page?: string;
+      profile?: string;
+      unsupported?: undefined;
+      pending: true;
+    };
+
 export const agentApi = {
   providers: (): Promise<ProvidersState> => ipc("agent:providers"),
 
@@ -378,8 +404,7 @@ export const agentApi = {
     provider: ProviderKind,
     sessionId: string,
     request: { width: number; height: number; except?: string },
-  ): Promise<{ targetId: string; url: string | null; page?: string; profile?: string } | null> =>
-    ipc("agent:browserView", { provider, sessionId, ...request }),
+  ): Promise<BrowserView | null> => ipc("agent:browserView", { provider, sessionId, ...request }),
 
   browserInput: (
     provider: ProviderKind,

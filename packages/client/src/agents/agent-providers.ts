@@ -22,14 +22,30 @@ export function useAgentProviders() {
   });
 }
 
-/** The agent a chat runs on: its own once it has started, else the one new chats start with. */
-export function useChatProvider(chat: { provider: AgentId; turns: unknown[] } | undefined) {
-  const state = useAgentProviders().data;
+/** The agent a chat runs on: its own once it has started or is bound to a session, else the one new chats start with. */
+export function resolveChatProvider(
+  state: ProvidersState | undefined,
+  chat:
+    | { provider: AgentId; turns: unknown[]; sessionId?: string | null; loaded?: boolean }
+    | undefined,
+) {
   const selectedId = state?.selected ?? null;
-  const id: AgentId | null = chat && chat.turns.length > 0 ? chat.provider : selectedId;
+  const hasOwnAgent = Boolean(
+    chat && (chat.turns.length > 0 || Boolean(chat.sessionId) || chat.loaded === false),
+  );
+  const id: AgentId | null = hasOwnAgent ? chat!.provider || null : selectedId;
   const provider = state?.providers.find((p) => p.id === id);
   const name = provider?.name ?? state?.others.find((o) => o.id === id)?.name ?? "Agent";
   return { state, selectedId, id, provider, name, usable: isProviderUsable(provider) };
+}
+
+/** The agent a chat runs on: its own once it has started or is bound to a session, else the one new chats start with. */
+export function useChatProvider(
+  chat:
+    | { provider: AgentId; turns: unknown[]; sessionId?: string | null; loaded?: boolean }
+    | undefined,
+) {
+  return resolveChatProvider(useAgentProviders().data, chat);
 }
 
 export type ChatProvider = ReturnType<typeof useChatProvider>;

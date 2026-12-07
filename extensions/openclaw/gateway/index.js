@@ -301,6 +301,7 @@ export default defineChannelPluginEntry({
       const result = await dispatchGatewayMethod("browser.request", {
         method,
         path,
+        target: "host",
         ...(query ? { query } : {}),
         ...(body ? { body } : {}),
       });

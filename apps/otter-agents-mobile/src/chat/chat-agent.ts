@@ -13,7 +13,7 @@ export function useChatAgent(chatId: string) {
   const convo = useChats((s) => s.conversations.find((c) => c.id === chatId));
   const chat = useChatProvider(convo);
   const traits = agentTraits(chat.provider?.kind);
-  const blank = !convo || convo.turns.length === 0;
+  const blank = !convo || (convo.turns.length === 0 && !convo.sessionId && convo.loaded !== false);
   const gatewayAgent = pickedAgent(
     chat.provider,
     blank ? null : openClawAgentId(convo.sessionId),

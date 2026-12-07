@@ -7,6 +7,7 @@ import { Pressable, View } from "react-native";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
 import { useChatMenu, type ChatMenuEntry } from "../chats/chat-menu.ts";
+import { useHasBrowser } from "./browser-source.ts";
 import { useChatAgent } from "./chat-agent.ts";
 
 /** WhatsApp's header: the chat's name, and what the agent is doing as "online" or "typing…" would be. Tap for details. */
@@ -36,6 +37,10 @@ export function ChatHeader({
         .join(" · ");
   const details = () => {
     if (!blank) router.push({ pathname: "/agents/[id]/details", params: { id: chat.id } });
+  };
+  const browser = useHasBrowser(chat.id);
+  const openBrowser = () => {
+    router.push({ pathname: "/agents/[id]/browser", params: { id: chat.id } });
   };
   return (
     <>
@@ -87,24 +92,35 @@ export function ChatHeader({
           </Pressable>
         </Stack.Toolbar.View>
       </Stack.Toolbar>
-      {blank ? null : (
+      {blank && !browser ? null : (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
             <Stack.Toolbar.Menu inline>
-              <Stack.Toolbar.MenuAction icon="info.circle" onPress={details}>
-                Chat details
-              </Stack.Toolbar.MenuAction>
-              <Stack.Toolbar.MenuAction icon="magnifyingglass" onPress={onFind}>
-                Find in chat
-              </Stack.Toolbar.MenuAction>
+              {blank ? null : (
+                <Stack.Toolbar.MenuAction icon="info.circle" onPress={details}>
+                  Chat details
+                </Stack.Toolbar.MenuAction>
+              )}
+              {browser ? (
+                <Stack.Toolbar.MenuAction icon="globe" onPress={openBrowser}>
+                  View browser
+                </Stack.Toolbar.MenuAction>
+              ) : null}
+              {blank ? null : (
+                <Stack.Toolbar.MenuAction icon="magnifyingglass" onPress={onFind}>
+                  Find in chat
+                </Stack.Toolbar.MenuAction>
+              )}
             </Stack.Toolbar.Menu>
-            {menu.map((section) => (
-              <Stack.Toolbar.Menu key={section.map((entry) => entry.title).join()} inline>
-                {section.map((entry) => (
-                  <MenuEntry key={entry.title} entry={entry} />
+            {blank
+              ? null
+              : menu.map((section) => (
+                  <Stack.Toolbar.Menu key={section.map((entry) => entry.title).join()} inline>
+                    {section.map((entry) => (
+                      <MenuEntry key={entry.title} entry={entry} />
+                    ))}
+                  </Stack.Toolbar.Menu>
                 ))}
-              </Stack.Toolbar.Menu>
-            ))}
           </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       )}

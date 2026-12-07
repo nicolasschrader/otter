@@ -92,5 +92,14 @@ describe("openClawStep", () => {
       detail: code,
     });
     expect(openClawStep("exec", { code }).title).toBe("Ran JavaScript");
+    expect(openClawStep("browser", { action: "open" }).title).toBe("Browser");
+    expect(openClawStep("mcp__openclaw__browser", { action: "open" }).title).toBe("Browser");
+    expect(openClawStep("mcp__openclaw-browser__browser", { action: "open" }).title).toBe(
+      "Browser",
+    );
+    expect(openClawStep("openclaw_browser", { action: "open" }).title).toBe("Browser");
+    expect(openClawStep("browser_open", { url: "https://otterware.app" }).title).toBe(
+      "Browser open",
+    );
   });
 });

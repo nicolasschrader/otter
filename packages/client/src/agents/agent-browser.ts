@@ -1,4 +1,4 @@
-import type { ChatTurn } from "@otter/contracts/chats";
+import type { ChatStep, ChatTurn } from "@otter/contracts/chats";
 import { host } from "../host.ts";
 import { agentApi, type ProviderKind } from "./api.ts";
 
@@ -12,6 +12,16 @@ const EVENTS_WAIT_MS = 20_000;
 /** Files travel to the gateway in one message. */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
+const REMOTE_BROWSER_TITLE =
+  /^(?:(?:mcp\s+)?openclaw(?:[\s._:-]+browser)?[\s._:-]+)?browser(?:(?:\s*[:./(]|[\s_-]+tool\b).*)?$/i;
+
+/** Whether a tool step is the agent's own remote browser (OpenClaw's), not Otter's built-in browser or web search. */
+export function isBrowserStep(step: ChatStep): boolean {
+  if (step.kind !== "tool") return false;
+  if (step.source && !/^openclaw$/i.test(step.source)) return false;
+  return REMOTE_BROWSER_TITLE.test(step.title.trim());
+}
+
 /**
  * How much the agent has browsed in a chat: its browser steps, and how many of those are done.
  * Either changing means the agent may be on another tab.
@@ -21,11 +31,39 @@ export function browserActivity(turns: ChatTurn[]): { steps: number; done: numbe
   let done = 0;
   for (const turn of turns)
     for (const item of turn.items ?? [])
-      if (item.kind === "step" && item.step.title === "Browser") {
+      if (item.kind === "step" && isBrowserStep(item.step)) {
         steps++;
         if (item.output !== undefined) done++;
       }
   return { steps, done };
+}
+
+/** Whether a chat can open the live remote browser viewer (capability + bound session, or demo). */
+export function hasLiveBrowser({
+  liveBrowser,
+  sessionId,
+  demo = false,
+}: {
+  liveBrowser: boolean;
+  sessionId: string | null | undefined;
+  demo?: boolean;
+}): boolean {
+  return demo || (liveBrowser && Boolean(sessionId));
+}
+
+/** Whether to promote the floating live-browser pill because the chat has browser activity. */
+export function hasLiveBrowserActivity({
+  liveBrowser,
+  sessionId,
+  activity,
+  demo = false,
+}: {
+  liveBrowser: boolean;
+  sessionId: string | null | undefined;
+  activity: number;
+  demo?: boolean;
+}): boolean {
+  return demo || (hasLiveBrowser({ liveBrowser, sessionId }) && activity > 0);
 }
 
 const decoder = new TextDecoder();
@@ -76,6 +114,352 @@ export function screencastClosed(
 
 /** When to ask for the live view again after asking failed `failures` times in a row. */
 export const viewRetryMs = (failures: number) => Math.min(2000 * 2 ** failures, 30000);
+
+/** When to ask again while a browser step is still launching the remote browser. */
+export const browserStartRetryMs = (failures: number) =>
+  Math.min(1000 * 2 ** Math.max(0, failures - 1), 5000);
+
+/**
+ * Checks whether the session moved off `currentTargetId`, retrying transient failures with bounded
+ * backoff so a gateway blip never strands the viewer on an old tab.
+ */
+export function checkBrowserTabSwitch(
+  provider: ProviderKind,
+  sessionId: string,
+  currentTargetId: string,
+  onChanged: () => void,
+  {
+    maxAttempts = 4,
+    maxPendingAttempts = MAX_PENDING_ATTEMPTS,
+    delayMs = viewRetryMs,
+    pendingDelayMs = browserStartRetryMs,
+  }: {
+    maxAttempts?: number;
+    maxPendingAttempts?: number;
+    delayMs?: (failures: number) => number;
+    pendingDelayMs?: (attempts: number) => number;
+  } = {},
+): () => void {
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  let pendingAttempts = 0;
+
+  const check = () => {
+    void agentApi
+      .browserView(provider, sessionId, {
+        width: 320,
+        height: 320,
+        except: currentTargetId,
+      })
+      .then(
+        (view) => {
+          if (cancelled) return;
+          if (view?.pending) {
+            failures = 0;
+            pendingAttempts += 1;
+            if (pendingAttempts > maxPendingAttempts) return;
+            timer = setTimeout(check, pendingDelayMs(pendingAttempts));
+            return;
+          }
+          if (view?.targetId !== currentTargetId) onChanged();
+        },
+        () => {
+          if (cancelled) return;
+          failures += 1;
+          if (failures >= maxAttempts) return;
+          timer = setTimeout(check, delayMs(failures));
+        },
+      );
+  };
+  check();
+  return () => {
+    cancelled = true;
+    clearTimeout(timer);
+  };
+}
+
+export type BrowserViewStatus = "connecting" | "live" | "closed" | "unsupported" | "failed";
+
+export type BrowserViewerState = {
+  status: BrowserViewStatus;
+  problem: string;
+  page: string | undefined;
+  tab: BrowserTab | null;
+};
+
+export type BrowserStreamView = {
+  targetId: string;
+  url: string;
+  page?: string;
+  profile?: string;
+};
+
+export type BrowserStreamHandlers = {
+  onLive: () => void;
+  onPage: (url: string) => void;
+  onClosed: (code: number) => void;
+  onFailed: (message: string) => void;
+};
+
+/** Maximum retries for a gateway-reported `pending` host browser call when `browsing` is false. */
+const MAX_PENDING_ATTEMPTS = 10;
+
+/**
+ * Drives a live remote browser viewer's lifecycle: initial view lookup, startup-race retries while
+ * a browser step is running or pending on the gateway, transient failure backoff, unsupported
+ * target reporting, tab switches, and foreground/background transitions.
+ */
+export function createBrowserViewController({
+  provider,
+  sessionId,
+  active: initialActive,
+  browsing: initialBrowsing,
+  activity: initialActivity = 0,
+  maxPendingAttempts = MAX_PENDING_ATTEMPTS,
+  size,
+  onState,
+  openStream,
+}: {
+  provider: ProviderKind;
+  sessionId: string;
+  active: boolean;
+  browsing: boolean;
+  activity?: number;
+  maxPendingAttempts?: number;
+  size: () => { width: number; height: number };
+  onState: (state: BrowserViewerState) => void;
+  openStream: (view: BrowserStreamView, handlers: BrowserStreamHandlers) => () => void;
+}) {
+  let active = initialActive;
+  let browsing = initialBrowsing;
+  let activity = initialActivity;
+  let disposed = false;
+  let epoch = 0;
+  let failures = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let cancelTabCheck: (() => void) | undefined;
+  let closeStream: (() => void) | undefined;
+  let state: BrowserViewerState = {
+    status: "connecting",
+    problem: "",
+    page: undefined,
+    tab: null,
+  };
+
+  const emit = (next: BrowserViewerState) => {
+    state = next;
+    onState(next);
+  };
+
+  const stopWork = () => {
+    clearTimeout(retry);
+    retry = undefined;
+    cancelTabCheck?.();
+    cancelTabCheck = undefined;
+    closeStream?.();
+    closeStream = undefined;
+  };
+
+  const connect = async () => {
+    const run = ++epoch;
+    stopWork();
+    if (disposed || !active) {
+      if (!disposed) emit({ ...state, tab: null, page: undefined, problem: "" });
+      return;
+    }
+    emit({
+      status: "connecting",
+      problem: "",
+      page: state.status === "connecting" ? state.page : undefined,
+      tab: null,
+    });
+    try {
+      const view = await agentApi.browserView(provider, sessionId, size());
+      if (disposed || !active || run !== epoch) return;
+      if (view?.unsupported) {
+        emit({ status: "unsupported", problem: view.unsupported, page: view.page, tab: null });
+        return;
+      }
+      if (!view?.url) {
+        if (view?.pending) {
+          if (browsing || failures < maxPendingAttempts) {
+            if (view.page && state.page !== view.page) {
+              emit({ status: "connecting", problem: "", page: view.page, tab: null });
+            }
+            retry = setTimeout(() => void connect(), browserStartRetryMs(++failures));
+            return;
+          }
+        } else if (browsing) {
+          retry = setTimeout(() => void connect(), browserStartRetryMs(++failures));
+          return;
+        }
+        emit({ status: "closed", problem: "", page: undefined, tab: null });
+        return;
+      }
+      const target: BrowserTab = { targetId: view.targetId, profile: view.profile };
+      emit({ status: "connecting", problem: "", page: view.page, tab: target });
+      let streamEnded = false;
+      const close = openStream(
+        { targetId: view.targetId, url: view.url, page: view.page, profile: view.profile },
+        {
+          onLive() {
+            if (disposed || !active || run !== epoch) return;
+            failures = 0;
+            emit({ ...state, status: "live", problem: "" });
+          },
+          onPage(url) {
+            if (disposed || !active || run !== epoch) return;
+            emit({ ...state, page: url });
+          },
+          onClosed(code) {
+            if (disposed || !active || run !== epoch) return;
+            streamEnded = true;
+            closeStream = undefined;
+            const closed = screencastClosed(code, ++failures);
+            if ("failed" in closed) {
+              emit({ status: "failed", problem: closed.failed, page: state.page, tab: null });
+              return;
+            }
+            emit({ status: "connecting", problem: "", page: state.page, tab: null });
+            retry = setTimeout(() => void connect(), closed.retryMs);
+          },
+          onFailed(message) {
+            if (disposed || !active || run !== epoch) return;
+            streamEnded = true;
+            closeStream = undefined;
+            emit({ status: "failed", problem: message, page: state.page, tab: null });
+          },
+        },
+      );
+      if (!streamEnded && !disposed && active && run === epoch) closeStream = close;
+    } catch (error) {
+      if (disposed || !active || run !== epoch) return;
+      const message = error instanceof Error ? error.message : "Couldn't open the live view.";
+      emit({ status: "failed", problem: message, page: undefined, tab: null });
+      retry = setTimeout(() => void connect(), viewRetryMs(++failures));
+    }
+  };
+
+  const update = (next: { active?: boolean; browsing?: boolean; activity?: number }) => {
+    if (disposed) return;
+    const nextActive = next.active ?? active;
+    const nextBrowsing = next.browsing ?? browsing;
+    const nextActivity = next.activity ?? activity;
+    const activeChanged = nextActive !== active;
+    const browsingChanged = nextBrowsing !== browsing;
+    const activityChanged = nextActivity !== activity;
+    active = nextActive;
+    browsing = nextBrowsing;
+    activity = nextActivity;
+
+    if (activeChanged && !active) {
+      epoch += 1;
+      stopWork();
+      emit({ ...state, tab: null, page: undefined, problem: "" });
+      return;
+    }
+    if (!active) return;
+
+    if (activeChanged) {
+      failures = 0;
+      void connect();
+      return;
+    }
+
+    if (activityChanged) {
+      const current = state.tab;
+      if (!current) {
+        failures = 0;
+        void connect();
+        return;
+      }
+      cancelTabCheck?.();
+      cancelTabCheck = checkBrowserTabSwitch(provider, sessionId, current.targetId, () => {
+        cancelTabCheck = undefined;
+        if (!disposed && active && state.tab?.targetId === current.targetId) {
+          failures = 0;
+          void connect();
+        }
+      });
+      return;
+    }
+
+    if (
+      browsingChanged &&
+      !browsing &&
+      !state.tab &&
+      state.status === "connecting" &&
+      retry !== undefined
+    ) {
+      failures = 0;
+      void connect();
+    }
+  };
+
+  if (active) void connect();
+
+  return {
+    update,
+    setActive(next: boolean) {
+      update({ active: next });
+    },
+    setBrowsing(next: boolean) {
+      update({ browsing: next });
+    },
+    onActivity() {
+      update({ activity: activity + 1 });
+    },
+    reconnect() {
+      if (disposed || !active) return;
+      failures = 0;
+      void connect();
+    },
+    dispose() {
+      disposed = true;
+      epoch += 1;
+      stopWork();
+    },
+  };
+}
+
+const pendingReleases = new Map<string, Promise<void>>();
+
+/** Canonical key for serializing browser control release/take across viewer remounts. */
+export function browserReleaseKey(provider: ProviderKind, target: BrowserTab): string {
+  return `${provider}\0${target.profile ?? ""}\0${target.targetId}`;
+}
+
+/**
+ * Tracks an in-flight control release (`take: false`) for `(provider, profile, targetId)` so a
+ * remounted viewer waits for it before issuing a new `take: true`.
+ */
+export function trackBrowserRelease(key: string, promise: Promise<unknown>): Promise<void> {
+  const released = promise.then(
+    () => {},
+    () => {},
+  );
+  const prev = pendingReleases.get(key);
+  const next = (prev ? Promise.all([prev, released]).then(() => {}) : released).finally(() => {
+    if (pendingReleases.get(key) === next) pendingReleases.delete(key);
+  });
+  pendingReleases.set(key, next);
+  return next;
+}
+
+/** Returns the current tracked release promise for `key`, if any. */
+export function pendingBrowserRelease(key: string): Promise<void> | undefined {
+  return pendingReleases.get(key);
+}
+
+/** Waits for any tracked control release(s) on `key` to finish before re-taking control. */
+export async function awaitBrowserRelease(key: string): Promise<void> {
+  for (;;) {
+    const pending = pendingReleases.get(key);
+    if (!pending) return;
+    await pending;
+  }
+}
 
 /**
  * Takes control of the agent's tab and keeps it (a heartbeat), until `release`. `send` gives the
