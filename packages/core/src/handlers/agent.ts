@@ -1,7 +1,11 @@
 import type { ResultsTo, ScheduledTaskInput } from "@otter/contracts/scheduled";
 import { handle } from "../ipc.ts";
 import { runAsTask } from "./ipc-budget.ts";
-import { ATTACHMENTS_DIR, stageAttachment } from "../services/agent/attachments.ts";
+import {
+  ATTACHMENTS_DIR,
+  stageAttachment,
+  stagedAttachmentUri,
+} from "../services/agent/attachments.ts";
 import * as agent from "../services/agent/service.ts";
 import { agentChannels, deleteAgentChannel, makeAgentChannel } from "../services/agent/channels.ts";
 import {
@@ -295,6 +299,11 @@ export function registerAgentHandlers(): void {
       }
     }
     return { attachments: staged, errors };
+  });
+
+  handle("agent:stagedAttachmentUri", async (params: unknown) => {
+    const p = params as Params;
+    return { uri: await stagedAttachmentUri(str(p?.id), str(p?.name)) };
   });
 
   handle("agent:respondApproval", async (params: unknown) => {

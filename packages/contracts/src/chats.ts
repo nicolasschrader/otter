@@ -29,6 +29,8 @@ export interface ChatContextMeta {
 }
 
 export interface ChatSentAttachment {
+  /** The staged copy's id, for the device that sent it to show it whole while it keeps it. */
+  id?: string;
   name: string;
   kind: "image" | "file";
   size: number;

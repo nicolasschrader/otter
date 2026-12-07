@@ -178,11 +178,12 @@ export function ChatComposer({
   const compose = (): Outgoing | null => {
     // A chat's turns load first: sending before would start it over.
     if (!hasDraft || !usable || !convo?.loaded) return null;
-    if (files.staging) {
+    const taken = files.take();
+    if (!taken) {
       toast.info("Attachments are still being added");
       return null;
     }
-    const { staged, sent } = files.take();
+    const { staged, sent } = taken;
     const attached = attach ? context.attached : null;
     setDraft(chatId, "");
     setActiveSkill(null);

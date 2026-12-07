@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { host } from "../host.ts";
 import { useLatest } from "../use-latest.ts";
+import type { ChatSentAttachment } from "@otter/contracts/chats";
 import { agentApi, type ChatAttachment } from "./api.ts";
 
-export type SentAttachment = { name: string; kind: "image" | "file"; size: number; thumb?: string };
+export type SentAttachment = ChatSentAttachment;
 
 export function formatAttachmentSize(bytes: number): string {
   return bytes >= 1024 * 1024
@@ -65,6 +66,20 @@ export const attachmentDetail = (item: DraftAttachment) =>
     ? "Image"
     : `${extensionOf(item.name)} · ${formatAttachmentSize(item.size)}`;
 
+/**
+ * What shows a sent image whole: the copy this device staged when it sent it, else (on another
+ * device, or once that's gone) the small picture its message kept.
+ */
+export async function sentImageSource(file: SentAttachment): Promise<string | undefined> {
+  const local = file.id
+    ? await agentApi.stagedAttachmentUri(file.id, file.name).then(
+        (r) => r.uri,
+        () => null,
+      )
+    : null;
+  return local ?? file.thumb;
+}
+
 /** What the composer asks of the app for the files it attaches. */
 export type AttachmentFiles<F extends PickedFile> = {
   bytes(file: F): Promise<Uint8Array>;
@@ -72,91 +87,145 @@ export type AttachmentFiles<F extends PickedFile> = {
   preview?(file: F): string;
   release?(url: string): void;
   thumbnail?(url: string): Promise<string | undefined>;
+  /** The composer is done with a file: sent, removed, refused, failed, or the composer left. */
+  discard?(file: F): void;
 };
 
-/** The files a message attaches, staged with core as they're added (10 at most). */
-export function useChatAttachments<F extends PickedFile>(files: AttachmentFiles<F>) {
-  const [items, setItems] = useState<DraftAttachment[]>([]);
-  const itemsRef = useLatest(items);
-  const io = useLatest(files);
+/**
+ * The files a message attaches, staged with core as they're added (10 at most). Its list changes
+ * as each is added, before anything renders, so adds in one batch never pass the limit.
+ */
+export function attachmentTray<F extends PickedFile>(io: () => AttachmentFiles<F>) {
+  let items: DraftAttachment[] = [];
+  let disposed = false;
+  const files = new Map<string, F>();
+  const listeners = new Set<() => void>();
+  const set = (next: DraftAttachment[]) => {
+    items = next;
+    for (const listener of listeners) listener();
+  };
   const fail = (title: string) => host().notice({ tone: "error", title });
-  const release = (item: DraftAttachment | undefined) => {
-    if (item?.previewUrl) io.current.release?.(item.previewUrl);
+  const done = (item: DraftAttachment) => {
+    if (item.previewUrl) io().release?.(item.previewUrl);
+    const file = files.get(item.key);
+    files.delete(item.key);
+    if (file) io().discard?.(file);
   };
 
-  useEffect(
-    () => () => {
-      for (const item of itemsRef.current)
-        if (item.previewUrl) io.current.release?.(item.previewUrl);
-    },
-    [itemsRef, io],
-  );
-
   const add = async (picked: F[]) => {
-    const room = MAX_ATTACHMENTS - itemsRef.current.length;
+    if (disposed) {
+      for (const file of picked) io().discard?.(file);
+      return;
+    }
+    const room = Math.max(0, MAX_ATTACHMENTS - items.length);
     if (picked.length > room) {
       fail(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
-      picked = picked.slice(0, Math.max(0, room));
+      for (const file of picked.slice(room)) io().discard?.(file);
+      picked = picked.slice(0, room);
     }
     for (const file of picked) {
       const problem = attachmentProblem(file);
       if (problem) {
         fail(problem);
+        io().discard?.(file);
         continue;
       }
       const image = isImage(file);
       const key = crypto.randomUUID();
-      const previewUrl = image ? io.current.preview?.(file) : undefined;
+      const previewUrl = image ? io().preview?.(file) : undefined;
       const name = file.name || (image ? "Pasted image.png" : "Attachment");
-      setItems((list) => [
-        ...list,
-        { key, name, kind: image ? "image" : "file", size: file.size, previewUrl },
-      ]);
+      files.set(key, file);
+      set([...items, { key, name, kind: image ? "image" : "file", size: file.size, previewUrl }]);
       void (async () => {
         try {
+          const bytes = await io().bytes(file);
+          if (disposed || !items.some((a) => a.key === key)) return;
           const item = {
             name,
             mime: file.type || "application/octet-stream",
-            bytes: await io.current.bytes(file),
+            bytes,
           };
           const [thumb, result] = await Promise.all([
-            previewUrl ? io.current.thumbnail?.(previewUrl) : Promise.resolve(undefined),
+            previewUrl ? io().thumbnail?.(previewUrl) : Promise.resolve(undefined),
             agentApi.stageAttachments([item]),
           ]);
+          if (disposed || !items.some((a) => a.key === key)) return;
           const staged = result.attachments[0];
           if (!staged) throw new Error(result.errors[0] ?? `'${name}' could not be attached.`);
-          setItems((list) => list.map((a) => (a.key === key ? { ...a, staged, thumb } : a)));
+          set(items.map((a) => (a.key === key ? { ...a, staged, thumb } : a)));
         } catch (error) {
+          const item = items.find((a) => a.key === key);
+          if (disposed || !item) return;
           fail(error instanceof Error ? error.message : String(error));
-          setItems((list) => list.filter((a) => a.key !== key));
-          if (previewUrl) io.current.release?.(previewUrl);
+          set(items.filter((a) => a.key !== key));
+          done(item);
         }
       })();
     }
   };
 
-  const remove = (key: string) =>
-    setItems((list) => {
-      release(list.find((a) => a.key === key));
-      return list.filter((a) => a.key !== key);
-    });
+  const remove = (key: string) => {
+    const item = items.find((a) => a.key === key);
+    if (!item) return;
+    set(items.filter((a) => a.key !== key));
+    done(item);
+  };
 
-  /** Empties the composer of them: what's staged goes with the message. */
-  const take = (): { staged: ChatAttachment[]; sent: SentAttachment[] } => {
-    const ready = itemsRef.current.filter((a) => a.staged);
-    for (const item of itemsRef.current) release(item);
-    setItems([]);
+  const dispose = () => {
+    disposed = true;
+    const left = items;
+    items = [];
+    for (const item of left) done(item);
+  };
+
+  /** Empties the composer of them for the message, or null (keeping them) while any is still staging. */
+  const take = (): { staged: ChatAttachment[]; sent: SentAttachment[] } | null => {
+    const taken = items;
+    if (taken.some((a) => !a.staged)) return null;
+    const ready = taken.filter((a) => a.staged);
+    set([]);
+    for (const item of taken) done(item);
     return {
       staged: ready.map((a) => a.staged!),
-      sent: ready.map((a) => ({ name: a.name, kind: a.kind, size: a.size, thumb: a.thumb })),
+      sent: ready.map((a) => ({
+        id: a.staged!.id,
+        name: a.name,
+        kind: a.kind,
+        size: a.size,
+        thumb: a.thumb,
+      })),
     };
   };
 
   return {
-    items,
+    items: () => items,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
     add,
     remove,
     take,
+    /** The composer left: frees what it still held, and whatever is added after. */
+    dispose,
+    /** The composer is (back) on screen, as React's strict mode remounts it; returns `dispose`. */
+    open: () => {
+      disposed = false;
+      return dispose;
+    },
+  };
+}
+
+export function useChatAttachments<F extends PickedFile>(files: AttachmentFiles<F>) {
+  const io = useLatest(files);
+  const [tray] = useState(() => attachmentTray(() => io.current));
+  useEffect(() => tray.open(), [tray]);
+  const items = useSyncExternalStore(tray.subscribe, tray.items);
+  return {
+    items,
+    add: tray.add,
+    remove: tray.remove,
+    take: tray.take,
     staging: items.some((a) => !a.staged),
     count: items.length,
   };

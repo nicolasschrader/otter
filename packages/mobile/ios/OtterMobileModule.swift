@@ -14,12 +14,21 @@ public class OtterMobileModule: Module {
   public func definition() -> ModuleDefinition {
     Name("OtterMobile")
 
+    // What composers left in the temporary folder before the app last quit.
+    OnCreate {
+      DispatchQueue.global(qos: .utility).async { ChatImages.sweep(olderThan: 60 * 60) }
+    }
+
     ExpoSwiftUI.ViewDefinition(MailTranslationView.self, name: "MailTranslationView", elements: [])
 
     View(KeyboardDockView.self) {
       Prop("clearance") { (view, clearance: Double) in
         view.clearance = CGFloat(clearance)
       }
+    }
+
+    View(ImagePasteView.self) {
+      Events("onPasteStart", "onPasteImage", "onPasteFailed", "onPasteEnd")
     }
 
     View(LiquidTabControlView.self) {
@@ -177,6 +186,33 @@ public class OtterMobileModule: Module {
         throw AgentPicture.Failure(message: "Couldn't read that image. Choose a PNG, JPEG or WebP.")
       }
       return try AgentPicture.make(from: data, maxLength: maxLength)
+    }
+
+    AsyncFunction("makeImageThumbnail") { (uri: String, maxSide: Int) -> String? in
+      ChatImages.thumbnail(of: uri, maxSide: maxSide)
+    }
+
+    // Each image that reads; the first failure only when none does.
+    AsyncFunction("pasteboardImages") { () async throws -> [[String: Any]] in
+      var files: [[String: Any]] = []
+      var failure: Error?
+      for provider in UIPasteboard.general.itemProviders where ChatImages.isImage(provider) {
+        do {
+          files.append(try await ChatImages.file(from: provider).record)
+        } catch {
+          failure = failure ?? error
+        }
+      }
+      if files.isEmpty, let failure { throw failure }
+      return files
+    }
+
+    Function("discardPastedImage") { (uri: String) in
+      if let url = URL(string: uri) { ChatImages.discard(url) }
+    }
+
+    AsyncFunction("attachableImage") { (uri: String) throws -> [String: Any] in
+      try ChatImages.attachable(uri).record
     }
 
     // Ed25519 for Web Crypto's `subtle` (polyfills.ts), in base64.

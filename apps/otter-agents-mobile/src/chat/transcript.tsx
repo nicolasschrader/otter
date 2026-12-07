@@ -1,4 +1,4 @@
-import type { ChatTurn } from "@otter/contracts/chats";
+import type { ChatSentAttachment, ChatTurn } from "@otter/contracts/chats";
 import { formatAttachmentSize } from "@otter/client/agents/chat-attachments";
 import { formatDuration } from "@otter/client/agents/chat-runs";
 import { chatChangeKey, chatChangeLine, mergeChatChanges } from "@otter/client/agents/chat-changes";
@@ -36,6 +36,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 
+import { ImageViewer } from "./image-viewer.tsx";
 import { ChatMarkdown, ChatTextContext } from "./markdown.tsx";
 import { Shimmer, WorkLog } from "./work-log.tsx";
 
@@ -304,6 +305,8 @@ function QuotedReply({ text }: { text: string }) {
 
 function Attachments({ turn }: { turn: ChatTurn }) {
   const theme = useTheme();
+  const { getMappingKey } = useMappingHelper();
+  const [viewing, setViewing] = useRecyclingState<ChatSentAttachment | null>(null, [turn.id]);
   const files = turn.attachments ?? [];
   const images = files.filter((file) => file.kind === "image");
   return (
@@ -318,39 +321,21 @@ function Attachments({ turn }: { turn: ChatTurn }) {
             maxWidth: 214,
           }}
         >
-          {images.map((file) => (
-            <View
-              key={file.name}
-              accessible
-              accessibilityLabel={file.name}
-              style={{
-                width: 104,
-                height: 104,
-                borderRadius: 14,
-                overflow: "hidden",
-                backgroundColor: theme.colors.card,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              {file.thumb ? (
-                <Image
-                  source={{ uri: file.thumb }}
-                  style={{ width: 104, height: 104 }}
-                  contentFit="cover"
-                />
-              ) : (
-                <Icon name="photo" color="mutedForeground" />
-              )}
-            </View>
+          {images.map((file, index) => (
+            <SentImage
+              key={getMappingKey(`${turn.id}-image-${index}`, index)}
+              file={file}
+              onView={() => setViewing(file)}
+            />
           ))}
         </View>
       ) : null}
+      <ImageViewer image={viewing} onClose={() => setViewing(null)} />
       {files
         .filter((file) => file.kind !== "image")
-        .map((file) => (
+        .map((file, index) => (
           <View
-            key={file.name}
+            key={getMappingKey(`${turn.id}-file-${index}`, index)}
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -373,6 +358,59 @@ function Attachments({ turn }: { turn: ChatTurn }) {
           </View>
         ))}
     </View>
+  );
+}
+
+/**
+ * A sent image as its message kept it, which opens bigger; its name where the picture is gone,
+ * which still opens where this device has the image whole.
+ */
+function SentImage({ file, onView }: { file: ChatSentAttachment; onView: () => void }) {
+  const theme = useTheme();
+  const [failed, setFailed] = useRecyclingState(false, [file.thumb]);
+  const shown = file.thumb && !failed;
+  const tile = {
+    width: 104,
+    height: 104,
+    borderRadius: 14,
+    overflow: "hidden",
+    backgroundColor: theme.colors.card,
+    alignItems: "center",
+    justifyContent: "center",
+  } as const;
+  const named = (
+    <>
+      <Icon name="photo" color="mutedForeground" />
+      <Text size="2xs" color="mutedForeground" numberOfLines={1}>
+        {file.name}
+      </Text>
+    </>
+  );
+  if (!shown && !file.id)
+    return (
+      <View accessible accessibilityLabel={file.name} style={[tile, { gap: 4, padding: 8 }]}>
+        {named}
+      </View>
+    );
+  return (
+    <Pressable
+      accessibilityRole="imagebutton"
+      accessibilityLabel={file.name}
+      accessibilityHint="Opens the image"
+      onPress={onView}
+      style={shown ? tile : [tile, { gap: 4, padding: 8 }]}
+    >
+      {shown ? (
+        <Image
+          source={{ uri: file.thumb }}
+          style={{ width: 104, height: 104 }}
+          contentFit="cover"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        named
+      )}
+    </Pressable>
   );
 }
 

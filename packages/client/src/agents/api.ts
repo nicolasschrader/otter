@@ -296,6 +296,10 @@ export const agentApi = {
   ): Promise<{ attachments: ChatAttachment[]; errors: string[] }> =>
     ipc("agent:stageAttachments", { items }),
 
+  /** The `file:` URL of an attachment this device sent, while it keeps it. */
+  stagedAttachmentUri: (id: string, name: string): Promise<{ uri: string | null }> =>
+    ipc("agent:stagedAttachmentUri", { id, name }),
+
   respondApproval: (params: {
     provider: ProviderKind;
     requestId: string;
