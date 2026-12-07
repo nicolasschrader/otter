@@ -4,7 +4,7 @@ import { Toast } from "@otter/ui-native/components/toast";
 import { usePathname } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -51,7 +51,9 @@ export function TabsFrame() {
         <Tabs.Screen name="(scheduled)" />
         <Tabs.Screen name="(drive)" />
       </Tabs>
-      <BottomBar tab={tab} hidden={hiding || !isRoot} />
+      <View pointerEvents="box-none" style={isRoot ? StyleSheet.absoluteFill : { display: "none" }}>
+        <BottomBar tab={tab} hidden={hiding} />
+      </View>
       <CardOverlay />
       <FinishedNotice />
     </View>

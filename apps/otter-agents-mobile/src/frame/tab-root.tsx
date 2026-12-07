@@ -1,8 +1,9 @@
 import { TopHeaderFade } from "@otter/ui-native/components/glass";
+import { usePathname } from "expo-router";
 import { createContext, use, type ReactNode } from "react";
 import { View } from "react-native";
 
-import { BAR_HEIGHT } from "./bottom-bar.tsx";
+import { BAR_HEIGHT, BottomBar } from "./bottom-bar.tsx";
 import { useFrame } from "./frame-store.ts";
 import type { Tab } from "./tabs.ts";
 
@@ -15,17 +16,21 @@ const BarInset = createContext(0);
 export const useBottomBarInset = () => use(BarInset);
 
 /**
- * A tab's first screen: supplies the bottom bar inset for scrollable content. The single
- * persistent `BottomBar` itself lives in `TabsFrame` so the native Liquid Glass lens glides
- * continuously between tabs without unmounting.
+ * The first screen supplies the bottom inset. During a pop from a chat, the native stack
+ * reveals the list before Expo Router updates the path. Its dock is ready under the chat
+ * until `TabsFrame` takes over for tab navigation.
  */
-export function TabRoot({ tab: _tab, children }: { tab: Tab; children: ReactNode }) {
+export function TabRoot({ tab, children }: { tab: Tab; children: ReactNode }) {
+  const pathname = usePathname();
   const hidden = useFrame((s) => s.hiding > 0);
   return (
     <BarInset value={hidden ? 0 : BAR_HEIGHT}>
       <View style={{ flex: 1 }}>
         {children}
         <TopHeaderFade />
+        {tab === "chats" && pathname.startsWith("/agents/") ? (
+          <BottomBar tab={tab} hidden={hidden} />
+        ) : null}
       </View>
     </BarInset>
   );
