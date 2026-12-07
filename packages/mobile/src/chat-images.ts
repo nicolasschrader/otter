@@ -1,5 +1,3 @@
-import { File } from "expo-file-system";
-
 import { native, type PastedImage } from "./native.ts";
 
 const HEIF = /^image\/hei[cf]/i;
@@ -29,9 +27,7 @@ export async function agentImage<F extends PastedImage>(file: F): Promise<F> {
 export function discardTemporaryImage(uri: string): void {
   if (!TEMPORARY.test(uri) || uri.split("/").some((part) => part === ".." || part === ".")) return;
   try {
-    // The app checks it's its own folder (ChatImages.discard); one built before that, only this.
-    if (native.discardPastedImage) return native.discardPastedImage(uri);
-    const file = new File(uri);
-    if (file.exists) file.delete();
+    // Only delete through the native guard that checks ChatImages' canonical temporary directory.
+    native.discardPastedImage?.(uri);
   } catch {}
 }

@@ -72,24 +72,23 @@ describe("discardTemporaryImage", () => {
     disk.clear();
   });
 
-  it("deletes only the UUID-named images the app made in its temporary folder", () => {
+  it("forwards only UUID-named temporary pasted URIs to the native directory guard", () => {
+    const discard = vi.fn();
+    native.discardPastedImage = discard;
     const photo = `${app}/Library/Caches/0F8E2C1A-3B4D-4E5F-8A9B-1C2D3E4F5A6B.png`;
     const named = `${app}/tmp/Pasted/1.png`;
     const nested = `${app}/tmp/Pasted/x/0F8E2C1A-3B4D-4E5F-8A9B-1C2D3E4F5A6B.png`;
     const escaped = `${app}/tmp/Pasted/../../Documents/tmp/Pasted/0F8E2C1A-3B4D-4E5F-8A9B-1C2D3E4F5A6B.png`;
-    disk.add(pasted).add(photo).add(named).add(nested).add(escaped);
-    for (const uri of [pasted, photo, named, nested, escaped, "data:image/png;base64,AAA", pasted])
+    for (const uri of [pasted, photo, named, nested, escaped, "data:image/png;base64,AAA"])
       discardTemporaryImage(uri);
-    expect([...disk]).toEqual([photo, named, nested, escaped]);
+    expect(discard.mock.calls).toEqual([[pasted]]);
   });
 
-  it("leaves checking the folder to the app where it can", () => {
-    const discard = vi.fn();
-    native.discardPastedImage = discard;
-    disk.add(pasted);
+  it("does not delete anything directly when the native directory guard is unavailable", () => {
+    const decoy = `${app}/Documents/tmp/Pasted/0F8E2C1A-3B4D-4E5F-8A9B-1C2D3E4F5A6B.png`;
+    disk.add(pasted).add(decoy);
     discardTemporaryImage(pasted);
-    discardTemporaryImage(`${app}/tmp/Pasted/1.png`);
-    expect(discard.mock.calls).toEqual([[pasted]]);
-    expect(disk.has(pasted)).toBe(true);
+    discardTemporaryImage(decoy);
+    expect([...disk]).toEqual([pasted, decoy]);
   });
 });

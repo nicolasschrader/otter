@@ -112,8 +112,8 @@ export function Composer({
   const [skill, setSkill] = useState<Skill | null>(null);
   const { open: panel, setHeight: setPanelHeight, setOpen: setPanel } = use(ComposerPanelContext);
   const [canPaste, setCanPaste] = useState(false);
-  // Pastes and picks on their way in: Send waits for them.
-  const [arriving, setArriving] = useState(0);
+  // Pastes and picks on their way in: Send reads this ref synchronously.
+  const arriving = useRef(0);
   const mounted = useRef(true);
   const panelFocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [focusOnOpen] = useState(focusComposer !== "manual" && agent.blank && agent.convo?.loaded);
@@ -172,7 +172,7 @@ export function Composer({
     }
     // A chat's turns load first: sending before would start it over.
     if (!agent.usable || !agent.convo?.loaded) return;
-    const taken = arriving > 0 ? null : files.take();
+    const taken = arriving.current > 0 ? null : files.take();
     if (!taken) {
       host().notice({ tone: "info", title: "Attachments are still being added" });
       return;
@@ -199,7 +199,7 @@ export function Composer({
   };
 
   const attach = (pick: () => Promise<PhoneFile[]>) => async () => {
-    setArriving((n) => n + 1);
+    arriving.current += 1;
     try {
       const picked = await pick();
       // The composer left while they came: nothing holds them.
@@ -215,7 +215,7 @@ export function Composer({
           title: error instanceof Error ? error.message : String(error),
         });
     } finally {
-      if (mounted.current) setArriving((n) => n - 1);
+      arriving.current = Math.max(0, arriving.current - 1);
     }
   };
 
@@ -379,8 +379,12 @@ export function Composer({
           ) : null}
           <ImagePaste
             style={{ flex: 1, flexDirection: "row" }}
-            onPasteStart={() => setArriving((n) => n + 1)}
-            onPasteEnd={() => setArriving((n) => Math.max(0, n - 1))}
+            onPasteStart={() => {
+              arriving.current += 1;
+            }}
+            onPasteEnd={() => {
+              arriving.current = Math.max(0, arriving.current - 1);
+            }}
             onPasteImage={(event) => void files.add([event.nativeEvent])}
             onPasteFailed={(event) =>
               host().notice({ tone: "error", title: event.nativeEvent.message })

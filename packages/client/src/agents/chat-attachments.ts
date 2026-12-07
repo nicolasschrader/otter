@@ -138,26 +138,27 @@ export function attachmentTray<F extends PickedFile>(io: () => AttachmentFiles<F
       set([...items, { key, name, kind: image ? "image" : "file", size: file.size, previewUrl }]);
       void (async () => {
         try {
+          const bytes = await io().bytes(file);
+          if (disposed || !items.some((a) => a.key === key)) return;
           const item = {
             name,
             mime: file.type || "application/octet-stream",
-            bytes: await io().bytes(file),
+            bytes,
           };
           const [thumb, result] = await Promise.all([
             previewUrl ? io().thumbnail?.(previewUrl) : Promise.resolve(undefined),
             agentApi.stageAttachments([item]),
           ]);
+          if (disposed || !items.some((a) => a.key === key)) return;
           const staged = result.attachments[0];
           if (!staged) throw new Error(result.errors[0] ?? `'${name}' could not be attached.`);
-          if (items.some((a) => a.key === key))
-            set(items.map((a) => (a.key === key ? { ...a, staged, thumb } : a)));
+          set(items.map((a) => (a.key === key ? { ...a, staged, thumb } : a)));
         } catch (error) {
-          fail(error instanceof Error ? error.message : String(error));
           const item = items.find((a) => a.key === key);
-          if (item) {
-            set(items.filter((a) => a.key !== key));
-            done(item);
-          }
+          if (disposed || !item) return;
+          fail(error instanceof Error ? error.message : String(error));
+          set(items.filter((a) => a.key !== key));
+          done(item);
         }
       })();
     }

@@ -164,6 +164,33 @@ describe("attachmentTray", () => {
     expect(t.items()).toEqual([]);
     expect(discard).toHaveBeenCalledWith(empty);
   });
+
+  it("does not stage after dispose or notify an error after remove during an in-flight read", async () => {
+    let finishRead!: (bytes: Uint8Array) => void;
+    let failRead!: (error: Error) => void;
+    const discard = vi.fn();
+    const t1 = attachmentTray(() => ({
+      bytes: () => new Promise<Uint8Array>((resolve) => (finishRead = resolve)),
+      discard,
+    }));
+    void t1.add([png(1)]);
+    t1.dispose();
+    finishRead(new Uint8Array([1]));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(agentApi.stageAttachments).not.toHaveBeenCalled();
+
+    notice.mockClear();
+    const { tray: t2 } = tray({
+      bytes: () => new Promise<Uint8Array>((_resolve, reject) => (failRead = reject)),
+    });
+    void t2.add([png(2)]);
+    const key = t2.items()[0]!.key;
+    t2.remove(key);
+    failRead(new Error("Read failed"));
+    await settle();
+    expect(notice).not.toHaveBeenCalled();
+  });
 });
 
 describe("sentImageSource", () => {
