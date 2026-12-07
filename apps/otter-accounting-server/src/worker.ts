@@ -64,7 +64,7 @@ app.use("*", async (c, next) => {
       headers: allowed
         ? {
             "access-control-allow-origin": allowed,
-            "access-control-allow-methods": "GET, POST, PATCH, DELETE",
+            "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
             "access-control-allow-headers": "authorization, content-type",
             "access-control-max-age": "600",
             vary: "origin",

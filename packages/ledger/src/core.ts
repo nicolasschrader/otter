@@ -518,6 +518,13 @@ export function openCore(sql: Sql, options: LedgerOptions = {}) {
       () => "Edited an entry",
       (record) => {
         if (same(before, after)) return toEntries([entryRow(id)])[0]!;
+        const other = toEntries([entryRow(id)])[0]!.pairedWith;
+        // No longer the other side of its transfer: each is an entry of its own again.
+        if (
+          other &&
+          (after.amountMinor !== before.amountMinor || after.accountId !== before.accountId)
+        )
+          setPair(record, id, null, other, null);
         applyLine(id, after);
         record("line", id, before, after);
         const splits = layerState(id)!.splits;
@@ -741,7 +748,8 @@ export function openCore(sql: Sql, options: LedgerOptions = {}) {
     );
   }
 
-  function previewImport(accountId: string, lines: readonly Line[]): ImportPreview {
+  /** Which of a statement's lines the ledger holds already. `named`: those it held without the bank's id for them. */
+  function compare(accountId: string, lines: readonly Line[]) {
     usable(accountId);
     const days = lines.map((l) => l.bookedOn).sort();
     const held = sql.all(
@@ -770,6 +778,7 @@ export function openCore(sql: Sql, options: LedgerOptions = {}) {
       if (row.external_id === null) unnamed.set(print, (unnamed.get(print) ?? 0) + 1);
     }
     const met = new Map<string, number>();
+    const named: { externalId: string; fingerprint: string }[] = [];
     const statuses = lines.map((line) => {
       if (line.externalId) {
         if (ids.has(line.externalId)) return "duplicate";
@@ -779,10 +788,17 @@ export function openCore(sql: Sql, options: LedgerOptions = {}) {
       const nth = met.get(print) ?? 0;
       met.set(print, nth + 1);
       // One the bank names can only be a line the ledger holds unnamed, from another format.
-      return nth < ((line.externalId ? unnamed : all).get(print) ?? 0) ? "duplicate" : "new";
+      if (nth >= ((line.externalId ? unnamed : all).get(print) ?? 0)) return "new";
+      if (line.externalId) named.push({ externalId: line.externalId, fingerprint: print });
+      return "duplicate";
     });
     const fresh = statuses.filter((s) => s === "new").length;
-    return { lines: statuses, new: fresh, duplicates: statuses.length - fresh };
+    return { lines: statuses, new: fresh, duplicates: statuses.length - fresh, named };
+  }
+
+  function previewImport(accountId: string, lines: readonly Line[]): ImportPreview {
+    const { lines: statuses, new: fresh, duplicates } = compare(accountId, lines);
+    return { lines: statuses, new: fresh, duplicates };
   }
 
   function toImport(row: SqlRow): Import {
@@ -811,7 +827,18 @@ export function openCore(sql: Sql, options: LedgerOptions = {}) {
     const sent = sql.all(`${IMPORTS} WHERE i.key = ?`, input.key)[0];
     if (sent) return { data: toImport(sent), batch: String(sent.batch) };
     const { currency } = usable(input.accountId);
-    const preview = previewImport(input.accountId, input.lines);
+    const preview = compare(input.accountId, input.lines);
+    // The line the ledger held unnamed is the bank's: knowing its id, it is found by it from now on,
+    // whatever the bank later says of it.
+    for (const { externalId, fingerprint: print } of preview.named)
+      sql.run(
+        `UPDATE ledger_lines SET external_id = ? WHERE seq = (
+           SELECT seq FROM ledger_lines WHERE account_id = ? AND voided = 0 AND external_id IS NULL
+             AND fingerprint = ? ORDER BY seq LIMIT 1)`,
+        externalId,
+        input.accountId,
+        print,
+      );
     const id = newId();
     const nothing: Import = {
       id,
@@ -867,6 +894,18 @@ export function openCore(sql: Sql, options: LedgerOptions = {}) {
    * Takes a batch back, by writing its reverse. What has changed again since is left as it is
    * now: undoing a bulk edit doesn't overwrite a later correction.
    */
+  /**
+   * Whether an entry's amount or account can't go back: its parts, or its transfer's other side,
+   * were decided since on what it has now.
+   */
+  function holdsAmount(id: string, before: LineState | null, after: LineState | null): boolean {
+    if (!before || !after) return false;
+    if (before.amountMinor === after.amountMinor && before.accountId === after.accountId)
+      return false;
+    const entry = toEntries([entryRow(id)])[0]!;
+    return entry.splits.length > 0 || entry.pairedWith !== null;
+  }
+
   function undo(actor: Actor, batch: string): Changed<{ reverted: number; skipped: number }> {
     const target = sql.all("SELECT summary FROM ledger_batches WHERE id = ?", batch)[0];
     if (!target) throw notFound("That change");
@@ -889,6 +928,11 @@ export function openCore(sql: Sql, options: LedgerOptions = {}) {
           const after: unknown = step.after === null ? null : JSON.parse(String(step.after));
           const keys = kind === "layer" ? Object.keys(after as object) : undefined;
           if (!same(read(kind, id, keys), after)) continue;
+          if (
+            kind === "line" &&
+            holdsAmount(id, before as LineState | null, after as LineState | null)
+          )
+            continue;
           apply(kind, id, before);
           record(kind, id, after, before);
           reverted++;

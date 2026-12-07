@@ -158,6 +158,45 @@ function imported() {
   };
 }
 
+describe("a statement imported again", () => {
+  it("can't have its undone import brought back over the same lines", () => {
+    const { ledger, account } = setup();
+    const send = (key: string) =>
+      ledger.importLines(robin, {
+        accountId: account.id,
+        name: `${key}.csv`,
+        format: "csv",
+        lines: statement,
+        key,
+      });
+    const first = send("import-one");
+    const undone = ledger.undo(robin, first.batch!);
+    expect(send("import-two").data.added).toBe(4);
+    // Redoing the first would hold every line twice.
+    expect(() => ledger.undo(robin, undone.batch!)).toThrow("in the ledger again");
+    expect(list(ledger).data).toHaveLength(4);
+    expect(ledger.accounts()[0]!.balanceMinor).toBe(100_00 + 3200_00 - 62_10 - 9_00);
+  });
+
+  it("gives a line held from a CSV the bank's id, so the bank's later wording adds no second", () => {
+    const { ledger, account } = setup();
+    const send = (key: string, lines: ReturnType<typeof line>[]) =>
+      ledger.importLines(robin, { accountId: account.id, name: key, format: "feed", lines, key });
+    send("import-csv", [line("2026-01-05", -62_10, "DELHAIZE BRUSSELS")]);
+    const named = { externalId: "bank-ref-1" };
+    expect(
+      send("sync-1", [line("2026-01-05", -62_10, "DELHAIZE BRUSSELS", named)]).data,
+    ).toMatchObject({
+      added: 0,
+      duplicates: 1,
+    });
+    expect(
+      send("sync-2", [line("2026-01-05", -62_10, "Delhaize Brussels card 4411", named)]).data,
+    ).toMatchObject({ added: 0, duplicates: 1 });
+    expect(list(ledger).data).toHaveLength(1);
+  });
+});
+
 describe("what's decided about a line", () => {
   it("categorizes many at once and undoes them together", () => {
     const { ledger, category, coffee, coffeeToo } = imported();
@@ -272,6 +311,71 @@ describe("a manual entry", () => {
       "stays as the bank stated it",
     );
     expect(() => ledger.removeEntry(robin, coffee.id)).toThrow("stays as the bank stated it");
+  });
+});
+
+describe("what was decided on an entry's amount", () => {
+  function cash() {
+    const made = setup();
+    const { ledger, account } = made;
+    const wallet = ledger.createAccount(robin, {
+      name: "Wallet",
+      kind: "cash",
+      currency: "EUR",
+      institution: null,
+      number: null,
+      openingMinor: 0,
+    }).data;
+    const add = (accountId: string, amountMinor: number, key: string) =>
+      ledger.createEntry(robin, {
+        accountId,
+        bookedOn: "2026-01-10",
+        amountMinor,
+        description: "Cash",
+        counterparty: null,
+        categoryId: null,
+        note: "",
+        key,
+      }).data;
+    return { ...made, wallet, out: add(account.id, -50_00, "entry-key-out"), add };
+  }
+
+  it("comes apart as a transfer when one side's amount is edited, and back with undo", () => {
+    const { ledger, wallet, out, add } = cash();
+    const into = add(wallet.id, 50_00, "entry-key-in");
+    ledger.pairTransfers(robin, [[out.id, into.id]]);
+    const edited = ledger.amendEntry(robin, into.id, { amountMinor: 40_00 });
+    expect(ledger.entry(into.id).pairedWith).toBeNull();
+    expect(ledger.entry(out.id).pairedWith).toBeNull();
+    expect(list(ledger).totals[0]).toMatchObject({ transfers: 0, outMinor: -50_00 });
+    // A new description leaves a transfer what it was.
+    ledger.undo(robin, edited.batch!);
+    expect(ledger.entry(into.id)).toMatchObject({ amountMinor: 50_00, pairedWith: out.id });
+    ledger.amendEntry(robin, into.id, { description: "From the ATM" });
+    expect(ledger.entry(out.id).pairedWith).toBe(into.id);
+  });
+
+  it("keeps an amount its parts or its transfer were since decided on, when an older edit is undone", () => {
+    const { ledger, category, wallet, out, add } = cash();
+    const edited = ledger.amendEntry(robin, out.id, { amountMinor: -80_00 });
+    ledger.annotate(robin, {
+      ids: [out.id],
+      set: {
+        splits: [
+          { categoryId: category("Groceries"), amountMinor: -50_00, note: "" },
+          { categoryId: category("Household"), amountMinor: -30_00, note: "" },
+        ],
+      },
+    });
+    expect(() => ledger.undo(robin, edited.batch!)).toThrow("changed since");
+    expect(ledger.entry(out.id)).toMatchObject({ amountMinor: -80_00 });
+
+    // The same for a transfer paired since on the amount it has now.
+    ledger.annotate(robin, { ids: [out.id], set: { splits: [] } });
+    const into = add(wallet.id, 80_00, "entry-key-into");
+    ledger.pairTransfers(robin, [[out.id, into.id]]);
+    expect(() => ledger.undo(robin, edited.batch!)).toThrow("changed since");
+    expect(ledger.entry(out.id)).toMatchObject({ amountMinor: -80_00, pairedWith: into.id });
   });
 });
 

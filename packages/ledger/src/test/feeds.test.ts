@@ -35,6 +35,8 @@ function scriptedBank(redirects = false) {
     failure: null as Error | null,
     consents: 0,
     refuses: false,
+    /** The consent also covers a savings account. */
+    savingsToo: false,
   };
   const provider: BankProvider = {
     banks: async () => {
@@ -55,6 +57,18 @@ function scriptedBank(redirects = false) {
           currency: "EUR",
           kind: "bank",
         },
+        ...(bank.savingsToo
+          ? [
+              {
+                uid: "uid-savings",
+                hash: "hash-savings",
+                iban: "DE02 1203 0000 0000 2020 51",
+                name: "Savings",
+                currency: "EUR",
+                kind: "savings" as const,
+              },
+            ]
+          : []),
       ],
     }),
     lines: async ({ from, first }) => {
@@ -172,6 +186,41 @@ describe("connecting a bank", () => {
     });
     expect(done.body.data.feeds[0]!.accountId).toBe(mine.id);
     expect(ledger.accounts()).toHaveLength(1);
+  });
+
+  it("refuses an account of yours in another currency than the bank's", async () => {
+    const { call, ledger } = setup();
+    ledger.createAccount(robin, {
+      name: "Dollars",
+      kind: "bank",
+      currency: "USD",
+      institution: null,
+      number: "DE89370400440532013000",
+      openingMinor: 0,
+    });
+    const refused = await call<ConnectBankResponse>("POST", ["feeds"], {
+      bank: { name: "N26", country: "DE" },
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error!.message).toBe(
+      "Dollars is in USD, and the bank's account is in EUR.",
+    );
+    expect(ledger.feeds()).toEqual([]);
+  });
+
+  it("ends a consent that feeds two accounts with the last of them", async () => {
+    const { bank, call } = setup();
+    bank.savingsToo = true;
+    const done = await call<ConnectBankResponse>("POST", ["feeds"], {
+      bank: { name: "N26", country: "DE" },
+    });
+    const [main, savings] = done.body.data.feeds;
+    expect(done.body.data.feeds).toHaveLength(2);
+    await call<Feed[]>("DELETE", ["feeds", main!.id]);
+    expect(bank.ended).toEqual([]);
+    const left = await call<Feed[]>("DELETE", ["feeds", savings!.id]);
+    expect(left.body.data).toEqual([]);
+    expect(bank.ended).toEqual(["session-1"]);
   });
 
   it("answers where to give consent when the bank must be visited, and completes it after", async () => {

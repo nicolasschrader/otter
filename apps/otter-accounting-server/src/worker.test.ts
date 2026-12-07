@@ -482,5 +482,9 @@ describe("the web app", () => {
       "access-control-request-method": "GET",
     });
     expect(preflight.status).toBe(204);
+    // Every method the app uses: saving the bank application is a PUT.
+    expect(preflight.header("access-control-allow-methods")!.split(", ")).toEqual(
+      expect.arrayContaining(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+    );
   });
 });

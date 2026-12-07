@@ -218,6 +218,13 @@ export async function completeConsent(
         number: remote.iban,
         openingMinor: 0,
       }).data.id;
+    const held = ledger.accounts().find((a) => a.id === account);
+    if (held && held.currency !== remote.currency)
+      throw new LedgerError(
+        400,
+        "invalid",
+        `${held.name} is in ${held.currency}, and the bank's account is in ${remote.currency}.`,
+      );
     const feed = ledger.saveFeed({
       accountId: account,
       bank,
@@ -323,9 +330,11 @@ export async function handleFeedRequest(
     if (at === "DELETE feeds/:id") {
       const feed = ledger.feedAccess(id!);
       if (!feed) throw new LedgerError(404, "not_found", "The connection isn't there.");
-      // The bank's side is closed where it can be; the ledger's is gone either way.
-      await (await own()).endConsent(feed.session).catch(() => {});
       ledger.removeFeed(feed.id);
+      // One consent can feed several accounts: it ends with the last of them. The bank's side is
+      // closed where it can be; the ledger's is gone either way.
+      if (!ledger.feeds().some((other) => ledger.feedAccess(other.id)?.session === feed.session))
+        await (await own()).endConsent(feed.session).catch(() => {});
       return ok(ledger.feeds());
     }
     return null;

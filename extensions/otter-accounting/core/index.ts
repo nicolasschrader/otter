@@ -1,5 +1,11 @@
 import type { CreateEntry } from "@otter/contracts/accounting";
-import { fromBase64, onOtterAccountChange, platform, runAsTask } from "@otter/core/extension-kit";
+import {
+  fromBase64,
+  isUserExtensionEnabled,
+  onOtterAccountChange,
+  platform,
+  runAsTask,
+} from "@otter/core/extension-kit";
 import type { CoreExtension } from "@otter/core/extension-kit";
 
 import { manifest } from "../manifest.ts";
@@ -22,8 +28,10 @@ export default {
   manifest,
   activate({ handle, registerTools }) {
     onOtterAccountChange(() => void accounting.accountChanged());
-    platform().onResume(() => void accounting.flush());
-    void accounting.flush();
+    // What waited is sent only while the user has Accounting on; any call it makes sends it too.
+    const flush = () => isUserExtensionEnabled(manifest) && void accounting.flush();
+    platform().onResume(flush);
+    flush();
     registerTools(accountingTools);
 
     const slow = (channel: string, work: (p: Params) => Promise<unknown>) =>

@@ -332,6 +332,18 @@ export function openStore(sql: Sql, options: LedgerOptions = {}) {
   }
 
   function applyImport(id: string, state: ImportState | null): void {
+    // Imported again since it was undone: bringing it back would count those lines twice.
+    if (
+      state &&
+      sql.all(
+        `SELECT 1 FROM ledger_lines mine JOIN ledger_lines other
+           ON other.account_id = mine.account_id AND other.voided = 0 AND other.seq > mine.seq
+           AND (other.fingerprint = mine.fingerprint OR other.external_id = mine.external_id)
+         WHERE mine.import_id = ? AND mine.voided = 1 LIMIT 1`,
+        id,
+      )[0]
+    )
+      throw conflict("Its lines are in the ledger again since. Undo that import first.");
     const voided = state ? 0 : 1;
     sql.run("UPDATE ledger_imports SET voided = ? WHERE id = ?", voided, id);
     sql.run("UPDATE ledger_lines SET voided = ? WHERE import_id = ?", voided, id);
