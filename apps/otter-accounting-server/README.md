@@ -52,6 +52,8 @@ All under `/api/v1`, with `Authorization: Bearer <session>`:
 | `GET, PATCH, DELETE …/entries/:id`         | one entry with its history; a manual entry's own facts       |
 | `POST …/imports/preview`, `POST …/imports` | which lines the ledger already holds; add the rest (`key`)   |
 | `GET …/imports`, `GET …/history`           | imports; batches, newest first                               |
+| `GET …/proofs`, `POST …/proofs?name=`      | proofs; keep a file (the body) as one, on `entry` if given   |
+| `GET …/proofs/:id/content`, `DELETE …/:id` | a proof's file; remove it from the workspace and its entries |
 | `GET …/banks?country=`                     | the banks that can be connected                              |
 | `GET, POST …/feeds`                        | bank connections; start one (answers the bank's consent URL) |
 | `POST …/feeds/sync`, `DELETE …/feeds/:id`  | sync now; disconnect (ends the consent at the bank)          |
@@ -65,6 +67,15 @@ All under `/api/v1`, with `Authorization: Bearer <session>`:
 | `GET …/export?format=csv\|json`            | the entries a filter matches; or the whole workspace         |
 
 Errors are `{ error: { code, message } }`. A workspace you aren't a member of reads as not there.
+
+## Proof
+
+A proof's file is kept by this Worker in R2 (`PROOF`), under `<workspace>/<sha256>`: once per
+workspace however often it's sent. Its description (name, type, size, hash, where it came from)
+is in the workspace's ledger, attached to entries through the change log like any other
+decision. The file is served only to the workspace's members, as an attachment and never as a
+page of this origin. Removing a proof leaves its file (it comes back with Undo); deleting the
+workspace deletes its files. A retention period, and purging what was removed, are not built.
 
 ## Bank connections
 
@@ -112,16 +123,19 @@ pnpm --filter @otter/otter-accounting-server typecheck
 Nothing here is created yet. In order:
 
 1. `wrangler d1 create otter-accounting`, and put its id in `wrangler.jsonc`.
-2. `pnpm --filter @otter/otter-accounting-server run deploy` (migrations, then the Worker with its
+2. `wrangler r2 bucket create otter-accounting-proof`.
+3. `pnpm --filter @otter/otter-accounting-server run deploy` (migrations, then the Worker with its
    `WorkspaceLedger` class and the `accounting.otterware.app` custom domain).
-3. Deploy the relay, which gains `ACCOUNTING_ORIGIN` and `/v1/accounting/session`.
-4. Add a Workers Builds trigger for this app, as the other Workers have.
-5. Let released apps have the module: remove the development-only checks (`available` in
+4. For bank connections: the Enable Banking application's id in `ENABLE_BANKING_APP_ID`, and
+   `wrangler secret put ENABLE_BANKING_PRIVATE_KEY` (see Bank connections).
+5. Deploy the relay, which gains `ACCOUNTING_ORIGIN` and `/v1/accounting/session`.
+6. Add a Workers Builds trigger for this app, as the other Workers have.
+7. Let released apps have the module: remove the development-only checks (`available` in
    `extensions/otter-accounting/ui/index.tsx`, and the shells' extension lists).
 
 ## Not here yet
 
-Proof files (R2), the receipt address, scoped keys, webhooks and roles beyond the owner come with
-their own steps. FX fees aren't split out of a bank's lines yet (the original amount and rate are
+The receipt address, reading a receipt (merchant, date, total) and matching it to entries, the
+review inbox, scoped keys, webhooks and roles beyond the owner come with their own steps. FX fees aren't split out of a bank's lines yet (the original amount and rate are
 kept in the line's own row), and a reversed line is whatever the bank books for it. Deleting an Otter account doesn't yet delete its workspaces:
 Otter Accounts must tell this Worker, as it tells Drive, before anyone but its author uses it.

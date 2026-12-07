@@ -25,6 +25,7 @@ import type {
   LayerPatch,
   Overview,
   PendingLine,
+  Proof,
   Rule,
   RuleMatch,
   RulePreview,
@@ -52,6 +53,7 @@ export type {
   LayerPatch,
   Overview,
   PendingLine,
+  Proof,
   Rule,
   RulePreview,
   TransferSuggestion,
@@ -130,6 +132,25 @@ export const accountingApi = {
   ): Promise<ImportPreview> => call("previewImport", { workspace, input }),
   importLines: (workspace: string, input: ImportRequest): Promise<ApiChanged<Import>> =>
     call("importLines", { workspace, input }),
+
+  proofs: (workspace: string, unmatched = false): Promise<Proof[]> =>
+    call("proofs", { workspace, unmatched }),
+  /** Keeps a file as proof: on `entryId`, or waiting to be matched. */
+  addProof: (
+    workspace: string,
+    file: { name: string; type: string; base64: string },
+    entryId?: string,
+  ): Promise<ApiChanged<Proof>> => call("addProof", { workspace, ...file, entryId }),
+  /** An email's attachment (or the email itself) as proof. */
+  proofFromMessage: (
+    workspace: string,
+    from: { accountId: string; messageId: string; attachmentId?: string },
+    entryId?: string,
+  ): Promise<ApiChanged<Proof>> => call("proofFromMessage", { workspace, ...from, entryId }),
+  openProof: (workspace: string, id: string, name: string): Promise<void> =>
+    call("openProof", { workspace, id, name }),
+  removeProof: (workspace: string, id: string): Promise<ApiChanged<null>> =>
+    call("removeProof", { workspace, id }),
 
   /** The banks of a country that can be connected. */
   banks: (workspace: string, country: string): Promise<Bank[]> =>

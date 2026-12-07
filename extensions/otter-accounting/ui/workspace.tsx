@@ -36,6 +36,7 @@ import {
   HistoryIcon,
   LandmarkIcon,
   MoreHorizontalIcon,
+  PaperclipIcon,
   PencilIcon,
   PiggyBankIcon,
   RefreshCwIcon,
@@ -243,6 +244,14 @@ export function AccountingSidebar({ location, go }: WorkspaceProps) {
             selected={account === null && f.category === "none"}
             onClick={() => show(null, { category: "none" })}
             trailing={<span>{overview.uncategorized}</span>}
+          />
+        ) : null}
+        {overview?.proofsToMatch ? (
+          <PlaceRow
+            icon={<PaperclipIcon />}
+            title="Receipts to match"
+            onClick={() => openDialog({ type: "proofs", workspace })}
+            trailing={<span>{overview.proofsToMatch}</span>}
           />
         ) : null}
         {overview?.transfersToPair && writable ? (
@@ -794,6 +803,14 @@ function FilterBar({ categories }: { categories: Category[] }) {
       >
         Money out
       </button>
+      <button
+        type="button"
+        aria-pressed={f.unproven}
+        className={chip(f.unproven)}
+        onClick={() => setFilters({ unproven: !f.unproven })}
+      >
+        No proof
+      </button>
       {filtered(f) ? (
         <button
           type="button"
@@ -1130,6 +1147,12 @@ function EntryRow({
           }}
         >
           {title}
+          {entry.proofIds.length ? (
+            <PaperclipIcon
+              aria-label="Has proof"
+              className="ml-1.5 inline size-3 text-muted-foreground"
+            />
+          ) : null}
         </button>
         {detail ? <span className="truncate text-xs text-muted-foreground">{detail}</span> : null}
       </span>

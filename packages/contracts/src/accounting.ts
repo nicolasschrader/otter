@@ -113,6 +113,14 @@ export const splitSchema = z.object({
 });
 export type Split = z.infer<typeof splitSchema>;
 
+export const proofMarkSchema = z.enum(["missing", "not_required"]);
+export type ProofMark = z.infer<typeof proofMarkSchema>;
+/** The largest file kept as proof. */
+export const MAX_PROOF_BYTES = 25 * 1024 * 1024;
+
+export const actorSchema = z.object({ id: z.string(), name: z.string() });
+export type Actor = z.infer<typeof actorSchema>;
+
 export const entrySourceSchema = z.enum(["import", "manual"]);
 export type EntrySource = z.infer<typeof entrySourceSchema>;
 
@@ -145,8 +153,44 @@ export const entrySchema = z.object({
   pairedWith: idSchema.nullable(),
   /** The rule that categorized it, until someone decides otherwise. */
   ruleId: idSchema.nullable(),
+  /** The receipts and invoices that prove it: files kept in the workspace. */
+  proofIds: z.array(idSchema),
+  /** Said of an entry with no proof: it is still owed one, or needs none. */
+  proofMark: proofMarkSchema.nullable(),
 });
 export type Entry = z.infer<typeof entrySchema>;
+
+/**
+ * A file that proves an entry: a receipt, an invoice, the email that was the receipt. Kept once
+ * per workspace by its content (`sha256`): sent again, it is the same proof. `origin` says where
+ * it came from, to find it again (a message, a Drive document).
+ */
+export const proofSchema = z.object({
+  id: idSchema,
+  name: z.string(),
+  contentType: z.string(),
+  size: z.number().int().nonnegative(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  addedAt: z.string().datetime(),
+  addedBy: actorSchema,
+  source: z.enum(["upload", "mail", "drive"]),
+  origin: z.record(z.string(), z.string()).nullable(),
+  /** How many entries it is attached to: none, and it waits to be matched. */
+  entries: z.number().int().nonnegative(),
+});
+export type Proof = z.infer<typeof proofSchema>;
+
+/** A proof's description, once its bytes are kept. `entryId`: the entry it's attached to at once. */
+export const createProofSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  contentType: z.string().max(200),
+  size: z.number().int().positive().max(MAX_PROOF_BYTES),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  source: z.enum(["upload", "mail", "drive"]).default("upload"),
+  origin: z.record(z.string().max(60), z.string().max(500)).nullable().default(null),
+  entryId: idSchema.optional(),
+});
+export type CreateProof = z.input<typeof createProofSchema>;
 
 /**
  * Which entries a rule is for: those whose bank description or counterparty holds `text`
@@ -192,16 +236,13 @@ export const rulePreviewSchema = z.object({
 });
 export type RulePreview = z.infer<typeof rulePreviewSchema>;
 
-export const actorSchema = z.object({ id: z.string(), name: z.string() });
-export type Actor = z.infer<typeof actorSchema>;
-
 /** One step of the ledger's history: what something was, and what it became. */
 export const changeSchema = z.object({
   seq: z.number().int().positive(),
   batch: z.string(),
   at: z.string().datetime(),
   actor: actorSchema,
-  kind: z.enum(["layer", "line", "import", "account", "category", "rule"]),
+  kind: z.enum(["layer", "line", "import", "account", "category", "rule", "proof"]),
   target: z.string(),
   before: z.unknown().nullable(),
   after: z.unknown().nullable(),
@@ -244,6 +285,8 @@ export const entryFilterSchema = z.object({
   source: entrySourceSchema.optional(),
   tag: z.string().max(60).optional(),
   transfers: z.enum(["only", "hide"]).optional(),
+  /** `attached`: has proof. `missing`: marked as owed one. `none`: has none and nothing said. */
+  proof: z.enum(["attached", "missing", "none"]).optional(),
   q: z.string().trim().max(200).optional(),
   sort: entrySortSchema.default("newest"),
 });
@@ -279,6 +322,8 @@ export const overviewSchema = z.object({
   uncategorized: z.number().int().nonnegative(),
   /** Pairs of entries that look like one transfer, not yet paired. */
   transfersToPair: z.number().int().nonnegative(),
+  /** Proofs attached to no entry yet. */
+  proofsToMatch: z.number().int().nonnegative(),
 });
 export type Overview = z.infer<typeof overviewSchema>;
 
@@ -328,6 +373,8 @@ export const layerPatchSchema = z
     splits: z.array(splitSchema).max(50),
     note: z.string().max(2000),
     tags: z.array(z.string().trim().min(1).max(60)).max(30),
+    proofIds: z.array(idSchema).max(50),
+    proofMark: proofMarkSchema.nullable(),
   })
   .partial();
 export type LayerPatch = z.input<typeof layerPatchSchema>;

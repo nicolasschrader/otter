@@ -1,5 +1,5 @@
 import type { CreateEntry } from "@otter/contracts/accounting";
-import { onOtterAccountChange, platform, runAsTask } from "@otter/core/extension-kit";
+import { fromBase64, onOtterAccountChange, platform, runAsTask } from "@otter/core/extension-kit";
 import type { CoreExtension } from "@otter/core/extension-kit";
 
 import { manifest } from "../manifest.ts";
@@ -91,6 +91,44 @@ export default {
 
     slow("previewImport", (p) => accounting.previewImport(workspace(p), p?.input));
     slow("importLines", (p) => accounting.importLines(workspace(p), p?.input));
+    slow("proofs", (p) => accounting.proofs(workspace(p), p?.unmatched === true));
+    slow("addProof", (p) => {
+      if (
+        typeof p?.name !== "string" ||
+        typeof p.base64 !== "string" ||
+        p.base64.length > 36_000_000
+      )
+        throw new Error("Invalid file.");
+      return accounting.addProof(
+        workspace(p),
+        {
+          name: p.name.slice(0, 255),
+          type: typeof p.type === "string" ? p.type.slice(0, 200) : "",
+          bytes: fromBase64(p.base64),
+        },
+        { entryId: p.entryId === undefined ? undefined : ref(p.entryId) },
+      );
+    });
+    slow("proofFromMessage", (p) => {
+      const text = (value: unknown) =>
+        typeof value === "string" && value.length > 0 && value.length <= 2000 ? value : undefined;
+      const accountId = text(p?.accountId);
+      const messageId = text(p?.messageId);
+      if (!accountId || !messageId) throw new Error("Invalid Otter Accounting request.");
+      return accounting.proofFromMessage(
+        workspace(p),
+        { accountId, messageId, attachmentId: text(p?.attachmentId) },
+        p?.entryId === undefined ? undefined : ref(p.entryId),
+      );
+    });
+    slow("openProof", (p) =>
+      accounting.openProof(
+        workspace(p),
+        ref(p?.id),
+        typeof p?.name === "string" ? p.name.slice(0, 255) : "proof",
+      ),
+    );
+    slow("removeProof", (p) => accounting.removeProof(workspace(p), ref(p?.id)));
     slow("banks", (p) => {
       if (typeof p?.country !== "string" || !/^[A-Z]{2}$/.test(p.country))
         throw new Error("Choose a country.");

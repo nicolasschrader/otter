@@ -529,6 +529,72 @@ describe("a rule", () => {
   });
 });
 
+describe("proof", () => {
+  const receipt = (sha: string, more = {}) => ({
+    name: "receipt.pdf",
+    contentType: "application/pdf",
+    size: 1200,
+    sha256: sha.repeat(64).slice(0, 64),
+    source: "upload" as const,
+    origin: null,
+    ...more,
+  });
+
+  it("is attached to its entry as it's added, and the entry says so", () => {
+    const { ledger, groceries } = imported();
+    const added = ledger.addProof(robin, receipt("a", { entryId: groceries.id }));
+    expect(added.data).toMatchObject({ name: "receipt.pdf", entries: 1, addedBy: robin });
+    expect(ledger.entry(groceries.id).proofIds).toEqual([added.data.id]);
+    expect(list(ledger, { proof: "attached" }).data.map((e) => e.id)).toEqual([groceries.id]);
+    expect(list(ledger, { proof: "none" }).data).toHaveLength(3);
+    ledger.undo(robin, added.batch!);
+    expect(ledger.entry(groceries.id).proofIds).toEqual([]);
+    expect(ledger.proofs()).toEqual([]);
+  });
+
+  it("is one proof however often the same file is sent", () => {
+    const { ledger, groceries, coffee } = imported();
+    const first = ledger.addProof(
+      robin,
+      receipt("b", { source: "mail", origin: { messageId: "m1" } }),
+    );
+    expect(first.data.entries).toBe(0);
+    expect(ledger.proofs(true)).toHaveLength(1);
+    const again = ledger.addProof(robin, receipt("b", { name: "forwarded again.pdf" }));
+    expect(again).toMatchObject({ data: { id: first.data.id, name: "receipt.pdf" }, batch: null });
+    // Sent again for an entry, it is attached there, and still one file.
+    ledger.addProof(robin, receipt("b", { entryId: groceries.id }));
+    ledger.annotate(robin, { ids: [coffee.id], set: { proofIds: [first.data.id] } });
+    expect(ledger.proofs()).toMatchObject([{ id: first.data.id, entries: 2 }]);
+    expect(ledger.proofs(true)).toEqual([]);
+  });
+
+  it("can be owed or unneeded, until there is some", () => {
+    const { ledger, coffee } = imported();
+    ledger.annotate(robin, { ids: [coffee.id], set: { proofMark: "missing" } });
+    expect(list(ledger, { proof: "missing" }).data.map((e) => e.id)).toEqual([coffee.id]);
+    const added = ledger.addProof(robin, receipt("c", { entryId: coffee.id }));
+    expect(ledger.entry(coffee.id)).toMatchObject({ proofMark: null, proofIds: [added.data.id] });
+    expect(list(ledger, { proof: "missing" }).data).toEqual([]);
+    expect(() =>
+      ledger.annotate(robin, { ids: [coffee.id], set: { proofIds: ["no-such-proof"] } }),
+    ).toThrow("isn't there");
+  });
+
+  it("leaves every entry it was on when it's removed, and returns with one undo", () => {
+    const { ledger, groceries, coffee } = imported();
+    const added = ledger.addProof(robin, receipt("d", { entryId: groceries.id })).data;
+    ledger.annotate(robin, { ids: [coffee.id], set: { proofIds: [added.id] } });
+    const removed = ledger.removeProof(robin, added.id);
+    expect(ledger.entry(groceries.id).proofIds).toEqual([]);
+    expect(ledger.entry(coffee.id).proofIds).toEqual([]);
+    expect(() => ledger.proof(added.id)).toThrow("isn't there");
+    ledger.undo(robin, removed.batch!);
+    expect(ledger.proof(added.id).entries).toBe(2);
+    expect(ledger.entry(coffee.id).proofIds).toEqual([added.id]);
+  });
+});
+
 describe("exporting", () => {
   it("writes a spreadsheet's rows, a split as a row per part, text never a formula", () => {
     const { ledger, category, groceries, coffee } = imported();

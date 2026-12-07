@@ -146,6 +146,29 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     )`,
     `CREATE UNIQUE INDEX ledger_feeds_by_remote ON ledger_feeds (remote_hash)`,
   ],
+  [
+    // A proof's description. Its bytes are kept apart, by `sha256`, by whoever serves the ledger.
+    `CREATE TABLE ledger_proofs (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      sha256 TEXT NOT NULL UNIQUE,
+      added_at INTEGER NOT NULL,
+      actor_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      source TEXT NOT NULL,
+      origin TEXT,
+      removed INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE ledger_proof_links (
+      line_id TEXT NOT NULL,
+      proof_id TEXT NOT NULL,
+      PRIMARY KEY (line_id, proof_id)
+    )`,
+    `CREATE INDEX ledger_proof_links_by_proof ON ledger_proof_links (proof_id)`,
+    `ALTER TABLE ledger_layer ADD COLUMN proof_mark TEXT`,
+  ],
 ];
 
 /**

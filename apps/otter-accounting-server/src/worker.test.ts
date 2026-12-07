@@ -8,6 +8,7 @@ import type {
   Feed,
   Import,
   Overview,
+  Proof,
   Workspace,
 } from "@otter/contracts/accounting";
 
@@ -94,6 +95,7 @@ beforeAll(async () => {
       compatibilityDate: "2026-09-01",
       compatibilityFlags: ["nodejs_compat"],
       d1Databases: { DB: "directory" },
+      r2Buckets: { PROOF: "proof" },
       durableObjects: { WORKSPACE: { className: "WorkspaceLedger", useSQLite: true } },
       bindings: {
         OTTER_AUTH_URL: accounts,
@@ -395,6 +397,53 @@ describe("a bank connection", () => {
     ).toEqual({
       feeds: 0,
     });
+  });
+});
+
+describe("proof", () => {
+  async function send(token: string, path: string, bytes: Uint8Array, type = "application/pdf") {
+    const response = await runtime.dispatchFetch(`${origin}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": type },
+      body: bytes,
+    });
+    return { status: response.status, body: (await response.json()) as { data: Proof } };
+  }
+
+  it("keeps a file once, gives it back to members only, and goes with its workspace", async () => {
+    const robin = await signIn("otter-robin");
+    const sam = await signIn("otter-sam");
+    const made = (
+      await call<{ data: Workspace }>(robin, "POST", `${api}/workspaces`, {
+        name: "Proofed",
+        kind: "personal",
+      })
+    ).body.data;
+    const at = `${api}/workspaces/${made.id}`;
+    const bytes = new TextEncoder().encode("%PDF-1.7 a receipt");
+    const first = await send(robin, `${at}/proofs?name=${encodeURIComponent("reçu.pdf")}`, bytes);
+    expect(first).toMatchObject({
+      status: 201,
+      body: {
+        data: { name: "reçu.pdf", contentType: "application/pdf", size: bytes.length, entries: 0 },
+      },
+    });
+    const again = await send(robin, `${at}/proofs?name=again.pdf&source=mail`, bytes);
+    expect(again.body.data.id).toBe(first.body.data.id);
+    const bucket = await runtime.getR2Bucket("PROOF");
+    expect((await bucket.list({ prefix: `${made.id}/` })).objects).toHaveLength(1);
+
+    const content = await runtime.dispatchFetch(
+      `${origin}${at}/proofs/${first.body.data.id}/content`,
+      { headers: { authorization: `Bearer ${robin}` } },
+    );
+    expect(await content.text()).toBe("%PDF-1.7 a receipt");
+    expect(content.headers.get("content-disposition")).toContain("attachment");
+    expect((await call(sam, "GET", `${at}/proofs/${first.body.data.id}/content`)).status).toBe(404);
+    expect((await send(robin, `${at}/proofs?name=empty.pdf`, new Uint8Array())).status).toBe(400);
+
+    await call(robin, "DELETE", at);
+    expect((await bucket.list({ prefix: `${made.id}/` })).objects).toHaveLength(0);
   });
 });
 

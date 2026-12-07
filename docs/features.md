@@ -300,6 +300,16 @@ no sign-in of its own (the relay trades the Otter session for Accounting's).
   anything is added the lines are checked against the ledger: what it already holds is left out
   (a line a statement holds twice is kept twice), so overlapping statements and a repeated
   import add nothing twice.
+- **Proof.** An entry's Proof holds its receipts and invoices: Add a file (any kind, up to 25
+  MB), open it as the app opens an attachment, detach it. One file can be on several entries (an
+  invoice paid in instalments) and an entry can hold several. A file is kept once per workspace
+  by its content: adding it again, or forwarding the same receipt twice, makes no second copy.
+  An entry with none can be marked Still missing or None needed; rows with proof show a
+  paperclip, and No proof filters to the entries that have none and nothing said about it.
+  In Mail, a message's "Send to Accounting…" keeps one of its attachments, or the email itself
+  as a page, in the workspace you choose, with a way back to the message: only that leaves the
+  mailbox. It waits in Receipts to match (the sidebar) until it's put on an entry, from the
+  entry's Waiting receipts. Attaching, detaching and removing are in the history and undo.
 - **Rules.** From an entry you categorized, "Always categorize like this…" makes a rule: the
   words to find in the bank's description or counterparty (whatever their case), and the category
   and merchant's name to give. Before it exists it is tried against the ledger: how many entries

@@ -7,10 +7,12 @@
 
 import {
   API_VERSION,
+  MAX_PROOF_BYTES,
   createWorkspaceSchema,
   updateWorkspaceSchema,
   type Actor,
   type ApiError,
+  type Proof,
   type Workspace,
 } from "@otter/contracts/accounting";
 import { Hono } from "hono";
@@ -27,6 +29,8 @@ export interface Env {
   WORKSPACE: DurableObjectNamespace<WorkspaceLedger>;
   /** Otter Accounts' auth API: the only one that says whose an Otter session is. */
   OTTER_AUTH_URL: string;
+  /** Proof files, each kept once per workspace under `<workspace>/<sha256>`. */
+  PROOF: R2Bucket;
   /** This server's own address: where a bank sends the user back. */
   PUBLIC_URL: string;
   /** The Enable Banking application the bank connections go through. Without them there are none. */
@@ -172,6 +176,12 @@ api.delete("/workspaces/:id", async (c) => {
   ownerOnly(c.var.workspace);
   // The ledger first: a directory row with no ledger can be deleted again, a ledger with no row can't be found.
   await ledgerOf(c.env, c.var.workspace.id).destroy();
+  for (let cursor: string | undefined; ;) {
+    const page = await c.env.PROOF.list({ prefix: `${c.var.workspace.id}/`, cursor });
+    if (page.objects.length) await c.env.PROOF.delete(page.objects.map((o) => o.key));
+    if (!page.truncated) break;
+    cursor = page.cursor;
+  }
   await directory.deleteWorkspace(c.env.DB, c.var.workspace.id);
   return c.json({ data: null });
 });
@@ -204,6 +214,75 @@ async function noteFeeds(env: Env, id: string, answer: Response): Promise<void> 
   const feeds = Array.isArray(data) ? data : started?.url === null ? started.feeds : null;
   if (feeds) await directory.setFeeds(env.DB, id, feeds.length > 0);
 }
+
+const proofKey = (workspace: string, sha256: string) => `${workspace}/${sha256}`;
+
+/**
+ * A proof's bytes are this Worker's to keep (R2); the ledger keeps its description. The file
+ * is the request's body, named in the query. The same bytes again are the same proof.
+ */
+api.post("/workspaces/:id/proofs", async (c) => {
+  const { id, name, kind, currency, role } = c.var.workspace;
+  if (role === "viewer")
+    throw error(403, "forbidden", "You can view this workspace, not change it.");
+  const bytes = await c.req.arrayBuffer();
+  if (!bytes.byteLength) throw error(400, "invalid", "That file is empty.");
+  if (bytes.byteLength > MAX_PROOF_BYTES)
+    throw error(413, "too_large", "A proof can be 25 MB at most.");
+  const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  const contentType = c.req.header("content-type") ?? "application/octet-stream";
+  const asked = c.req.query();
+  const key = proofKey(id, sha256);
+  if (!(await c.env.PROOF.head(key)))
+    await c.env.PROOF.put(key, bytes, { httpMetadata: { contentType } });
+  return askLedger(
+    c.env,
+    id,
+    { actor: c.var.actor, role, workspace: { name, kind, currency }, path: ["proofs"] },
+    {
+      method: "POST",
+      body: JSON.stringify({
+        name: asked.name,
+        contentType,
+        size: bytes.byteLength,
+        sha256,
+        source: asked.source,
+        origin: asked.origin ? (JSON.parse(asked.origin) as unknown) : null,
+        entryId: asked.entry,
+      }),
+    },
+  );
+});
+
+api.get("/workspaces/:id/proofs/:proof/content", async (c) => {
+  const { id, name, kind, currency, role } = c.var.workspace;
+  const found = await askLedger(
+    c.env,
+    id,
+    {
+      actor: c.var.actor,
+      role,
+      workspace: { name, kind, currency },
+      path: ["proofs", c.req.param("proof")],
+    },
+    { method: "GET" },
+  );
+  if (!found.ok) return found;
+  const { data } = (await found.json()) as { data: Proof };
+  const file = await c.env.PROOF.get(proofKey(id, data.sha256));
+  if (!file) throw error(404, "not_found", "That proof's file is gone.");
+  return new Response(file.body, {
+    headers: {
+      "content-type": data.contentType,
+      // Shown by the app, never by this origin: a proof is someone else's file.
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(data.name)}`,
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, no-store",
+    },
+  });
+});
 
 api.all("/workspaces/:id/*", async (c) => {
   const { id, name, kind, currency, role } = c.var.workspace;

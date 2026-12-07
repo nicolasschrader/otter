@@ -149,6 +149,35 @@ describe("the made-up Otter Accounting", () => {
     expect(await accounting.disconnectBank(PERSONAL, made.feeds[0]!.id)).toEqual([]);
   });
 
+  it("keeps a proof once, on its entry, and opens its file", async () => {
+    const [entry] = (await accounting.entries(PERSONAL, { q: "delhaize", limit: 1 })).data;
+    const file = {
+      name: "receipt.pdf",
+      type: "application/pdf",
+      bytes: utf8Encode("%PDF a receipt"),
+    };
+    const added = await accounting.addProof(PERSONAL, file, { entryId: entry!.id });
+    expect(added.data).toMatchObject({
+      name: "receipt.pdf",
+      size: 14,
+      entries: 1,
+      source: "upload",
+    });
+    expect((await accounting.entry(PERSONAL, entry!.id)).proofIds).toEqual([added.data.id]);
+    const again = await accounting.addProof(PERSONAL, { ...file, name: "again.pdf" });
+    expect(again.data.id).toBe(added.data.id);
+    expect(await accounting.proofs(PERSONAL, true)).toEqual([]);
+    expect((await accounting.overview(PERSONAL)).proofsToMatch).toBe(0);
+
+    const opened: { name: string; text: string }[] = [];
+    Object.assign(platform.userFiles, {
+      open: async (name: string, bytes: Uint8Array) =>
+        void opened.push({ name, text: utf8Decode(bytes) }),
+    });
+    await accounting.openProof(PERSONAL, added.data.id, added.data.name);
+    expect(opened).toEqual([{ name: "receipt.pdf", text: "%PDF a receipt" }]);
+  });
+
   it("saves an export where the user chooses", async () => {
     expect(await accounting.exportFile("ws-holding", { format: "csv" })).toBe(true);
     expect(saved[0]!.name).toBe("holding.csv");
