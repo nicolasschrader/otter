@@ -97,6 +97,14 @@ function hasAttachments(node: BodyStructure | undefined): boolean {
   return node.disposition === "attachment" || (!!node.filename && node.disposition !== "inline");
 }
 
+/** A part without a name: an invitation's calendar part is the .ics every client calls it. */
+export function attachmentName(
+  a: { filename?: string | null; mimeType: string },
+  i: number,
+): string {
+  return a.filename || (/^text\/calendar/i.test(a.mimeType) ? "invite.ics" : `attachment-${i + 1}`);
+}
+
 export function snippetOf(parsed: Pick<ParsedMessage, "text" | "html">): string {
   const text = parsed.text ?? htmlText(parsed.html ?? "");
   return text.replace(/\s+/g, " ").trim().slice(0, 200);
@@ -175,7 +183,7 @@ export async function toDetail(
   const parsed = await parseMessage(message.source ?? new Uint8Array());
   const attachments = parsed.attachments.map((a, i) => ({
     id: String(i),
-    filename: a.filename ?? `attachment-${i + 1}`,
+    filename: attachmentName(a, i),
     mimeType: a.mimeType,
     size: a.bytes.length,
     contentId: a.contentId ?? undefined,

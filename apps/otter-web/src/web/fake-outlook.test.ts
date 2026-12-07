@@ -150,7 +150,11 @@ describe("the pretend Graph", () => {
     const search = await graph(
       `/me/messages?$search=${encodeURIComponent('"from:priya hasattachments:true"')}&$select=id,subject`,
     );
-    expect(search.value.map((m) => m.subject)).toEqual([expect.stringContaining("Sprint review")]);
+    // The invitation and its update (Exchange moved the first to Deleted Items).
+    expect(search.value.map((m) => m.subject)).toEqual([
+      expect.stringContaining("Sprint review"),
+      expect.stringContaining("Sprint review"),
+    ]);
     const words = await graph(
       `/me/messages?$search=${encodeURIComponent('"\\"ramen place\\""')}&$select=id,subject`,
     );
@@ -444,7 +448,7 @@ describe("core's Outlook provider on the demo mailbox", { timeout: 20_000 }, () 
 
   it("deleting an Outlook folder moves cached mail to Trash without losing headers or bodies", async () => {
     const { core, invoke } = await boot();
-    await until(() => core.mailStore.countAllMessages(EMAIL) === 25, "initial mailbox");
+    await until(() => core.mailStore.countAllMessages(EMAIL) === 26, "initial mailbox");
     const labels = await invoke<{ id: string; name: string }[]>("gmail:listLabels", {
       accountId: EMAIL,
     });
@@ -465,7 +469,7 @@ describe("core's Outlook provider on the demo mailbox", { timeout: 20_000 }, () 
 
   it("opening a message deleted elsewhere drops it from the cache instead of failing", async () => {
     const { core, invoke } = await boot();
-    await until(() => core.mailStore.countAllMessages(EMAIL) === 25, "initial mailbox");
+    await until(() => core.mailStore.countAllMessages(EMAIL) === 26, "initial mailbox");
     const [gone, refused] = core.mailStore
       .getMessageIdsForLabel(EMAIL, "INBOX")
       .filter((id) => !core.mailStore.getMessageDetail(EMAIL, id));
@@ -497,7 +501,7 @@ describe("core's Outlook provider on the demo mailbox", { timeout: 20_000 }, () 
 
   it("marks every unread message in a folder read", async () => {
     const { core, invoke } = await boot();
-    await until(() => core.mailStore.countAllMessages(EMAIL) === 25, "initial mailbox");
+    await until(() => core.mailStore.countAllMessages(EMAIL) === 26, "initial mailbox");
     const unread = () => core.mailStore.getUnreadIdsForLabel(EMAIL, "INBOX");
     const ids = unread();
     expect(ids.length).toBeGreaterThan(0);
@@ -511,7 +515,7 @@ describe("core's Outlook provider on the demo mailbox", { timeout: 20_000 }, () 
 
   it("category edits keep messages in their folder, while folder moves keep categories", async () => {
     const { core, invoke } = await boot();
-    await until(() => core.mailStore.countAllMessages(EMAIL) === 25, "initial mailbox");
+    await until(() => core.mailStore.countAllMessages(EMAIL) === 26, "initial mailbox");
     const labels = await invoke<{ id: string; name: string }[]>("gmail:listLabels", {
       accountId: EMAIL,
     });
@@ -567,13 +571,13 @@ describe("core's Outlook provider on the demo mailbox", { timeout: 20_000 }, () 
     };
     await synced();
     const ids = (label: string) => core.mailStore.getMessageIdsForLabel(EMAIL, label);
-    expect(core.mailStore.countAllMessages(EMAIL)).toBe(25);
+    expect(core.mailStore.countAllMessages(EMAIL)).toBe(26);
     expect(core.mailStore.getLabels(EMAIL).map((l) => l.name)).toEqual(
       expect.arrayContaining(["INBOX", "Clients", "Clients/Acme", "Finance", "Travel", "Urgent"]),
     );
     expect(ids("INBOX")).toHaveLength(11);
     expect(ids("SPAM")).toHaveLength(2);
-    expect(ids("TRASH")).toHaveLength(1);
+    expect(ids("TRASH")).toHaveLength(2);
     expect(ids("DRAFT")).toHaveLength(1);
     expect(ids("IMPORTANT")).toHaveLength(1);
     expect(ids("category:Finance")).toHaveLength(2);

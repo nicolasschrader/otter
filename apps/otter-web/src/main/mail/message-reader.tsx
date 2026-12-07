@@ -8,8 +8,10 @@ import {
   useExtensionBodyLinks,
   useExtensionConversation,
   useExtensionMessageBody,
+  useExtensionMessageNote,
   type BodyLinkHandler,
 } from "../extensions/slots";
+import type { MessageNote } from "../extensions/types";
 import { SnoozeButton } from "./mail-schedule";
 import {
   Fragment,
@@ -1036,20 +1038,33 @@ function PlainBody({ text }: { text: string }) {
   );
 }
 
+/** Nothing to read: an invitation or an answer to one, whose body is empty markup. */
+function isBlankHtml(html: string): boolean {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return (
+    !doc.body.textContent?.replace(/[\s\u00a0\u200b\ufeff]/g, "") &&
+    !doc.body.querySelector("img, svg, video, picture, canvas, iframe, object, embed")
+  );
+}
+
 function MessageBody({
   bodyHtml,
   bodyText,
   inlineImages,
   onQuoteText,
   bodyLinks,
+  quietWhenEmpty,
 }: {
   bodyLinks?: BodyLinkHandler[];
   bodyHtml: string | null;
   bodyText: string | null;
   inlineImages?: InlineImageSource;
   onQuoteText?: (text: string) => void;
+  /** Something else shows (an attachment, a card): an empty body draws nothing. */
+  quietWhenEmpty?: boolean;
 }) {
-  if (bodyHtml) {
+  const blank = useMemo(() => (bodyHtml ? isBlankHtml(bodyHtml) : true), [bodyHtml]);
+  if (bodyHtml && !(blank && quietWhenEmpty)) {
     return (
       <HtmlBody
         html={bodyHtml}
@@ -1059,9 +1074,10 @@ function MessageBody({
       />
     );
   }
-  if (bodyText) {
+  if (bodyText?.trim()) {
     return <PlainBody text={bodyText} />;
   }
+  if (quietWhenEmpty) return null;
   return <span className="text-sm text-muted-foreground">(No message body)</span>;
 }
 
@@ -1409,14 +1425,17 @@ export function CollapsedRow({
 }: {
   accountId: string;
   summary: MessageSummary;
-  onExpand: () => void;
+  /** `full`: a note's message opens as itself, not as its note again. */
+  onExpand: (full?: boolean) => void;
   standalone?: boolean;
 }) {
+  const { note } = useExtensionMessageNote(accountId, summary, undefined);
+  if (note) return <NoteRow summary={summary} note={note} onOpen={() => onExpand(true)} />;
   return (
     <div className="px-3 py-px">
       <button
         type="button"
-        onClick={onExpand}
+        onClick={() => onExpand()}
         aria-label="Expand message"
         className="flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-left outline-none hover:bg-accent-surface/60 focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
@@ -1447,8 +1466,35 @@ export function CollapsedRow({
             </span>
           </span>
           <span className="truncate text-sm text-muted-foreground">
-            {decodeEntities(summary.snippet)}
+            {decodeEntities(summary.snippet) || summary.subject}
           </span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
+function NoteRow({
+  summary,
+  note,
+  onOpen,
+}: {
+  summary: MessageSummary;
+  note: MessageNote;
+  onOpen: () => void;
+}) {
+  return (
+    <div className="px-3 py-px">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label="Show message"
+        className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-1.5 text-left text-sm text-muted-foreground outline-none hover:bg-accent-surface/60 focus-visible:ring-2 focus-visible:ring-focus-ring"
+      >
+        <span className="flex size-9 shrink-0 items-center justify-center">{note.icon}</span>
+        <span className="min-w-0 flex-1 truncate">{note.text}</span>
+        <span className="shrink-0 text-xs tabular-nums" title={formatFullDate(summary.date)}>
+          {formatTime(summary.date)}
         </span>
       </button>
     </div>
@@ -1477,6 +1523,7 @@ function FoldRow({ count, onUnfold }: { count: number; onUnfold: () => void }) {
 export function ExpandedRow({
   accountId,
   summary,
+  full = false,
   onCollapse,
   onTrash,
   onDownload,
@@ -1486,6 +1533,8 @@ export function ExpandedRow({
 }: {
   accountId: string;
   summary: MessageSummary;
+  /** Opened from its note: shown in full. */
+  full?: boolean;
   onCollapse?: () => void;
   onTrash?: () => void;
   onDownload: DownloadAttachment;
@@ -1526,6 +1575,16 @@ export function ExpandedRow({
   );
   const body = useExtensionMessageBody(accountId, detail ?? undefined);
   const bodyLinks = useExtensionBodyLinks(summary.id, detail ?? undefined);
+  const { note, pending } = useExtensionMessageNote(accountId, summary, detail ?? undefined);
+  const [opened, setOpened] = useState(full);
+
+  if (note && !opened) {
+    return <NoteRow summary={summary} note={note} onOpen={() => setOpened(true)} />;
+  }
+  const attachments =
+    detail?.attachments.filter(
+      (a) => ![...inlineImages.values()].includes(a) && !body.hiddenAttachmentIds.has(a.id),
+    ) ?? [];
 
   return (
     <div className="group px-6 py-5">
@@ -1549,10 +1608,10 @@ export function ExpandedRow({
           <div className="min-w-0 flex-1">
             <button
               type="button"
-              onClick={onCollapse}
-              disabled={!onCollapse}
+              onClick={note ? () => setOpened(false) : onCollapse}
+              disabled={!onCollapse && !note}
               className="flex w-full items-baseline justify-between gap-3 text-left"
-              aria-label={onCollapse ? "Collapse message" : undefined}
+              aria-label={onCollapse || note ? "Collapse message" : undefined}
             >
               <span className="flex min-w-0 items-baseline gap-1.5">
                 {isDraft(summary) ? <DraftTag /> : null}
@@ -1567,6 +1626,13 @@ export function ExpandedRow({
                     {senderLabel(summary.fromName, summary.fromEmail, accountId)}
                   </span>
                 </SenderHoverCard>
+                {summary.fromEmail &&
+                senderLabel(summary.fromName, summary.fromEmail, accountId).toLowerCase() !==
+                  summary.fromEmail.toLowerCase() ? (
+                  <span className="min-w-0 select-text truncate text-body text-muted-foreground">
+                    &lt;{summary.fromEmail}&gt;
+                  </span>
+                ) : null}
               </span>
               <span
                 className="shrink-0 text-xs tabular-nums text-muted-foreground"
@@ -1608,7 +1674,7 @@ export function ExpandedRow({
 
         {/* The body takes the row's full width, not indented under the avatar. */}
         <div className="mt-4 select-text">
-          {detailQuery.isLoading ? (
+          {detailQuery.isLoading || pending ? (
             <p className="animate-skeleton text-sm leading-6 text-muted-foreground">
               {summary.snippet}
             </p>
@@ -1631,14 +1697,13 @@ export function ExpandedRow({
                     : undefined
                 }
                 onQuoteText={onQuoteText}
+                quietWhenEmpty={detail.attachments.length > 0}
               />
               {/* Images already shown in the body aren't repeated as tiles. */}
               <AttachmentList
                 accountId={accountId}
                 messageId={summary.id}
-                attachments={detail.attachments.filter(
-                  (a) => ![...inlineImages.values()].includes(a),
-                )}
+                attachments={attachments}
                 onDownload={onDownload}
               />
             </>
@@ -2297,9 +2362,16 @@ export const MessageReader = memo(function MessageReader({
   }, [qc, accountId, messageId, message?.threadId]);
   const threadId = message?.threadId || cachedThreadId || null;
 
+  const threadQuery = useThread(messageId ? accountId : null, threadId, alias?.id);
+  const threadMessages = threadQuery.data ?? [];
+  const isThread = !single && threadMessages.length > 1;
+  // The conversation is called what it started as, not its latest message ("Accepted: …", "RE: …").
+  const subject =
+    (isThread ? threadMessages.find((m) => !isDraft(m))?.subject : null) || message?.subject || "";
+
   // Read title width only when title inputs change instead of forcing layout on every render.
   const titleMeasureRef = useRef<HTMLDivElement>(null);
-  const titleKey = `${message?.subject ?? ""}|${message?.labelIds.join(",") ?? ""}|${single ? 1 : 0}`;
+  const titleKey = `${subject}|${message?.labelIds.join(",") ?? ""}|${single ? 1 : 0}`;
   const relayoutRef = useLatest(relayout);
   /* oxlint-disable react/exhaustive-effect-dependencies -- Re-measure title width only when subject/labels change. */
   useLayoutEffect(() => {
@@ -2314,16 +2386,15 @@ export const MessageReader = memo(function MessageReader({
     messageId,
     message: message ?? undefined,
   });
-  const threadQuery = useThread(messageId ? accountId : null, threadId, alias?.id);
-  const threadMessages = threadQuery.data ?? [];
-  const isThread = !single && threadMessages.length > 1;
-
   const [inline, setInline] = useState<InlineMode | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(new Set());
   const [unfolded, setUnfolded] = useState(false);
   // oxlint-disable-next-line react/set-state-in-effect, react/exhaustive-effect-dependencies -- Re-run this DOM/reset lifecycle when its explicit trigger changes, even when the callback reads refs.
   useEffect(() => setUnfolded(false), [messageId]);
+  const [deletedShownFor, setDeletedShownFor] = useState<string | null>(null);
+  const [fullIds, setFullIds] = useState<ReadonlySet<string>>(new Set());
+  const showDeleted = deletedShownFor === messageId;
   const seededRef = useRef<string | null>(null);
   const readerAccounts = useAccounts();
 
@@ -2443,8 +2514,16 @@ export const MessageReader = memo(function MessageReader({
     );
   }
 
-  // A draft in Trash was discarded: it isn't part of the conversation.
-  const shown = threadMessages.filter((m) => !(isDraft(m) && m.labelIds.includes("TRASH")));
+  // A draft in Trash was discarded: it isn't part of the conversation. Outside Trash, what's
+  // in it waits behind a row (Gmail's "deleted messages"): an invitation Exchange replaced.
+  const inTrash = (m: MessageSummary) => m.labelIds.includes("TRASH");
+  const kept = threadMessages.filter((m) => !(isDraft(m) && inTrash(m)));
+  const hidesTrash = !showDeleted && listLabelId !== "TRASH" && kept.some((m) => !inTrash(m));
+  // Opened from a search, a message in Trash still shows; in a folder it was just trashed here.
+  const shown = hidesTrash
+    ? kept.filter((m) => !inTrash(m) || (m.id === messageId && !listLabelId))
+    : kept;
+  const deletedCount = kept.length - shown.length;
   const rows: MessageSummary[] = !single && shown.length > 0 ? shown : [message];
   const sentRows = rows.filter((m) => !isDraft(m));
   const lastRow = sentRows[sentRows.length - 1] ?? rows[rows.length - 1];
@@ -2620,7 +2699,8 @@ export const MessageReader = memo(function MessageReader({
   const extensionTarget = { accountId, messageId: message.id, subject: message.subject };
   // A conversation is flagged while any of its messages is.
   const isFlagged = (isThread ? rows : [message]).some((m) => m.labelIds.includes("STARRED"));
-  const isTrashed = message.labelIds.includes("TRASH");
+  const isTrashed =
+    message.labelIds.includes("TRASH") && (listLabelId === "TRASH" || rows.every(inTrash));
 
   const handleToggleFlag = () => {
     console.log("[MessageReader:toggleFlag]", { messageId, isFlagged });
@@ -2678,7 +2758,7 @@ export const MessageReader = memo(function MessageReader({
         )}
         title={isThread ? `${rows.length} messages` : formatFullDate(message.date)}
       >
-        {message.subject || "(no subject)"}
+        {subject || "(no subject)"}
       </h1>
       {conversationLabelIds.includes("INBOX") ||
       (categories && conversationLabelIds.some(isCategoryLabelId)) ||
@@ -3103,12 +3183,21 @@ export const MessageReader = memo(function MessageReader({
                         key={m.id}
                         accountId={accountId}
                         summary={m}
+                        full={fullIds.has(m.id)}
                         onCollapse={rows.length === 1 ? undefined : () => toggleExpanded(m.id)}
                         onTrash={
                           m.labelIds.includes("TRASH")
                             ? undefined
                             : () => {
-                                if (rows.length === 1) onAdvance?.();
+                                // Its last message in this list: the conversation leaves it.
+                                const has = (r: MessageSummary) =>
+                                  !!listLabelId && r.labelIds.includes(listLabelId);
+                                const leaves = has(m)
+                                  ? !threadMessages.some(
+                                      (r) => r.id !== m.id && has(r) && !inTrash(r),
+                                    )
+                                  : rows.length === 1;
+                                if (leaves) onAdvance?.();
                                 void trashMessage.mutateAsync({ accountId, messageId: m.id });
                               }
                         }
@@ -3136,7 +3225,10 @@ export const MessageReader = memo(function MessageReader({
                               accountId={accountId}
                               summary={m}
                               standalone={false}
-                              onExpand={() => toggleExpanded(m.id)}
+                              onExpand={(full) => {
+                                if (full) setFullIds((ids) => new Set(ids).add(m.id));
+                                toggleExpanded(m.id);
+                              }}
                             />
                           </Fragment>
                         ))}
@@ -3145,6 +3237,20 @@ export const MessageReader = memo(function MessageReader({
                   );
                 });
               })()}
+              {deletedCount > 0 ? (
+                <div className="px-3 py-px">
+                  <button
+                    type="button"
+                    onClick={() => setDeletedShownFor(messageId)}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-1.5 text-left text-sm text-muted-foreground outline-none hover:bg-accent-surface/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center">
+                      <Trash2Icon className="size-4" aria-hidden />
+                    </span>
+                    {deletedCount === 1 ? "1 deleted message" : `${deletedCount} deleted messages`}
+                  </button>
+                </div>
+              ) : null}
             </div>
           </ScrollArea>
 

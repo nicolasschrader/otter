@@ -3,7 +3,16 @@ import { task } from "@otter/otter-web/extension-kit";
 
 export type RsvpResponse = "accepted" | "declined" | "tentative";
 
-export type CalendarInvite = {
+export type InviteReply = {
+  name: string;
+  email: string;
+  you: boolean;
+  response: RsvpResponse;
+  comment: string | null;
+  noteInBody: boolean;
+};
+
+export type InviteSummary = {
   uid: string;
   method: string;
   summary: string;
@@ -13,15 +22,29 @@ export type CalendarInvite = {
   location: string | null;
   organizer: { name: string; email: string } | null;
   sequence: number;
+  cancelled: boolean;
+  superseded: boolean;
+  updated: boolean;
+  movedFrom: { start: string | null; end: string | null } | null;
+  reply: InviteReply | null;
+};
+
+export type CalendarInvite = InviteSummary & {
   response: RsvpResponse | "needsAction";
   calendarAccess: boolean;
   inCalendar: boolean;
   added: boolean;
   htmlLink: string | null;
-  cancelled: boolean;
 };
 
 export const invitesApi = {
+  readInvite: (
+    accountId: string,
+    messageId: string,
+    cachedOnly: boolean,
+  ): Promise<InviteSummary | null> =>
+    task("calendar:readInvite", { accountId, messageId, cachedOnly }),
+
   getCalendarInvite: (accountId: string, messageId: string): Promise<CalendarInvite | null> =>
     task("calendar:getInvite", { accountId, messageId }),
 

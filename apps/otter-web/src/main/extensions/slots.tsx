@@ -7,7 +7,7 @@
 
 import { Fragment, useMemo, type ReactNode } from "react";
 
-import type { MessageDetail } from "@otter/client/mail/types";
+import type { MessageDetail, MessageSummary } from "@otter/client/mail/types";
 import {
   EXTENSIONS,
   availableExtensions,
@@ -17,6 +17,7 @@ import {
 import type {
   ConversationInput,
   MessageCardProps,
+  MessageNote,
   MessageTarget,
   PaletteCommand,
   PaletteSearch,
@@ -34,6 +35,7 @@ function useIsOn(): (id: string) => boolean {
 }
 
 const withBody = EXTENSIONS.filter((e) => e.useMessageBody);
+const withNote = EXTENSIONS.filter((e) => e.useMessageNote);
 const withConversation = EXTENSIONS.filter((e) => e.useConversation);
 
 export function ExtensionMessageCards(props: MessageCardProps) {
@@ -47,14 +49,33 @@ export function useExtensionMessageBody(accountId: string, detail: MessageDetail
   let bodyHtml = detail?.bodyHtml ?? null;
   let bodyText = detail?.bodyText ?? null;
   const banners: ReactNode[] = [];
+  const hiddenAttachmentIds = new Set<string>();
   for (const { manifest, useMessageBody } of withBody) {
     // oxlint-disable-next-line react/hooks -- `withBody` is fixed when the module loads: the same hooks, in the same order, every render.
     const out = useMessageBody!({ accountId, detail, enabled: isOn(manifest.id) });
     if (out.banner) banners.push(<Fragment key={manifest.id}>{out.banner}</Fragment>);
     if (out.bodyHtml !== undefined) bodyHtml = out.bodyHtml;
     if (out.bodyText !== undefined) bodyText = out.bodyText;
+    for (const id of out.hiddenAttachmentIds ?? []) hiddenAttachmentIds.add(id);
   }
-  return { banner: banners, bodyHtml, bodyText };
+  return { banner: banners, bodyHtml, bodyText, hiddenAttachmentIds };
+}
+
+export function useExtensionMessageNote(
+  accountId: string,
+  summary: MessageSummary,
+  detail: MessageDetail | undefined,
+): { note: MessageNote | undefined; pending: boolean } {
+  const isOn = useIsOn();
+  let note: MessageNote | undefined;
+  let pending = false;
+  for (const { manifest, useMessageNote } of withNote) {
+    // oxlint-disable-next-line react/hooks -- `withNote` is fixed when the module loads: the same hooks, in the same order, every render.
+    const out = useMessageNote!({ accountId, summary, detail, enabled: isOn(manifest.id) });
+    note ??= out.note;
+    pending ||= out.pending === true;
+  }
+  return { note, pending };
 }
 
 export type BodyLinkHandler = {

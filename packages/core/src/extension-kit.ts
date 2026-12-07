@@ -91,7 +91,7 @@ export type {
   TalkSupport,
   WatchedSession,
 } from "./services/agent/types.ts";
-export { getAttachmentData } from "./services/attachment-cache.ts";
+export { getAttachmentData, hasCachedAttachment } from "./services/attachment-cache.ts";
 export * as mailStore from "./services/mail-store.ts";
 export { getMessageLabelIds } from "./services/mail-store.ts";
 export { getOtterUser, getSessionToken } from "./services/otter-account.ts";

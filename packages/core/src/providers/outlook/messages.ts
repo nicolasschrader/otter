@@ -1,7 +1,7 @@
 import { parseMessage } from "../../protocols/index.ts";
 import { getMessageLabelIds } from "../../services/mail-store.ts";
 import type { MessageDetail, MessageSummary } from "../../types.ts";
-import { formatAddresses, snippetOf } from "../imap/messages.ts";
+import { attachmentName, formatAddresses, snippetOf } from "../imap/messages.ts";
 import type { Lane, Opened } from "../provider.ts";
 import { labelsFor, stillInMailbox } from "./folders.ts";
 import {
@@ -264,7 +264,7 @@ export async function getMessage(
   const summary = toSummary(accountId, message);
   const attachments = parsed.attachments.map((a, i) => ({
     id: String(i),
-    filename: a.filename ?? `attachment-${i + 1}`,
+    filename: attachmentName(a, i),
     mimeType: a.mimeType,
     size: a.bytes.length,
     contentId: a.contentId ?? undefined,

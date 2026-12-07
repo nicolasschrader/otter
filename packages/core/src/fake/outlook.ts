@@ -18,6 +18,7 @@ import type { MailAccount } from "../types.ts";
 
 import {
   DEMO_OUTLOOK_ACCOUNT,
+  exchangeIcs,
   type OutlookSeedAccount,
   type OutlookSeedFolder,
 } from "@otter/shared/demo-mailboxes";
@@ -29,7 +30,7 @@ const GRAPH_HOST = "graph.microsoft.com";
 const GRAPH = `https://${GRAPH_HOST}/v1.0`;
 const TOKEN_PREFIX = "outlook-demo:";
 const STATE_FILE = "demo-outlook.json";
-const STATE_VERSION = 3;
+const STATE_VERSION = 4;
 /** Every answer waits this long, so the app sees a network, not a function call. */
 const LATENCY_MS = 30;
 /** Graph's page when the request doesn't say: small, so paging gets exercised. */
@@ -196,7 +197,13 @@ function seedMailbox(seed: OutlookSeedAccount, seededAt: number): Mailbox {
       id,
       conversationId: conversation.id,
       folderId: folderOf.get(s.folder)!,
-      subject: previous && !/^(re|fw):/i.test(s.subject) ? `RE: ${s.subject}` : s.subject,
+      // An update to an invitation keeps its subject.
+      subject:
+        previous &&
+        !/^(re|fw):/i.test(s.subject) &&
+        !s.attachments?.some((a) => a.mimeType === "text/calendar")
+          ? `RE: ${s.subject}`
+          : s.subject,
       body: s.html
         ? { contentType: "html", content: s.html }
         : { contentType: "text", content: s.text },
@@ -537,6 +544,9 @@ function attachmentEntity(a: Attachment): Entity {
     a.contentType === "text/calendar"
       ? /^METHOD:(\w+)/m.exec(new TextDecoder().decode(bytes))?.[1]
       : undefined;
+  // Exchange's calendar part has no name.
+  if (!a.name)
+    return leaf(`${a.contentType}; charset="utf-8"${method ? `; method=${method}` : ""}`, bytes);
   return leaf(`${a.contentType}; name="${name}"${method ? `; method=${method}` : ""}`, bytes, [
     `Content-Disposition: ${a.isInline ? "inline" : "attachment"}; filename="${name}"`,
     ...(a.contentId ? [`Content-ID: <${a.contentId}>`] : []),
@@ -1327,8 +1337,69 @@ function events(box: Mailbox, req: Req, rest: string[]): Answer {
   for (const a of event.attendees) {
     if (a.emailAddress.address.toLowerCase() === box.email) a.status = { response };
   }
+  if (fields(req).sendResponse !== false) sendAnswer(box, event, action);
   save();
   return ok(undefined, 202);
+}
+
+const ANSWER: Record<string, { subject: string; partstat: string }> = {
+  accept: { subject: "Accepted", partstat: "ACCEPTED" },
+  decline: { subject: "Declined", partstat: "DECLINED" },
+  tentativelyAccept: { subject: "Tentative", partstat: "TENTATIVE" },
+};
+
+/** Exchange's answer to the organizer: an empty message with the .ics, in Sent Items, in the invitation's conversation. */
+function sendAnswer(box: Mailbox, event: CalendarEvent, action: string): void {
+  const { subject, partstat } = ANSWER[action];
+  const invitation = Object.values(box.messages)
+    .filter((m) =>
+      m.attachments.some(
+        (a) =>
+          a.contentType === "text/calendar" &&
+          new TextDecoder().decode(fromBase64(a.contentBytes)).includes(`UID:${event.iCalUId}`),
+      ),
+    )
+    .sort((a, b) => b.received - a.received)[0];
+  const me = { name: box.name, email: box.email };
+  const ics = exchangeIcs({
+    method: "REPLY",
+    answer: subject,
+    uid: event.iCalUId,
+    summary: event.subject,
+    start: event.start,
+    minutes: Math.round((event.end - event.start) / 60_000),
+    location: event.location,
+    sequence: 0,
+    organizer: {
+      name: event.organizer.emailAddress.name,
+      email: event.organizer.emailAddress.address,
+    },
+    attendees: [{ person: me, partstat }],
+  });
+  const bytes = new TextEncoder().encode(ics.content);
+  const now = Date.now();
+  addMessage(
+    box,
+    draft(box, {
+      ...(invitation ? { conversationId: invitation.conversationId } : {}),
+      folderId: wellKnown(box, "sentitems"),
+      subject: `${subject}: ${event.subject}`,
+      to: [event.organizer],
+      isDraft: false,
+      sent: now,
+      received: now,
+      attachments: [
+        {
+          id: newId(box, "At"),
+          name: "",
+          contentType: "text/calendar",
+          contentBytes: toBase64(bytes),
+          size: bytes.length,
+          isInline: false,
+        },
+      ],
+    }),
+  );
 }
 
 /** The events each deltaLink saw: the next call answers them all again, and what's gone. */

@@ -1,11 +1,12 @@
 import {
+  mailApi,
   useCapabilities,
   useDefaultCalendar,
   openLink,
   isModClick,
 } from "@otter/otter-web/extension-kit";
 import { toast } from "@otter/ui/components/toast";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarIcon,
@@ -19,7 +20,7 @@ import { HintTooltip } from "@otter/ui/components/tooltip";
 import { cn } from "@otter/ui/lib/utils";
 import { invitesApi, type CalendarInvite, type RsvpResponse } from "./api";
 
-const inviteKey = (accountId: string, messageId: string) => [
+export const inviteKey = (accountId: string, messageId: string) => [
   "calendar-invite",
   accountId,
   messageId,
@@ -36,7 +37,9 @@ export function requestRsvp(messageId: string, response: RsvpResponse): void {
   for (const l of listeners) l(messageId, response);
 }
 
-function formatWhen(invite: CalendarInvite): string | null {
+type When = { start: string | null; end: string | null; allDay: boolean };
+
+export function formatWhen(invite: When): string | null {
   if (!invite.start) return null;
   const start = new Date(invite.allDay ? `${invite.start}T00:00:00` : invite.start);
   const end = invite.end ? new Date(invite.allDay ? `${invite.end}T00:00:00` : invite.end) : null;
@@ -71,7 +74,16 @@ const DONE: Record<RsvpResponse, string> = {
   tentative: "You might go",
 };
 
-export function InviteCard({ accountId, messageId }: { accountId: string; messageId: string }) {
+export function InviteCard({
+  accountId,
+  messageId,
+  onAnswered,
+}: {
+  accountId: string;
+  messageId: string;
+  /** Answered: the invitation goes to Trash, as Outlook does (its calendar keeps the event). */
+  onAnswered?: () => void;
+}) {
   const qc = useQueryClient();
   const { calendar } = useCapabilities(accountId);
   const target = useDefaultCalendar();
@@ -81,6 +93,13 @@ export function InviteCard({ accountId, messageId }: { accountId: string; messag
     staleTime: 60_000,
   });
   const invite = query.data;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const respond = useMutation({
     mutationFn: (response: RsvpResponse) =>
@@ -94,6 +113,12 @@ export function InviteCard({ accountId, messageId }: { accountId: string; messag
     onSuccess: (next, response) => {
       if (next) qc.setQueryData(inviteKey(accountId, messageId), next);
       toast.success(DONE[response]);
+      // Once the reader moved on, trashing through it would advance from where the user went.
+      if (mounted.current) onAnswered?.();
+      else
+        void mailApi
+          .trashMessage(accountId, messageId)
+          .catch(() => toast.error("Couldn't move the invitation to Trash"));
     },
     onError: (error, _response, context) => {
       if (context?.previous) qc.setQueryData(inviteKey(accountId, messageId), context.previous);
@@ -127,8 +152,9 @@ export function InviteCard({ accountId, messageId }: { accountId: string; messag
     };
   }, [messageId, respond, invite?.inCalendar]);
 
-  if (!invite || invite.method === "REPLY") return null;
+  if (!invite || invite.reply || invite.superseded) return null;
   const when = formatWhen(invite);
+  const was = invite.movedFrom ? formatWhen({ ...invite.movedFrom, allDay: invite.allDay }) : null;
   const answered = invite.response !== "needsAction" ? invite.response : null;
 
   return (
@@ -147,6 +173,11 @@ export function InviteCard({ accountId, messageId }: { accountId: string; messag
             {invite.summary}
           </div>
           {when ? <div className="text-body text-muted-foreground">{when}</div> : null}
+          {was ? (
+            <div className="text-body text-muted-foreground">
+              Moved from <span className="line-through">{was}</span>
+            </div>
+          ) : null}
           {invite.location ? (
             <div className="flex min-w-0 items-center gap-1 text-body text-muted-foreground">
               <MapPinIcon className="size-3 shrink-0" aria-hidden />

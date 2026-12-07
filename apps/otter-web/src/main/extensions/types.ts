@@ -20,6 +20,7 @@ export type UiExtension = {
   agent?: AgentContribution;
   messageCards?: readonly ComponentType<MessageCardProps>[];
   useMessageBody?: (input: MessageBodyInput) => MessageBodyOutput;
+  useMessageNote?: (input: MessageNoteInput) => MessageNoteOutput;
   /** Links in a body it answers in place instead of opening (an invite's Yes / No / Maybe). */
   bodyLinks?: BodyLinks;
   useConversation?: (input: ConversationInput) => ConversationOutput;
@@ -85,7 +86,26 @@ export type MessageBodyOutput = {
   banner?: ReactNode;
   bodyHtml?: string | null;
   bodyText?: string | null;
+  /** Attachments it shows itself (an invitation's .ics, as its card). */
+  hiddenAttachmentIds?: readonly string[];
 };
+
+/** A message shown open (with its detail) or folded (without). */
+export type MessageNoteInput = {
+  accountId: string;
+  summary: MessageSummary;
+  detail: MessageDetail | undefined;
+  enabled: boolean;
+};
+
+export type MessageNoteOutput = {
+  /** Stands in for the whole message: one line in the conversation (an answer to an invitation). */
+  note?: MessageNote;
+  /** Still working out `note`: an open message waits rather than flash in and fold away. */
+  pending?: boolean;
+};
+
+export type MessageNote = { icon: ReactNode; text: ReactNode };
 
 export type BodyLinks = {
   applies(detail: MessageDetail): boolean;
