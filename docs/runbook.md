@@ -55,8 +55,8 @@ the Google and GitHub settings that go with these URLs. D1 migrations run before
 ## Accounting server
 
 Cloudflare Workers Builds deploys `apps/otter-accounting-server` (https://accounting.otterware.app)
-on every push to `main` that touches it, `packages/ledger` or `packages/contracts`. D1 migrations
-run before deployment. Check and roll back as the relay; its README has what it runs on.
+on every push to `main` that touches it, `packages/ledger`, `packages/contracts` or the lockfile.
+D1 migrations run before deployment. Check and roll back as the relay; its README has what it runs on.
 
 ## Mac, Linux and web app
 
