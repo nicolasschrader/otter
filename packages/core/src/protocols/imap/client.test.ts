@@ -220,4 +220,68 @@ describe("ImapClient against a pretend server", () => {
       'A1 UID SEARCH UNDELETED X-GM-RAW "-in:inbox has:nouserlabels"\r\n',
     );
   });
+
+  it("closes the underlying socket immediately when connectImap is aborted waiting for the greeting", async () => {
+    const stream = new FakeStream("", () => undefined);
+    const deadline = new AbortController();
+    const connecting = connectImap(options(stream, { security: "tls" }), deadline.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stream.closed).toBe(false);
+
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(connecting).rejects.toThrow("timed out");
+    expect(stream.closed).toBe(true);
+  });
+
+  it("closes the underlying socket immediately when connectImap is aborted during login", async () => {
+    const stream = new FakeStream("* OK [CAPABILITY IMAP4rev1] ready\r\n", () => undefined);
+    const deadline = new AbortController();
+    const connecting = connectImap(options(stream, { security: "tls", signal: deadline.signal }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stream.written.some((line) => line.includes("LOGIN"))).toBe(true);
+    expect(stream.closed).toBe(false);
+
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(connecting).rejects.toThrow("timed out");
+    expect(stream.closed).toBe(true);
+  });
+
+  it("closes the underlying socket immediately when enable is aborted", async () => {
+    const stream = new FakeStream(
+      "* PREAUTH [CAPABILITY IMAP4rev1 ENABLE CONDSTORE] hi\r\n",
+      () => undefined,
+    );
+    const client = await connectImap(options(stream, { security: "tls" }));
+    const deadline = new AbortController();
+    const enabling = client.enable(["CONDSTORE"], deadline.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stream.written.some((line) => line.includes("ENABLE CONDSTORE"))).toBe(true);
+    expect(stream.closed).toBe(false);
+
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(enabling).rejects.toThrow("timed out");
+    expect(stream.closed).toBe(true);
+    expect(client.isOpen).toBe(false);
+  });
+
+  it("does not close the socket when the setup signal aborts after connectImap and enable succeed", async () => {
+    const stream = new FakeStream(
+      "* PREAUTH [CAPABILITY IMAP4rev1 ENABLE CONDSTORE] hi\r\n",
+      (line) => {
+        const tag = line.split(" ")[0]!;
+        if (line.includes("ENABLE")) return `* ENABLED CONDSTORE\r\n${tag} OK enabled\r\n`;
+        if (line.includes("NOOP")) return `${tag} OK noop\r\n`;
+        return undefined;
+      },
+    );
+    const deadline = new AbortController();
+    const client = await connectImap(options(stream, { security: "tls" }), deadline.signal);
+    await client.enable(["CONDSTORE"], deadline.signal);
+
+    // Simulates openMessage's finally calling deadline.abort() after handing off the connection.
+    deadline.abort(new DOMException("The request was cancelled.", "AbortError"));
+    expect(stream.closed).toBe(false);
+    expect(client.isOpen).toBe(true);
+    await expect(client.noop()).resolves.toBeUndefined();
+  });
 });

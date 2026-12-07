@@ -7,15 +7,15 @@
  *
  * Graph limits each app to 4 requests in flight per mailbox (and 10,000 per
  * 10 minutes), answering 429 with Retry-After past them. Requests take turns
- * per mailbox like IMAP's commands do: what the user just did first, then
- * sync, backfill and offline downloads. Background work waits out a 429; the
- * user's own requests retry a few times, then fail.
+ * per mailbox like IMAP's commands do: the message the user opened first,
+ * then what they just did, sync, backfill and offline downloads. Background
+ * work waits out a 429; the user's own requests retry a few times, then fail.
  */
 
 import { OUTLOOK_SIGNED_OUT_MESSAGE } from "../../microsoft.ts";
 import { platform, type AsyncContext } from "../../platform.ts";
-import { requestTimeout } from "../../pool.ts";
-import type { ErrorKind, Lane } from "../provider.ts";
+import { raceAbort, requestTimeout, sleepAbortable, throwIfAborted } from "../../pool.ts";
+import type { ErrorKind, Lane, Opened } from "../provider.ts";
 
 export const GRAPH = "https://graph.microsoft.com/v1.0";
 export const GRAPH_BETA = "https://graph.microsoft.com/beta";
@@ -26,8 +26,6 @@ const FOREGROUND_RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000];
 const BACKGROUND_MAX_RETRIES = 6;
 const BACKGROUND_TRANSIENT_RETRIES = 3;
 const COOLDOWN_MS = 30_000;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class GraphError extends Error {
   constructor(
@@ -108,10 +106,10 @@ export function describeError(err: unknown): string {
 
 let tierContext: AsyncContext<Lane> | null = null;
 export const tier = (): AsyncContext<Lane> => (tierContext ??= platform().asyncContext<Lane>());
-const RANK = { user: 0, sync: 1, backfill: 2, prefetch: 3 } as const;
+const RANK = { opened: 0, user: 1, sync: 2, backfill: 3, prefetch: 4 } as const;
 
 // Background work leaves one slot free, so what the user opens (a calendar, a message) never waits on sync.
-const limitFor = (rank: number) => (rank === RANK.user ? MAX_IN_FLIGHT : MAX_IN_FLIGHT - 1);
+const limitFor = (rank: number) => (rank <= RANK.user ? MAX_IN_FLIGHT : MAX_IN_FLIGHT - 1);
 
 type Slots = { inFlight: number; waiting: { rank: number; start: () => void }[] };
 const slots = new Map<string, Slots>();
@@ -120,18 +118,36 @@ const cooldownUntil = new Map<string, number>();
 export const isCoolingDown = (accountId: string): boolean =>
   Date.now() < (cooldownUntil.get(accountId) ?? 0);
 
-async function takeSlot(accountId: string): Promise<() => void> {
+async function takeSlot(
+  accountId: string,
+  opened: boolean,
+  signal?: AbortSignal,
+  explicitLane?: Lane,
+): Promise<() => void> {
+  throwIfAborted(signal);
   let s = slots.get(accountId);
   if (!s) slots.set(accountId, (s = { inFlight: 0, waiting: [] }));
-  const lane = tier().get();
-  const rank = lane ? RANK[lane] : RANK.user;
-  if (lane && isCoolingDown(accountId)) {
-    await sleep((cooldownUntil.get(accountId) ?? 0) - Date.now());
+  const lane = explicitLane ?? tier().get();
+  const rank = opened ? RANK.opened : lane ? RANK[lane] : RANK.user;
+  if (!opened && lane && isCoolingDown(accountId)) {
+    await sleepAbortable((cooldownUntil.get(accountId) ?? 0) - Date.now(), signal);
   }
   if (s.inFlight >= limitFor(rank) || (s.waiting[0] && s.waiting[0].rank <= rank)) {
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
+      const entry = {
+        rank,
+        start: () => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        },
+      };
+      const onAbort = () => {
+        const i = s.waiting.indexOf(entry);
+        if (i >= 0) s.waiting.splice(i, 1);
+        reject(signal?.reason ?? new Error("The request timed out."));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
       const at = s.waiting.findIndex((w) => w.rank > rank);
-      const entry = { rank, start: resolve };
       if (at < 0) s.waiting.push(entry);
       else s.waiting.splice(at, 0, entry);
     });
@@ -163,6 +179,9 @@ export type GraphInit = {
   headers?: Record<string, string>;
   /** Never repeated: a request that may have taken effect (a send). */
   once?: boolean;
+  opened?: Opened;
+  signal?: AbortSignal;
+  lane?: Lane;
 };
 
 const IMMUTABLE_IDS = 'IdType="ImmutableId"';
@@ -178,22 +197,29 @@ async function request<T>(
   retry = 0,
   attempt: { tokenRefreshed?: boolean; transient?: number } = {},
 ): Promise<T> {
-  const background = tier().get() !== undefined;
-  const release = await takeSlot(accountId);
+  const { opened } = init;
+  const signal = opened?.signal ?? init.signal;
+  throwIfAborted(signal);
+  const background = (init.lane ?? tier().get()) !== undefined;
+  const release = await takeSlot(accountId, opened !== undefined, signal, init.lane);
   let timeout: ReturnType<typeof requestTimeout> | undefined;
   try {
     let response: Response;
     try {
+      throwIfAborted(signal);
+      opened?.mark("queued");
       const auth = platform().microsoft;
       if (!auth) throw new Error("This app can't sign in to Outlook.");
-      const token = await auth.getAccessToken(accountId);
+      const token = await raceAbort(auth.getAccessToken(accountId), signal);
+      opened?.mark("signedIn");
+      throwIfAborted(signal);
       const body =
         init.body === undefined
           ? undefined
           : typeof init.body === "string"
             ? init.body
             : JSON.stringify(init.body);
-      timeout = requestTimeout(REQUEST_TIMEOUT_MS);
+      timeout = requestTimeout(REQUEST_TIMEOUT_MS, signal);
       response = await fetch(path.startsWith("https://") ? path : `${GRAPH}${path}`, {
         method: init.method ?? "GET",
         body,
@@ -207,19 +233,31 @@ async function request<T>(
       });
     } catch (err) {
       release();
+      throwIfAborted(signal);
       const tries = attempt.transient ?? 0;
       if (background && tries < BACKGROUND_TRANSIENT_RETRIES && isNetworkError(err)) {
-        await sleep(2000 * 2 ** tries);
+        await sleepAbortable(2000 * 2 ** tries, signal);
+        throwIfAborted(signal);
         return request(accountId, path, init, read, retry, { ...attempt, transient: tries + 1 });
       }
       throw err;
     }
     release();
-    if (response.ok) return await read(response);
+    opened?.mark("answered");
+    if (response.ok) {
+      const result = await read(response);
+      opened?.mark("read");
+      return result;
+    }
 
     const text = await response.text().catch(() => "");
+    throwIfAborted(signal);
     if (response.status === 401 && !attempt.tokenRefreshed) {
-      await platform().microsoft?.getAccessToken(accountId, { forceRefresh: true });
+      const auth = platform().microsoft;
+      if (auth) {
+        await raceAbort(auth.getAccessToken(accountId, { forceRefresh: true }), signal);
+      }
+      throwIfAborted(signal);
       return request(accountId, path, init, read, retry, { ...attempt, tokenRefreshed: true });
     }
     const { code, message } = parseError(text);
@@ -231,13 +269,18 @@ async function request<T>(
       }
       const delay = background ? wait : FOREGROUND_RETRY_DELAYS_MS[retry];
       if (delay !== undefined && (!background || retry < BACKGROUND_MAX_RETRIES)) {
-        await sleep(background ? delay : Math.max(delay, Math.min(retryAfter, 10_000)));
+        const ms = background
+          ? delay
+          : Math.max(delay, retryAfter > 0 ? Math.min(retryAfter, 10_000) : 0);
+        await sleepAbortable(ms, signal);
+        throwIfAborted(signal);
         return request(accountId, path, init, read, retry + 1, attempt);
       }
     }
     const tries = attempt.transient ?? 0;
     if (background && response.status >= 500 && tries < BACKGROUND_TRANSIENT_RETRIES) {
-      await sleep(1000 * 2 ** tries);
+      await sleepAbortable(1000 * 2 ** tries, signal);
+      throwIfAborted(signal);
       return request(accountId, path, init, read, retry, { ...attempt, transient: tries + 1 });
     }
     throw new GraphError(response.status, code, message);
@@ -257,11 +300,15 @@ export async function graph<T = unknown>(
   });
 }
 
-export async function graphBytes(accountId: string, path: string): Promise<Uint8Array> {
+export async function graphBytes(
+  accountId: string,
+  path: string,
+  init: GraphInit = {},
+): Promise<Uint8Array> {
   return request(
     accountId,
     path,
-    {},
+    init,
     async (response) => new Uint8Array(await response.arrayBuffer()),
   );
 }
@@ -296,13 +343,16 @@ const BATCH_SIZE = 20;
 export async function graphBatch(
   accountId: string,
   requests: BatchRequest[],
+  init: Pick<GraphInit, "opened" | "signal" | "lane"> = {},
 ): Promise<BatchResponse[]> {
+  const signal = init.opened?.signal ?? init.signal;
   const results: BatchResponse[] = Array.from({ length: requests.length });
   for (let start = 0; start < requests.length; start += BATCH_SIZE) {
     let pending = requests
       .slice(start, start + BATCH_SIZE)
       .map((request, i) => ({ index: start + i, request }));
     for (let round = 0; pending.length > 0; round++) {
+      throwIfAborted(signal);
       const answer = await graph<{
         responses?: {
           id: string;
@@ -312,6 +362,9 @@ export async function graphBatch(
         }[];
       }>(accountId, "/$batch", {
         method: "POST",
+        opened: init.opened,
+        signal: init.signal,
+        lane: init.lane,
         body: {
           requests: pending.map(({ index, request }) => ({
             id: String(index),
@@ -331,7 +384,8 @@ export async function graphBatch(
         const index = Number(response.id);
         if (response.status === 429 && round < BACKGROUND_MAX_RETRIES) {
           throttled.add(index);
-          retryAfter = Math.max(retryAfter, Number(response.headers?.["Retry-After"] ?? 2) * 1000);
+          const header = response.headers?.["Retry-After"] ?? response.headers?.["retry-after"];
+          retryAfter = Math.max(retryAfter, Number(header ?? 2) * 1000);
         } else {
           results[index] = { status: response.status, body: response.body ?? null };
         }
@@ -339,7 +393,8 @@ export async function graphBatch(
       pending = pending.filter(({ index }) => throttled.has(index));
       if (pending.length > 0) {
         cooldownUntil.set(accountId, Date.now() + Math.max(retryAfter, COOLDOWN_MS));
-        await sleep(retryAfter);
+        await sleepAbortable(retryAfter, signal);
+        throwIfAborted(signal);
       }
     }
   }

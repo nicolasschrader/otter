@@ -12,9 +12,42 @@ import type {
 } from "../types.ts";
 
 const MAIL_SCHEMA_VERSION = 1;
+const MAX_TRACKED_DELETIONS = 1_000;
 
 let db: SqlDatabase | null = null;
 const stmtCache = new WeakMap<SqlDatabase, Map<string, SqlStatement>>();
+const recentlyDeleted = new Map<string, Set<string>>();
+
+function recordDeleted(accountId: string, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  let set = recentlyDeleted.get(accountId);
+  if (!set) recentlyDeleted.set(accountId, (set = new Set()));
+  const added: string[] = [];
+  for (const id of ids) {
+    if (!set.has(id)) added.push(id);
+    set.delete(id);
+    set.add(id);
+  }
+  while (set.size > MAX_TRACKED_DELETIONS) {
+    const oldest = set.values().next().value;
+    if (oldest === undefined) break;
+    set.delete(oldest);
+  }
+  if (added.length > 0) {
+    platform().broadcast?.("gmail:messages-deleted", { accountId, messageIds: added });
+  }
+}
+
+function unmarkDeleted(accountId: string, ids: readonly string[]): void {
+  const set = recentlyDeleted.get(accountId);
+  if (!set) return;
+  for (const id of ids) set.delete(id);
+  if (set.size === 0) recentlyDeleted.delete(accountId);
+}
+
+export function wasMessageDeleted(accountId: string, messageId: string): boolean {
+  return recentlyDeleted.get(accountId)?.has(messageId) ?? false;
+}
 
 function stmt(d: SqlDatabase, sql: string): SqlStatement {
   let map = stmtCache.get(d);
@@ -364,6 +397,10 @@ export function upsertMessages(
 ): void {
   if (fetched.length === 0) return;
   inTransaction(() => writeSummaries(accountId, fetched, opts.counted));
+  unmarkDeleted(
+    accountId,
+    fetched.map((m) => m.id),
+  );
 }
 
 function inTransaction(fn: () => void): void {
@@ -525,6 +562,10 @@ export function upsertMessageDetails(
       );
     }
   });
+  unmarkDeleted(
+    accountId,
+    details.map((d) => d.id),
+  );
 }
 
 type LabelCounts = Map<string, { total: number; unread: number }>;
@@ -631,7 +672,7 @@ export function deleteOtherDraftsInThread(
   for (const row of rows) deleteMessage(accountId, row.id);
 }
 
-export function deleteMessage(accountId: string, messageId: string): boolean {
+function deleteMessageRow(accountId: string, messageId: string): boolean {
   const d = getDb();
   const existing = d
     .prepare("SELECT labelIds, unread FROM messages WHERE accountId = ? AND id = ?")
@@ -651,6 +692,12 @@ export function deleteMessage(accountId: string, messageId: string): boolean {
   return true;
 }
 
+export function deleteMessage(accountId: string, messageId: string): boolean {
+  const deleted = deleteMessageRow(accountId, messageId);
+  recordDeleted(accountId, [messageId]);
+  return deleted;
+}
+
 export function renameMessage(
   accountId: string,
   fromId: string,
@@ -661,7 +708,7 @@ export function renameMessage(
   const prior = getMessageLabelIds(accountId, fromId);
   if (!prior) return;
   if (getMessageLabelIds(accountId, toId)) {
-    deleteMessage(accountId, fromId);
+    deleteMessageRow(accountId, fromId);
   } else {
     d.exec("BEGIN");
     try {
@@ -1312,6 +1359,7 @@ export function applyHistoryChanges(
     }
   };
 
+  const deletedIds = new Set<string>();
   d.exec("BEGIN");
   try {
     for (const op of ops) {
@@ -1319,6 +1367,7 @@ export function applyHistoryChanges(
         change(op.id, op.labelIds, op.kind === "labelsAdded");
         continue;
       }
+      deletedIds.add(op.id);
       unknown.delete(op.id);
       if (!labelsOf(op.id)) continue;
       delMsg.run(accountId, op.id);
@@ -1350,6 +1399,7 @@ export function applyHistoryChanges(
     throw err;
   }
 
+  if (deletedIds.size > 0) recordDeleted(accountId, [...deletedIds]);
   return { unknownIds: [...unknown] };
 }
 
@@ -2013,4 +2063,5 @@ export function removeAccountData(accountId: string): void {
     d.exec("ROLLBACK");
     throw err;
   }
+  recentlyDeleted.delete(accountId);
 }

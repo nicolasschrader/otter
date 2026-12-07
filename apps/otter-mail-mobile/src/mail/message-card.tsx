@@ -13,7 +13,7 @@ import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
 import { alpha, typeStyle, useTheme } from "@otter/ui-native/theme";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { decodeEntities, htmlToPlain } from "./compose-text.ts";
@@ -114,6 +114,8 @@ function MessageBody({
   const theme = useTheme();
   const own = useOwnAddresses(account);
   const detail = useMessage(account, message.id);
+  const loading = detail.isPending || (detail.isError && detail.isFetching);
+  const slow = useLasted(loading, SLOW_LOAD_MS);
   const [showAddress, setShowAddress] = useState(false);
   const [showQuote, setShowQuote] = useState(false);
   const [selection, setSelection] = useState("");
@@ -256,11 +258,16 @@ function MessageBody({
       onMenu={messageMenu}
     />
   );
-  if (detail.isPending)
+  if (loading)
     return (
       <View>
         {header}
         <Spinner />
+        {slow && (
+          <Text size="body" color="mutedForeground" style={styles.slow}>
+            Taking longer than usual…
+          </Text>
+        )}
       </View>
     );
   if (detail.isError)
@@ -434,6 +441,22 @@ function MessageBody({
 
 const emptyImages: Record<string, string> = {};
 
+const SLOW_LOAD_MS = 8_000;
+
+/** Whether `active` has held for `ms`. */
+function useLasted(active: boolean, ms: number): boolean {
+  const [lasted, setLasted] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const timer = setTimeout(() => setLasted(true), ms);
+    return () => {
+      clearTimeout(timer);
+      setLasted(false);
+    };
+  }, [active, ms]);
+  return active && lasted;
+}
+
 /** As on the Mac and the web: what the message was translated from, and the way back. */
 function TranslationBanner({
   translation: { from, to },
@@ -505,6 +528,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   senderTitle: { flexDirection: "row", alignItems: "baseline", gap: 7 },
+  slow: { marginTop: 8, paddingHorizontal: 20, textAlign: "center" },
   translationAnchor: { position: "absolute", width: 1, height: 1 },
   translation: {
     flexDirection: "row",

@@ -55,7 +55,7 @@ function editTrashedFrom(accountId: string, edit: (origins: Record<string, strin
 }
 
 const rowOf = (accountId: string, id: string): Row => {
-  const current = currentId(id);
+  const current = currentId(accountId, id);
   return { id: current, labelIds: store.getMessageLabelIds(accountId, current) ?? [] };
 };
 
@@ -150,7 +150,7 @@ async function moveMessages(
     const labels = store.getMessageLabelIds(accountId, from) ?? [];
     const dest = folders.get(parseMessageId(to).path);
     store.renameMessage(accountId, from, to, rowLabels(dest, labels));
-    rememberMove(from, to);
+    rememberMove(accountId, from, to);
   }
   return moved;
 }
@@ -339,7 +339,7 @@ export async function markRead(accountId: string, ids: string[]) {
 
 export async function deleteForever(accountId: string, ids: string[]): Promise<void> {
   await withImap(accountId, async (client) => {
-    for (const [path, refs] of byFolder(ids.map(currentId))) {
+    for (const [path, refs] of byFolder(ids.map((id) => currentId(accountId, id)))) {
       const mailbox = await selectFolder(client, path).catch((err: unknown) => {
         if (err instanceof FolderGone) return null;
         throw err;
@@ -351,7 +351,7 @@ export async function deleteForever(accountId: string, ids: string[]): Promise<v
     }
   });
   editTrashedFrom(accountId, (origins) => {
-    for (const id of ids) delete origins[currentId(id)];
+    for (const id of ids) delete origins[currentId(accountId, id)];
   });
 }
 

@@ -23,6 +23,7 @@ import {
   type Folders,
 } from "./folders.ts";
 import { DELIVERY_HEADERS, deliveryAddressesOf, SUMMARY_QUERY, toSummary } from "./messages.ts";
+import { rememberMove } from "./reads.ts";
 
 const PAGE = 200;
 /** Without mod-sequences, flags are only compared when STATUS changed, or this often. */
@@ -273,12 +274,14 @@ export function renameFolderState(
   if (folderState.uidValidity === uidValidity) {
     for (const [uid, id] of cachedUids(accountId, uidValidity, from)) {
       const labels = store.getMessageLabelIds(accountId, id) ?? [];
+      const nextId = messageId(uidValidity, uid, to);
       store.renameMessage(
         accountId,
         id,
-        messageId(uidValidity, uid, to),
+        nextId,
         labels.map((l) => (l === from ? to : l)),
       );
+      rememberMove(accountId, id, nextId);
     }
     if (folderState.label === from) folderState.label = to;
     state[to] = folderState;

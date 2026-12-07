@@ -8,6 +8,7 @@
 
 import { utf8Encode } from "../../bytes.ts";
 import type { ByteStream } from "../../platform.ts";
+import { raceAbort, throwIfAborted } from "../../pool.ts";
 import {
   DEFAULT_TIMEOUT_MS,
   errorText,
@@ -159,18 +160,27 @@ type CommandOptions = {
 
 type CommandResult = { tagged: ImapResponse; untagged: ImapResponse[] };
 
-export async function connectImap(options: ImapOptions): Promise<ImapClient> {
+export async function connectImap(options: ImapOptions, signal?: AbortSignal): Promise<ImapClient> {
+  const abortSignal = signal ?? options.signal;
+  throwIfAborted(abortSignal);
   let stream: ByteStream;
   try {
-    stream = await openStream(options);
+    stream = await openStream(abortSignal ? { ...options, signal: abortSignal } : options);
   } catch (err) {
+    if (abortSignal?.aborted) throw abortSignal.reason ?? err;
     throw asImapError(err);
   }
   const client = new ImapClient(stream, options);
+  if (abortSignal?.aborted) {
+    client.close();
+    throwIfAborted(abortSignal);
+  }
   try {
-    await client.start();
+    await raceAbort(client.start(), abortSignal, () => client.close());
+    throwIfAborted(abortSignal);
   } catch (err) {
     client.close();
+    if (abortSignal?.aborted) throw abortSignal.reason ?? err;
     throw err;
   }
   return client;
@@ -285,9 +295,21 @@ export class ImapClient {
     return this.capabilities;
   }
 
-  async enable(extensions: string[]): Promise<Set<string>> {
+  async enable(extensions: string[], signal?: AbortSignal): Promise<Set<string>> {
+    throwIfAborted(signal);
     const wanted = extensions.filter((name) => this.has(name));
-    if (wanted.length > 0 && this.has("ENABLE")) await this.command(["ENABLE", ...wanted]);
+    if (wanted.length > 0 && this.has("ENABLE")) {
+      try {
+        await raceAbort(this.command(["ENABLE", ...wanted]), signal, () => this.close());
+        throwIfAborted(signal);
+      } catch (err) {
+        if (signal?.aborted) {
+          this.close();
+          throw signal.reason ?? err;
+        }
+        throw err;
+      }
+    }
     return this.enabled;
   }
 

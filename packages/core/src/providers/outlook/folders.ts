@@ -1,7 +1,9 @@
 import { ARCHIVE_LABEL_ID, SNOOZED_LABEL_ID } from "@otter/contracts";
 
+import { throwIfAborted } from "../../pool.ts";
 import * as store from "../../services/mail-store.ts";
 import type { MailLabel } from "../../types.ts";
+import type { Lane, Opened } from "../provider.ts";
 import { graph, graphAll, graphBatch, isAccessDenied, ok } from "./graph.ts";
 
 export const FOLDER_PREFIX = "folder:";
@@ -86,6 +88,7 @@ export function mailboxOf(accountId: string): Mailbox | null {
 
 export function forgetFolders(accountId: string): void {
   mailboxes.delete(accountId);
+  recoverableRetry.delete(accountId);
 }
 
 type ApiFolder = {
@@ -127,10 +130,16 @@ function lastListed(accountId: string, mailbox: Mailbox | null, parent: string):
 
 const recoverableRetry = new Map<string, number>();
 
-export async function readMailbox(accountId: string): Promise<Mailbox> {
+export async function readMailbox(
+  accountId: string,
+  opened?: Opened,
+  lane?: Lane,
+): Promise<Mailbox> {
   const previous = mailboxOf(accountId);
   const known = previous?.wellKnown;
   const wellKnown: Mailbox["wellKnown"] = {};
+  const init = opened || lane ? { opened, lane } : undefined;
+  let triedRecoverable = false;
   if (known?.inbox) {
     Object.assign(wellKnown, known);
     // A mailbox without an Archive gets one when mail is first archived (by Outlook too).
@@ -138,16 +147,25 @@ export async function readMailbox(accountId: string): Promise<Mailbox> {
       const archive = await graph<{ id?: string }>(
         accountId,
         "/me/mailFolders/archive?$select=id",
-      ).catch(() => null);
+        init,
+      ).catch((err: unknown) => {
+        if (opened?.signal.aborted) throw err;
+        return null;
+      });
       if (archive?.id) wellKnown.archive = archive.id;
     }
     const missing = RECOVERABLE.filter((name) => !known[name]);
     if (missing.length > 0 && Date.now() >= (recoverableRetry.get(accountId) ?? 0)) {
-      recoverableRetry.set(accountId, Date.now() + 60 * 60_000);
       const answers = await graphBatch(
         accountId,
         missing.map((name) => ({ method: "GET", url: `/me/mailFolders/${name}?$select=id` })),
-      ).catch(() => []);
+        init,
+      ).catch((err: unknown) => {
+        if (opened?.signal.aborted) throw err;
+        return [];
+      });
+      throwIfAborted(opened?.signal);
+      triedRecoverable = true;
       missing.forEach((name, i) => {
         const id = ok(answers[i]) ? (answers[i]!.body as { id?: string }).id : undefined;
         if (id) wellKnown[name] = id;
@@ -157,6 +175,7 @@ export async function readMailbox(accountId: string): Promise<Mailbox> {
     const answers = await graphBatch(
       accountId,
       WELL_KNOWN.map((name) => ({ method: "GET", url: `/me/mailFolders/${name}?$select=id` })),
+      init,
     );
     WELL_KNOWN.forEach((name, i) => {
       const id = ok(answers[i]) ? (answers[i]!.body as { id?: string }).id : undefined;
@@ -177,9 +196,10 @@ export async function readMailbox(accountId: string): Promise<Mailbox> {
         parent
           ? `/me/mailFolders/${parent}/childFolders?$top=100&$select=${FOLDER_FIELDS}`
           : `/me/mailFolders?$top=100&$select=${FOLDER_FIELDS}`,
+        init,
       );
     } catch (err) {
-      if (!parent || !isAccessDenied(err)) throw err;
+      if (opened?.signal.aborted || !parent || !isAccessDenied(err)) throw err;
       children = lastListed(accountId, previous, parent);
     }
     for (const child of children) {
@@ -212,12 +232,18 @@ export async function readMailbox(accountId: string): Promise<Mailbox> {
       await graph<{ value?: { displayName: string; color?: string }[] }>(
         accountId,
         "/me/outlook/masterCategories",
-      ).catch(() => ({ value: [] }))
+        init,
+      ).catch((err: unknown) => {
+        if (opened?.signal.aborted) throw err;
+        return { value: [] };
+      })
     ).value?.map((c) => ({ name: c.displayName, color: c.color ?? "none" })) ?? [];
+  throwIfAborted(opened?.signal);
 
   const mailbox: Mailbox = { wellKnown, folders, categories };
   mailboxes.set(accountId, mailbox);
   store.setKv(key(accountId), JSON.stringify(mailbox));
+  if (triedRecoverable) recoverableRetry.set(accountId, Date.now() + 60 * 60_000);
   return mailbox;
 }
 
@@ -267,9 +293,14 @@ export function inMailbox(accountId: string, folderId: string | undefined): bool
 }
 
 /** inMailbox, listing the folders again first for one made since the last listing. */
-export async function stillInMailbox(accountId: string, folderId: string | undefined) {
+export async function stillInMailbox(
+  accountId: string,
+  folderId: string | undefined,
+  opened?: Opened,
+  lane?: Lane,
+) {
   if (inMailbox(accountId, folderId)) return true;
-  await readMailbox(accountId);
+  await readMailbox(accountId, opened, lane);
   return inMailbox(accountId, folderId);
 }
 

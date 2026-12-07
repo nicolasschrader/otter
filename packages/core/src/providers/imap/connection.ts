@@ -1,15 +1,17 @@
 /**
  * Reaching an account's IMAP and SMTP servers. Each account keeps one command
  * connection, opened when first needed, reused while there's work and logged
- * out after two idle minutes (IDLE has its own, watch.ts). The protocol
- * client runs one command at a time and the selected folder is connection
- * state, so whole operations (select, then fetch) take turns here: what the
- * user just did first, then sync, then offline downloads.
+ * out after two idle minutes or when the app comes back from sleep (IDLE has
+ * its own, watch.ts). The protocol client runs one command at a time and the
+ * selected folder is connection state, so whole operations (select, then
+ * fetch) take turns here: the message the user opened first, then what they
+ * just did, sync, and offline downloads.
  */
 
 import type { ImapSettings } from "@otter/contracts";
 
 import { platform, type AsyncContext } from "../../platform.ts";
+import { raceAbort, throwIfAborted } from "../../pool.ts";
 import {
   connectImap,
   ImapClient,
@@ -21,7 +23,7 @@ import {
 } from "../../protocols/index.ts";
 import { getAccount } from "../../services/account-store.ts";
 import { getImapPassword, setAsideImapPassword } from "../../services/imap-passwords.ts";
-import type { Lane } from "../provider.ts";
+import type { Lane, Opened } from "../provider.ts";
 import { NeedsPassword } from "./sign-in-failure.ts";
 
 const IDLE_CLOSE_MS = 2 * 60_000;
@@ -30,7 +32,7 @@ export type ImapAccess = { settings: ImapSettings; password: string };
 
 let tierContext: AsyncContext<Lane> | null = null;
 export const tier = (): AsyncContext<Lane> => (tierContext ??= platform().asyncContext<Lane>());
-const RANK = { user: 0, sync: 1, backfill: 2, prefetch: 3 } as const;
+const RANK = { opened: 0, user: 1, sync: 2, backfill: 3, prefetch: 4 } as const;
 
 type Connection = {
   client: ImapClient | null;
@@ -40,6 +42,7 @@ type Connection = {
 };
 
 const connections = new Map<string, Connection>();
+let watchingResume = false;
 
 export const failedServer = new WeakMap<object, { host: string; user: string }>();
 
@@ -76,19 +79,41 @@ export function tagFailure(err: unknown, host: string, user: string): unknown {
   return err;
 }
 
-export async function openImap(accountId: string): Promise<ImapClient> {
+export async function openImap(accountId: string, signal?: AbortSignal): Promise<ImapClient> {
+  throwIfAborted(signal);
   const access = await accessFor(accountId);
+  throwIfAborted(signal);
+  let client: ImapClient | null = null;
   try {
-    const client = await connectImap(imapOptions(access));
-    await client.enable(["CONDSTORE", "QRESYNC"]);
+    const options = imapOptions(access);
+    client = await connectImap(signal ? { ...options, signal } : options, signal);
+    throwIfAborted(signal);
+    await raceAbort(client.enable(["CONDSTORE", "QRESYNC"], signal), signal, () => client?.close());
+    throwIfAborted(signal);
     return client;
   } catch (err) {
+    client?.close();
+    if (signal?.aborted) throw signal.reason ?? err;
     noteSignInFailure(accountId, access, err);
     throw tagFailure(err, access.settings.imap.host, access.settings.username);
   }
 }
 
+/** After the device slept, a kept connection's socket is likely dead: the next command opens a new one. */
+function closeIdleConnections(): void {
+  for (const connection of connections.values()) {
+    if (connection.busy || !connection.client) continue;
+    clearTimeout(connection.idleTimer);
+    connection.client.close();
+    connection.client = null;
+  }
+}
+
 function connectionFor(accountId: string): Connection {
+  if (!watchingResume) {
+    watchingResume = true;
+    platform().onResume(closeIdleConnections);
+  }
   let connection = connections.get(accountId);
   if (!connection) {
     connection = { client: null, busy: false, waiting: [] };
@@ -97,15 +122,33 @@ function connectionFor(accountId: string): Connection {
   return connection;
 }
 
-async function acquire(connection: Connection): Promise<void> {
+async function acquire(
+  connection: Connection,
+  opened: boolean,
+  signal?: AbortSignal,
+): Promise<void> {
+  throwIfAborted(signal);
   if (!connection.busy) {
     connection.busy = true;
     return;
   }
-  const rank = RANK[tier().get() ?? "user"];
-  await new Promise<void>((start) => {
+  const rank = RANK[opened ? "opened" : (tier().get() ?? "user")];
+  await new Promise<void>((resolve, reject) => {
+    const entry = {
+      rank,
+      start: () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      },
+    };
+    const onAbort = () => {
+      const i = connection.waiting.indexOf(entry);
+      if (i >= 0) connection.waiting.splice(i, 1);
+      reject(signal?.reason ?? new Error("The request timed out."));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     const at = connection.waiting.findIndex((w) => w.rank > rank);
-    connection.waiting.splice(at < 0 ? connection.waiting.length : at, 0, { rank, start });
+    connection.waiting.splice(at < 0 ? connection.waiting.length : at, 0, entry);
   });
 }
 
@@ -135,27 +178,63 @@ const isConnectionFailure = (err: unknown) =>
 export async function withImap<T>(
   accountId: string,
   fn: (client: ImapClient) => Promise<T>,
-  opts: { retry?: boolean } = {},
+  opts: { retry?: boolean; opened?: Opened } = {},
 ): Promise<T> {
+  const { opened } = opts;
+  const signal = opened?.signal;
+  throwIfAborted(signal);
   const connection = connectionFor(accountId);
-  await acquire(connection);
+  await acquire(connection, opened !== undefined, signal);
   clearTimeout(connection.idleTimer);
+  const onAbort = () => {
+    if (connection.client) {
+      connection.client.close();
+      connection.client = null;
+    }
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const openWithSignal = async () => {
+    throwIfAborted(signal);
+    const opening = openImap(accountId, signal);
+    const client = await raceAbort(opening, signal, () => {
+      void opening.then(
+        (c) => c.close(),
+        () => {},
+      );
+    });
+    if (signal?.aborted) {
+      client.close();
+      throwIfAborted(signal);
+    }
+    return client;
+  };
   try {
+    opened?.mark("queued");
+    throwIfAborted(signal);
     const reused = connection.client?.isOpen === true;
-    if (!reused) connection.client = await openImap(accountId);
+    if (!reused) connection.client = await openWithSignal();
+    opened?.mark("signedIn");
     try {
-      return await fn(connection.client!);
+      const result = await fn(connection.client!);
+      opened?.mark("read");
+      return result;
     } catch (err) {
       if (!connection.client?.isOpen) connection.client = null;
+      throwIfAborted(signal);
       if (!reused || opts.retry === false || !isConnectionFailure(err)) throw err;
-      connection.client = await openImap(accountId);
-      return await fn(connection.client);
+      connection.client = await openWithSignal();
+      const result = await fn(connection.client);
+      opened?.mark("read");
+      return result;
     }
   } catch (err) {
-    const access = await accessFor(accountId).catch(() => null);
-    if (access) tagFailure(err, access.settings.imap.host, access.settings.username);
+    if (!signal?.aborted) {
+      const access = await accessFor(accountId).catch(() => null);
+      if (access) tagFailure(err, access.settings.imap.host, access.settings.username);
+    }
     throw err;
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     release(connection);
   }
 }
@@ -218,7 +297,7 @@ export function inFolder<T>(
   accountId: string,
   path: string,
   fn: (client: ImapClient, mailbox: SelectedMailbox) => Promise<T>,
-  opts: { uidValidity?: number; retry?: boolean } = {},
+  opts: { uidValidity?: number; retry?: boolean; opened?: Opened } = {},
 ): Promise<T> {
   return withImap(
     accountId,

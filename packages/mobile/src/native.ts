@@ -25,6 +25,8 @@ export const native = requireNativeModule<{
   mailPushConfig(): { topic: string; environment: "sandbox" | "production" } | null;
   writeMailPushConfiguration(configuration: string | null): Promise<void>;
   mailSocketOpen(host: string, port: number, tls: boolean): Promise<string>;
+  mailSocketCreate?(host: string, port: number, tls: boolean): string;
+  mailSocketConnect?(id: string): Promise<void>;
   mailSocketRead(id: string): Promise<string | null>;
   mailSocketWrite(id: string, base64: string): Promise<void>;
   mailSocketStartTls(id: string): Promise<void>;

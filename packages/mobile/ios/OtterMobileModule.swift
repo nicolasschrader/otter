@@ -117,6 +117,12 @@ public class OtterMobileModule: Module {
     AsyncFunction("mailSocketOpen") { (host: String, port: Int, tls: Bool) in
       try await self.mailSockets.open(host: host, port: port, tls: tls)
     }
+    Function("mailSocketCreate") { (host: String, port: Int, tls: Bool) throws -> String in
+      try self.mailSockets.create(host: host, port: port, tls: tls)
+    }
+    AsyncFunction("mailSocketConnect") { (id: String) in
+      try await self.mailSockets.connect(id)
+    }
     AsyncFunction("mailSocketRead") { (id: String) in
       try await self.mailSockets.read(id)
     }

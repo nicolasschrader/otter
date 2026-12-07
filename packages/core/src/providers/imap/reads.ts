@@ -1,6 +1,7 @@
 import { parseMessage, type FetchQuery, type FetchedMessage } from "../../protocols/index.ts";
 import type { MessageDetail, MessageSummary } from "../../types.ts";
-import { FolderGone, inFolder } from "./connection.ts";
+import type { Opened } from "../provider.ts";
+import { FolderGone, inFolder, selectFolder, withImap } from "./connection.ts";
 import { byFolder, foldersOf, parseMessageId, type Folder } from "./folders.ts";
 import { DETAIL_QUERY, SUMMARY_QUERY, toDetail, toSummary } from "./messages.ts";
 
@@ -11,32 +12,58 @@ export class MessageGone extends Error {
   }
 }
 
-const movedTo = new Map<string, string>();
+const movedTo = new Map<string, Map<string, string>>();
 
-export function rememberMove(fromId: string, toId: string): void {
-  movedTo.set(fromId, toId);
+export function rememberMove(accountId: string, fromId: string, toId: string): void {
+  let moves = movedTo.get(accountId);
+  if (fromId === toId) {
+    moves?.delete(fromId);
+    return;
+  }
+  if (!moves) movedTo.set(accountId, (moves = new Map()));
+  moves.delete(toId);
+  moves.set(fromId, toId);
 }
 
-export function currentId(id: string): string {
+export function currentId(accountId: string, id: string): string {
+  const moves = movedTo.get(accountId);
+  if (!moves) return id;
   let current = id;
-  for (let hops = 0; movedTo.has(current) && hops < 10; hops++) current = movedTo.get(current)!;
+  const seen = new Set<string>([current]);
+  for (let hops = 0; moves.has(current) && hops < 10; hops++) {
+    const next = moves.get(current)!;
+    if (seen.has(next)) break;
+    seen.add(next);
+    current = next;
+  }
   return current;
+}
+
+export function forgetMoves(accountId: string): void {
+  movedTo.delete(accountId);
 }
 
 async function fetchOne(
   accountId: string,
   id: string,
   query: FetchQuery,
+  opened?: Opened,
 ): Promise<{ folder: Folder; message: FetchedMessage; uidValidity: number }> {
-  const ref = parseMessageId(currentId(id));
   try {
-    return await inFolder(accountId, ref.path, async (client, mailbox) => {
-      const folder = (await foldersOf(accountId, client)).get(ref.path);
-      if (mailbox.uidValidity !== ref.uidValidity || !folder) throw new MessageGone(id);
-      const [message] = await client.fetch([ref.uid], query);
-      if (!message) throw new MessageGone(id);
-      return { folder, message, uidValidity: mailbox.uidValidity };
-    });
+    return await withImap(
+      accountId,
+      async (client) => {
+        const ref = parseMessageId(currentId(accountId, id));
+        const mailbox = await selectFolder(client, ref.path);
+        const folder = (await foldersOf(accountId, client)).get(ref.path);
+        if (mailbox.uidValidity !== ref.uidValidity || !folder) throw new MessageGone(id);
+        const [message] = await client.fetch([ref.uid], query);
+        if (!message) throw new MessageGone(id);
+        opened?.mark("answered");
+        return { folder, message, uidValidity: mailbox.uidValidity };
+      },
+      { opened },
+    );
   } catch (err) {
     throw err instanceof FolderGone ? new MessageGone(id) : err;
   }
@@ -44,7 +71,7 @@ async function fetchOne(
 
 export async function getSummaries(accountId: string, ids: string[]): Promise<MessageSummary[]> {
   const summaries: MessageSummary[] = [];
-  for (const [path, refs] of byFolder(ids.map(currentId))) {
+  for (const [path, refs] of byFolder(ids.map((id) => currentId(accountId, id)))) {
     await inFolder(accountId, path, async (client, mailbox) => {
       const folder = (await foldersOf(accountId, client)).get(path);
       const uids = refs.filter((r) => r.uidValidity === mailbox.uidValidity).map((r) => r.uid);
@@ -59,8 +86,12 @@ export async function getSummaries(accountId: string, ids: string[]): Promise<Me
   return summaries;
 }
 
-export async function getMessage(accountId: string, id: string): Promise<MessageDetail> {
-  const { folder, message, uidValidity } = await fetchOne(accountId, id, DETAIL_QUERY);
+export async function getMessage(
+  accountId: string,
+  id: string,
+  opened?: Opened,
+): Promise<MessageDetail> {
+  const { folder, message, uidValidity } = await fetchOne(accountId, id, DETAIL_QUERY, opened);
   return toDetail(folder, uidValidity, message);
 }
 

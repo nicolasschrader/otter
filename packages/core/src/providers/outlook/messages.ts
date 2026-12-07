@@ -2,6 +2,7 @@ import { parseMessage } from "../../protocols/index.ts";
 import { getMessageLabelIds } from "../../services/mail-store.ts";
 import type { MessageDetail, MessageSummary } from "../../types.ts";
 import { formatAddresses, snippetOf } from "../imap/messages.ts";
+import type { Lane, Opened } from "../provider.ts";
 import { labelsFor, stillInMailbox } from "./folders.ts";
 import {
   batchError,
@@ -9,6 +10,7 @@ import {
   graphBatch,
   graphBytes,
   GraphError,
+  type GraphInit,
   isAccessDenied,
   isNotFound,
   ok,
@@ -190,19 +192,57 @@ export async function getWebLink(accountId: string, id: string): Promise<string 
 }
 
 /** Whole messages, by MIME source; the cache keeps no copy of it, so attachments re-read it. */
-async function source(accountId: string, id: string) {
-  return parseMessage(await graphBytes(accountId, `${messagePath(id)}/$value`));
+async function source(
+  accountId: string,
+  id: string,
+  init: Pick<GraphInit, "opened" | "signal" | "lane"> = {},
+) {
+  return parseMessage(await graphBytes(accountId, `${messagePath(id)}/$value`, init));
 }
 
-export async function getMessage(accountId: string, id: string): Promise<MessageDetail> {
+export async function getMessage(
+  accountId: string,
+  id: string,
+  opened?: Opened,
+  lane?: Lane,
+): Promise<MessageDetail> {
   const path = `${messagePath(id)}?$select=${SUMMARY_FIELDS},ccRecipients,bccRecipients,replyTo`;
   const knownDraft = getMessageLabelIds(accountId, id)?.includes("DRAFT");
-  let [message, parsed] = await Promise.all([
-    graph<ApiMessage>(accountId, path),
-    knownDraft ? Promise.resolve(null) : source(accountId, id),
-  ]);
+  // Keep phase timings scoped to the body (`/$value`) request so quick metadata/folder calls don't mask MIME waits.
+  const quiet = opened ? { signal: opened.signal, mark: () => {} } : undefined;
+  let message: ApiMessage;
+  let parsed: Awaited<ReturnType<typeof source>> | null;
+  if (knownDraft) {
+    message = await graph<ApiMessage>(accountId, path, { opened: quiet, lane });
+    parsed = null;
+  } else {
+    const parallel = new AbortController();
+    const forward = () => parallel.abort(opened?.signal.reason);
+    if (opened?.signal.aborted) forward();
+    else opened?.signal.addEventListener("abort", forward, { once: true });
+    const cancelSibling = (err: unknown): never => {
+      if (!parallel.signal.aborted) {
+        parallel.abort(new DOMException("Sibling request failed.", "AbortError"));
+      }
+      throw err;
+    };
+    const metaInit: Pick<GraphInit, "opened" | "signal" | "lane"> = opened
+      ? { opened: { signal: parallel.signal, mark: () => {} }, lane }
+      : { signal: parallel.signal, lane };
+    const mimeInit: Pick<GraphInit, "opened" | "signal" | "lane"> = opened
+      ? { opened: { signal: parallel.signal, mark: opened.mark }, lane }
+      : { signal: parallel.signal, lane };
+    try {
+      [message, parsed] = await Promise.all([
+        graph<ApiMessage>(accountId, path, metaInit).catch(cancelSibling),
+        source(accountId, id, mimeInit).catch(cancelSibling),
+      ]);
+    } finally {
+      opened?.signal.removeEventListener("abort", forward);
+    }
+  }
   // Graph still reads deleted mail by its immutable id, from Recoverable Items: it's gone.
-  if (!(await stillInMailbox(accountId, message.parentFolderId))) {
+  if (!(await stillInMailbox(accountId, message.parentFolderId, quiet, lane))) {
     throw new GraphError(404, "ErrorItemNotFound", "Deleted, in Recoverable Items");
   }
   if (message.isDraft && message.changeKey) {
@@ -210,8 +250,8 @@ export async function getMessage(accountId: string, id: string): Promise<Message
     // draft between the metadata and MIME reads; never claim the newer key
     // for an older body when the composer checks for conflicts.
     for (let attempt = 0; ; attempt++) {
-      parsed = await source(accountId, id);
-      const latest = await graph<ApiMessage>(accountId, path);
+      parsed = await source(accountId, id, { opened, lane });
+      const latest = await graph<ApiMessage>(accountId, path, { opened: quiet, lane });
       if (latest.changeKey === message.changeKey) {
         message = latest;
         break;
@@ -220,7 +260,7 @@ export async function getMessage(accountId: string, id: string): Promise<Message
       message = latest;
     }
   }
-  if (!parsed) parsed = await source(accountId, id);
+  if (!parsed) parsed = await source(accountId, id, { opened });
   const summary = toSummary(accountId, message);
   const attachments = parsed.attachments.map((a, i) => ({
     id: String(i),

@@ -61,6 +61,17 @@ describe("Gmail quota", () => {
     expect(budgetOf(account)).toBe(5700);
   });
 
+  it("never holds up what the user opened, though everything looks like the user's", async () => {
+    const account = "c@gmail.test";
+    for (let i = 0; i < 12; i++) await acquireQuota(account, 50);
+    const queued = acquireQuota(account, 50).then(() => "queued");
+    const opened = acquireQuota(account, 50, true).then(() => "opened");
+    expect(await Promise.race([queued, opened])).toBe("opened");
+    expect(spentLastMinute(account)).toBe(650);
+    vi.setSystemTime(Date.now() + 60_000);
+    await queued;
+  });
+
   it("takes what was spent as the budget when that was most of it", async () => {
     const account = "b@gmail.test";
     for (let i = 0; i < 60; i++) {
