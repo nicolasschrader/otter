@@ -239,7 +239,9 @@ describe("web live browser session visibility lifecycle", () => {
     ]);
     expect(states.at(-1)?.controlling).toBe(true);
 
+    invoke.mockResolvedValue({});
     session.dispose();
+    await vi.advanceTimersByTimeAsync(0);
   });
 
   it("cancels a queued re-take if hidden again before the prior release finishes", async () => {
@@ -322,5 +324,247 @@ describe("web live browser session visibility lifecycle", () => {
     expect(states.at(-1)?.controlling).toBe(false);
 
     session.dispose();
+  });
+
+  it("serializes release across viewer unmount and remount for the same provider and target", async () => {
+    vi.useFakeTimers();
+
+    let resolveRelease!: () => void;
+    let resolveRemountTake!: () => void;
+    const timeline: string[] = [];
+
+    const invoke = vi.fn(async (channel: string, params: Record<string, unknown>) => {
+      if (channel === "agent:browserView") {
+        return {
+          targetId: "tab-remount",
+          profile: "openclaw",
+          url: "wss://gw/screencast/remount",
+          page: "https://remount.example",
+        };
+      }
+      if (channel === "agent:browserEvents") {
+        if (params.since === undefined) {
+          return { run: "r1", seq: 1, dialog: null, field: false, events: [] };
+        }
+        return new Promise(() => {});
+      }
+      if (channel === "agent:browserInput") {
+        if (params.take === true && timeline.length === 0) {
+          timeline.push("mount1:take");
+          return {};
+        }
+        if (params.take === false) {
+          timeline.push("mount1:release:start");
+          await new Promise<void>((resolve) => {
+            resolveRelease = resolve;
+          });
+          timeline.push("mount1:release:end");
+          return {};
+        }
+        if (params.take === true) {
+          timeline.push("mount2:take:start");
+          await new Promise<void>((resolve) => {
+            resolveRemountTake = resolve;
+          });
+          timeline.push("mount2:take:end");
+          return {};
+        }
+      }
+      return null;
+    });
+    (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke };
+
+    let handlers1: BrowserStreamHandlers | undefined;
+    const session1 = createWebBrowserSession({
+      provider: "openclaw",
+      sessionId: "s1",
+      visible: true,
+      browsing: false,
+      activity: 1,
+      size: () => ({ width: 1280, height: 800 }),
+      onState: () => {},
+      onEvent: () => {},
+      onDialog: () => {},
+      openStream: (_view, handlers) => {
+        handlers1 = handlers;
+        return () => {};
+      },
+      attachControl: () => ({ send: vi.fn(), detach: vi.fn() }),
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    handlers1!.onLive();
+    session1.setControlling(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(timeline).toEqual(["mount1:take"]);
+
+    // Switching away from the browser tab unmounts session1 while take:false stays in flight.
+    session1.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(timeline).toEqual(["mount1:take", "mount1:release:start"]);
+
+    // Switching back mounts a brand-new session2 and requests control before release completes.
+    const states2: WebBrowserSessionState[] = [];
+    let handlers2: BrowserStreamHandlers | undefined;
+    const session2 = createWebBrowserSession({
+      provider: "openclaw",
+      sessionId: "s1",
+      visible: true,
+      browsing: false,
+      activity: 1,
+      size: () => ({ width: 1280, height: 800 }),
+      onState: (s) => states2.push(s),
+      onEvent: () => {},
+      onDialog: () => {},
+      openStream: (_view, handlers) => {
+        handlers2 = handlers;
+        return () => {};
+      },
+      attachControl: () => ({ send: vi.fn(), detach: vi.fn() }),
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    handlers2!.onLive();
+    session2.setControlling(true);
+
+    // session2 must NOT issue take:true until session1's take:false finishes.
+    expect(timeline).toEqual(["mount1:take", "mount1:release:start"]);
+    expect(states2.at(-1)).toMatchObject({ controlling: false, taking: true });
+
+    resolveRelease();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(timeline).toEqual([
+      "mount1:take",
+      "mount1:release:start",
+      "mount1:release:end",
+      "mount2:take:start",
+    ]);
+    // Control still stays unacknowledged until mount2's take:true resolves.
+    expect(states2.at(-1)).toMatchObject({ controlling: false, taking: true });
+
+    resolveRemountTake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(timeline).toEqual([
+      "mount1:take",
+      "mount1:release:start",
+      "mount1:release:end",
+      "mount2:take:start",
+      "mount2:take:end",
+    ]);
+    expect(states2.at(-1)).toMatchObject({ controlling: true, taking: false });
+
+    // Clean up pending release promise on dispose.
+    invoke.mockResolvedValue({});
+    session2.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("keeps controlling and input readiness false until a queued take:true is acknowledged", async () => {
+    vi.useFakeTimers();
+
+    let resolveRelease!: () => void;
+    let resolveSecondTake!: () => void;
+    let takeCount = 0;
+
+    const invoke = vi.fn(async (channel: string, params: Record<string, unknown>) => {
+      if (channel === "agent:browserView") {
+        return {
+          targetId: "tab-ack",
+          url: "wss://gw/screencast/ack",
+          page: "https://ack.example",
+        };
+      }
+      if (channel === "agent:browserEvents") {
+        if (params.since === undefined) {
+          return { run: "r1", seq: 1, dialog: null, field: false, events: [] };
+        }
+        return new Promise(() => {});
+      }
+      if (channel === "agent:browserInput") {
+        if (params.take === true) {
+          takeCount += 1;
+          if (takeCount === 1) return {};
+          await new Promise<void>((resolve) => {
+            resolveSecondTake = resolve;
+          });
+          return {};
+        }
+        if (params.take === false) {
+          await new Promise<void>((resolve) => {
+            resolveRelease = resolve;
+          });
+          return {};
+        }
+      }
+      return null;
+    });
+    (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke };
+
+    const states: WebBrowserSessionState[] = [];
+    const sentEvents: unknown[] = [];
+    const attachControl = vi.fn(() => ({
+      send: (event: unknown) => sentEvents.push(event),
+      detach: vi.fn(),
+    }));
+    let latestHandlers: BrowserStreamHandlers | undefined;
+    const session = createWebBrowserSession({
+      provider: "openclaw",
+      sessionId: "s1",
+      visible: true,
+      browsing: false,
+      activity: 1,
+      size: () => ({ width: 1280, height: 800 }),
+      onState: (s) => states.push(s),
+      onEvent: () => {},
+      onDialog: () => {},
+      openStream: (_view, handlers) => {
+        latestHandlers = handlers;
+        return () => {};
+      },
+      attachControl,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    latestHandlers!.onLive();
+
+    // First take -> acknowledged.
+    session.setControlling(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states.at(-1)).toMatchObject({ controlling: true, taking: false });
+    expect(attachControl).toHaveBeenCalledTimes(1);
+
+    // Release (pending) then immediately re-take while release is in flight.
+    session.setControlling(false);
+    expect(states.at(-1)).toMatchObject({ controlling: false, taking: false });
+
+    session.setControlling(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states.at(-1)).toMatchObject({ controlling: false, taking: true });
+    expect(attachControl).toHaveBeenCalledTimes(1);
+
+    // Sending a dialog answer while waiting for release must not be dispatched.
+    session.send({ type: "dialog", accept: true });
+    expect(sentEvents).toEqual([]);
+
+    // Release resolves -> take #2 starts, but has not been acknowledged yet.
+    resolveRelease();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(takeCount).toBe(2);
+    expect(states.at(-1)).toMatchObject({ controlling: false, taking: true });
+    expect(attachControl).toHaveBeenCalledTimes(1);
+    session.send({ type: "dialog", accept: true });
+    expect(sentEvents).toEqual([]);
+
+    // Once take #2 resolves, control becomes active and input/dialog commands flow.
+    resolveSecondTake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states.at(-1)).toMatchObject({ controlling: true, taking: false });
+    expect(attachControl).toHaveBeenCalledTimes(2);
+    session.send({ type: "dialog", accept: true });
+    expect(sentEvents).toEqual([{ type: "dialog", accept: true }]);
+
+    invoke.mockResolvedValue({});
+    session.dispose();
+    await vi.advanceTimersByTimeAsync(0);
   });
 });

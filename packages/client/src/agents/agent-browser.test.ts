@@ -261,6 +261,36 @@ describe("live browser viewer lifecycle", () => {
     cancel();
   });
 
+  it("retries pending tab-switch probes until the new tab lands without notifying prematurely", async () => {
+    vi.useFakeTimers();
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({ url: null, page: "https://b.example", pending: true })
+      .mockResolvedValueOnce({ url: null, page: "https://b.example", pending: true })
+      .mockResolvedValueOnce({
+        targetId: "tab-b",
+        url: "wss://gw/screencast/b",
+        page: "https://b.example",
+      });
+    (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke };
+
+    const onChanged = vi.fn();
+    const cancel = checkBrowserTabSwitch("openclaw", "s1", "tab-a", onChanged);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(onChanged).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(onChanged).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    cancel();
+  });
+
   it("cancels pending tab-switch retries cleanly", async () => {
     vi.useFakeTimers();
     const invoke = vi.fn().mockRejectedValue(new Error("Gateway restarting"));

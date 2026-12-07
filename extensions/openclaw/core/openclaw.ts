@@ -344,13 +344,38 @@ function argsObjectOf(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+const TAB_CHANGING_BROWSER_ACTIONS = new Set([
+  "open",
+  "new_tab",
+  "newtab",
+  "focus",
+  "switch",
+  "switch_tab",
+  "select_tab",
+  "tabs",
+  "close",
+  "close_tab",
+]);
+
+const isNodeBrowserTarget = (target: unknown, node: unknown): boolean => {
+  const explicit = isNonEmptyString(target) ? target.trim().toLowerCase() : undefined;
+  return explicit === "node" || (!explicit && isNonEmptyString(node));
+};
+
 /**
  * Unwraps an assistant message's tool-call part (including MCP prefixes and OpenClaw's `tool_call`
  * wrapper, matching `openClawStep`) when it invokes OpenClaw's browser tool.
  */
-function browserToolCallOf(
-  part: Record<string, unknown>,
-): { target: "node" | "host"; url?: string } | undefined {
+function browserToolCallOf(part: Record<string, unknown>):
+  | {
+      target: "node" | "host";
+      url?: string;
+      callId?: string;
+      targetId?: string;
+      profile?: string;
+      changesTab: boolean;
+    }
+  | undefined {
   if (typeof part.type !== "string" || !TOOL_CALL_PART_TYPES.has(part.type)) return undefined;
   let name = typeof part.name === "string" ? part.name : "";
   let args = argsObjectOf(part.arguments ?? part.input);
@@ -377,8 +402,24 @@ function browserToolCallOf(
       : typeof args?.url === "string"
         ? args.url
         : undefined;
-  const hasNode = typeof args?.node === "string" && args.node.trim().length > 0;
-  return { target: args?.target === "node" || hasNode ? "node" : "host", url };
+  const actionFromName = name.match(/browser[.:/]([\w-]+)$/i)?.[1];
+  const action = (
+    isNonEmptyString(args?.action)
+      ? args.action
+      : isNonEmptyString(actionFromName)
+        ? actionFromName
+        : undefined
+  )
+    ?.trim()
+    .toLowerCase();
+  return {
+    target: isNodeBrowserTarget(args?.target, args?.node) ? "node" : "host",
+    url,
+    callId: isNonEmptyString(part.id) ? part.id : undefined,
+    targetId: isNonEmptyString(args?.targetId) ? args.targetId : undefined,
+    profile: isNonEmptyString(args?.profile) ? args.profile : undefined,
+    changesTab: Boolean(action && TAB_CHANGING_BROWSER_ACTIONS.has(action)),
+  };
 }
 
 export type SessionBrowserTarget =
@@ -453,6 +494,9 @@ function rowsMatchForFork(a: Record<string, unknown>, b: Record<string, unknown>
   if (isNonEmptyString(a.toolCallId) && isNonEmptyString(b.toolCallId)) {
     return a.toolCallId === b.toolCallId;
   }
+  const aTs = rowTimestampMs(a);
+  const bTs = rowTimestampMs(b);
+  if (aTs !== undefined && bTs !== undefined && aTs !== bTs) return false;
   if ((a.toolName ?? null) !== (b.toolName ?? null)) return false;
   const aTab = (a.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
   const bTab = (b.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
@@ -555,8 +599,8 @@ export function ownSessionRows(
     }
   }
 
-  const hasParentHistory = Array.isArray(parentRows) && parentRows.length > 0;
-  if (hasParentHistory) {
+  let hasParentBoundary = false;
+  if (Array.isArray(parentRows) && parentRows.length > 0) {
     const parentIds = new Set(parentRows.map(rowEntryId).filter((id): id is string => Boolean(id)));
     const parentCallIds = new Set(parentRows.flatMap(rowToolCallIds));
     let prefix = 0;
@@ -567,12 +611,38 @@ export function ownSessionRows(
     ) {
       prefix += 1;
     }
-    start = Math.max(start, prefix);
+    if (prefix > 0) {
+      start = Math.max(start, prefix);
+      hasParentBoundary = true;
+    } else {
+      for (let k = 1; k < rows.length; k++) {
+        if (!rowsMatchForFork(rows[k], parentRows[0])) continue;
+        let matched = 0;
+        while (
+          k + matched < rows.length &&
+          matched < parentRows.length &&
+          rowsMatchForFork(rows[k + matched], parentRows[matched])
+        ) {
+          matched += 1;
+        }
+        const hasStrongMatch = rows.slice(k, k + matched).some((row) => {
+          const id = rowEntryId(row);
+          const callIds = rowToolCallIds(row);
+          return (id && parentIds.has(id)) || callIds.some((callId) => parentCallIds.has(callId));
+        });
+        if (hasStrongMatch) {
+          start = Math.max(start, k + matched);
+          hasParentBoundary = true;
+          break;
+        }
+      }
+    }
     for (let i = start; i < rows.length; i++) {
       const id = rowEntryId(rows[i]);
       const callIds = rowToolCallIds(rows[i]);
       if ((id && parentIds.has(id)) || callIds.some((callId) => parentCallIds.has(callId))) {
         start = i + 1;
+        hasParentBoundary = true;
       }
     }
   }
@@ -590,7 +660,7 @@ export function ownSessionRows(
     }
   }
 
-  if (hasExplicitBoundary || hasParentHistory) {
+  if (hasExplicitBoundary || hasParentBoundary) {
     return rows.slice(start);
   }
 
@@ -628,23 +698,40 @@ export function ownSessionRows(
  */
 export function sessionBrowserTargetOf(rows: Record<string, unknown>[]): SessionBrowserTarget {
   let seenHostCall = false;
+  let seenTabChangingHostCall = false;
+  let pendingTargetId: string | undefined;
+  let pendingProfile: string | undefined;
   let pendingUrl: string | undefined;
+  const resolvedCallIds = new Set<string>();
+  let seenAnonymousBrowserResult = false;
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
     const tab = (row.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
-    const isNodeTab = tab?.target === "node" || isNonEmptyString(tab?.node);
+    const isNodeTab = isNodeBrowserTarget(tab?.target, tab?.node);
     if (isNodeTab) {
       return seenHostCall
         ? { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) }
         : { kind: "node", url: typeof tab?.url === "string" ? tab.url : undefined };
     }
     if (typeof tab?.targetId === "string") {
+      const tabProfile = typeof tab.profile === "string" ? tab.profile : undefined;
+      const switchesTab =
+        seenTabChangingHostCall ||
+        (pendingTargetId !== undefined && pendingTargetId !== tab.targetId) ||
+        (pendingProfile !== undefined && tabProfile !== undefined && pendingProfile !== tabProfile);
+      if (switchesTab) {
+        return { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) };
+      }
       return {
         kind: "host",
         targetId: tab.targetId,
-        profile: typeof tab.profile === "string" ? tab.profile : undefined,
+        profile: tabProfile,
         url: typeof tab.url === "string" ? tab.url : undefined,
       };
+    }
+    if (row.role === "toolResult") {
+      if (isNonEmptyString(row.toolCallId)) resolvedCallIds.add(row.toolCallId);
+      else if (isOpenClawBrowserTool(row.toolName)) seenAnonymousBrowserResult = true;
     }
     if (row.role === "assistant" && Array.isArray(row.content)) {
       const parts = row.content as Record<string, unknown>[];
@@ -656,7 +743,17 @@ export function sessionBrowserTargetOf(rows: Record<string, unknown>[]): Session
             ? { kind: "pending", ...(pendingUrl ? { url: pendingUrl } : {}) }
             : { kind: "node", url: call.url };
         }
-        if (!seenHostCall) pendingUrl = call.url;
+        const resolved = call.callId
+          ? resolvedCallIds.has(call.callId)
+          : seenAnonymousBrowserResult;
+        if (resolved) continue;
+        if (!seenHostCall && call.url) pendingUrl = call.url;
+        if (call.changesTab) {
+          seenTabChangingHostCall = true;
+          if (call.url) pendingUrl = call.url;
+        }
+        if (pendingTargetId === undefined && call.targetId) pendingTargetId = call.targetId;
+        if (pendingProfile === undefined && call.profile) pendingProfile = call.profile;
         seenHostCall = true;
       }
     }
@@ -673,7 +770,7 @@ export function browserTabOf(
   for (let i = rows.length - 1; i >= 0; i--) {
     const tab = (rows[i].details as { browserTab?: Record<string, unknown> } | undefined)
       ?.browserTab;
-    if (typeof tab?.targetId === "string" && tab.target !== "node" && !isNonEmptyString(tab.node))
+    if (typeof tab?.targetId === "string" && !isNodeBrowserTarget(tab.target, tab.node))
       return {
         targetId: tab.targetId,
         profile: typeof tab.profile === "string" ? tab.profile : undefined,
@@ -3070,15 +3167,25 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       }>("chat.history", { sessionKey: sessionId, limit: 200 });
       const messages = historyResult.messages ?? [];
       let forkMeta = extractForkMetadata(historyResult.sessionInfo);
+      const hasLineageInHistory =
+        isForkMetadata(forkMeta) || historyResult.sessionInfo?.forkedFromParent === false;
       let ownMessages = ownSessionRows(messages, forkMeta);
       // Only attach to a gateway tab owned by this session: never post a targetless /screencast
       // request that could attach to (and offer control of) another session's open tab.
       let target = sessionBrowserTargetOf(ownMessages);
       if (target.kind === "host" || isForkMetadata(forkMeta)) {
-        const described = await g.client
-          .request<{ session?: Record<string, unknown> }>("sessions.describe", { key: sessionId })
-          .catch(() => ({ session: undefined }));
-        forkMeta = extractForkMetadata(historyResult.sessionInfo, described.session);
+        let described: { session?: Record<string, unknown> } | undefined;
+        try {
+          described = await g.client.request<{ session?: Record<string, unknown> }>(
+            "sessions.describe",
+            { key: sessionId },
+          );
+        } catch {
+          if (!hasLineageInHistory) {
+            return { url: null, pending: true } satisfies BrowserView;
+          }
+        }
+        forkMeta = extractForkMetadata(historyResult.sessionInfo, described?.session);
         if (isForkMetadata(forkMeta)) {
           const parentKey = forkParentKeyOf(forkMeta);
           const parentMessages = parentKey

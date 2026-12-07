@@ -13,6 +13,7 @@ import type { ProviderKind } from "@otter/client/agents/api";
 
 export type WebBrowserSessionState = BrowserViewerState & {
   controlling: boolean;
+  taking: boolean;
   controlError: string | null;
 };
 
@@ -20,6 +21,18 @@ type ControlHandle = {
   send: (event: { type: string; [key: string]: unknown }) => void;
   detach: () => void;
 };
+
+type HeldControl = {
+  target: BrowserTab;
+  active: boolean;
+  hold: ReturnType<typeof holdBrowser>;
+  control: ControlHandle | null;
+};
+
+const pendingReleases = new Map<string, Promise<void>>();
+
+const releaseKey = (provider: ProviderKind, target: BrowserTab) =>
+  `${provider}\0${target.profile ?? ""}\0${target.targetId}`;
 
 /**
  * Coordinates the web live browser viewer's lifecycle: ties the screencast stream, tab-switch
@@ -67,12 +80,7 @@ export function createWebBrowserSession({
   };
   let currentTab: BrowserTab | null = null;
   let unfollow: (() => void) | undefined;
-  let held: {
-    active: boolean;
-    hold: ReturnType<typeof holdBrowser>;
-    control: ControlHandle;
-  } | null = null;
-  let pendingRelease: Promise<void> | null = null;
+  let held: HeldControl | null = null;
   let controlGen = 0;
   let taking = false;
 
@@ -81,6 +89,7 @@ export function createWebBrowserSession({
     onState({
       ...viewerState,
       controlling,
+      taking,
       controlError,
     });
   };
@@ -97,13 +106,15 @@ export function createWebBrowserSession({
       const current = held;
       held = null;
       current.active = false;
-      current.control.detach();
+      current.control?.detach();
+      current.control = null;
+      const key = releaseKey(provider, current.target);
       const released = current.hold.release().catch(() => {});
-      const prev = pendingRelease;
+      const prev = pendingReleases.get(key);
       const next = (prev ? Promise.all([prev, released]).then(() => {}) : released).finally(() => {
-        if (pendingRelease === next) pendingRelease = null;
+        if (pendingReleases.get(key) === next) pendingReleases.delete(key);
       });
-      pendingRelease = next;
+      pendingReleases.set(key, next);
     }
     controlling = false;
     if (error !== undefined) controlError = error;
@@ -168,10 +179,11 @@ export function createWebBrowserSession({
       }
       if (!visible || !currentTab || held || taking) return;
       const target = currentTab;
+      const key = releaseKey(provider, target);
       const gen = ++controlGen;
       taking = true;
       controlError = null;
-      controlling = true;
+      emit();
 
       const startHold = () => {
         if (
@@ -189,11 +201,16 @@ export function createWebBrowserSession({
           }
           return;
         }
-        taking = false;
-        const entry = {
+        const pending = pendingReleases.get(key);
+        if (pending) {
+          void pending.then(startHold);
+          return;
+        }
+        const entry: HeldControl = {
+          target,
           active: true,
           hold: null as unknown as ReturnType<typeof holdBrowser>,
-          control: null as unknown as ControlHandle,
+          control: null,
         };
         const lost = (error: unknown) => {
           if (!entry.active) return;
@@ -201,21 +218,42 @@ export function createWebBrowserSession({
           emit();
         };
         entry.hold = holdBrowser(provider, target, lost);
-        entry.control = attachControl(entry.hold.send, lost);
-        if (entry.active && !disposed) held = entry;
-        emit();
+        if (!entry.active || disposed) return;
+        held = entry;
+        void entry.hold.ready.then(
+          () => {
+            if (
+              !entry.active ||
+              disposed ||
+              !visible ||
+              gen !== controlGen ||
+              held !== entry ||
+              currentTab?.targetId !== target.targetId ||
+              currentTab?.profile !== target.profile
+            ) {
+              return;
+            }
+            entry.control = attachControl(entry.hold.send, lost);
+            if (!entry.active || disposed || held !== entry) {
+              entry.control.detach();
+              entry.control = null;
+              return;
+            }
+            taking = false;
+            controlling = true;
+            emit();
+          },
+          () => {
+            // `holdBrowser` reports failures via `lost` unless already released.
+          },
+        );
       };
 
-      if (pendingRelease) {
-        emit();
-        void pendingRelease.then(startHold);
-      } else {
-        startHold();
-      }
+      startHold();
     },
 
     send(event: { type: string; [key: string]: unknown }) {
-      held?.control.send(event);
+      if (controlling) held?.control?.send(event);
     },
 
     dispose() {

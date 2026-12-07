@@ -92,6 +92,104 @@ describe("OpenClaw", () => {
         },
       ]),
     ).toEqual({ kind: "host", targetId: "a", profile: "openclaw", url: "https://a" });
+    // Explicit target: "host" or "sandbox" overrides a non-empty node selector (S16).
+    expect(
+      sessionBrowserTargetOf([
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              name: "browser",
+              arguments: {
+                action: "open",
+                target: "host",
+                node: "studio",
+                targetUrl: "https://host-override.example",
+              },
+            },
+          ],
+        },
+      ]),
+    ).toEqual({ kind: "pending", url: "https://host-override.example" });
+    expect(
+      sessionBrowserTargetOf([
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              name: "browser",
+              arguments: {
+                action: "open",
+                target: "sandbox",
+                node: "studio",
+                targetUrl: "https://sandbox-override.example",
+              },
+            },
+          ],
+        },
+      ]),
+    ).toEqual({ kind: "pending", url: "https://sandbox-override.example" });
+    expect(
+      sessionBrowserTargetOf([
+        {
+          role: "toolResult",
+          toolName: "browser",
+          details: {
+            browserTab: {
+              targetId: "host-with-node",
+              profile: "openclaw",
+              target: "host",
+              node: "studio",
+              url: "https://host-with-node.example",
+            },
+          },
+        },
+      ]),
+    ).toEqual({
+      kind: "host",
+      targetId: "host-with-node",
+      profile: "openclaw",
+      url: "https://host-with-node.example",
+    });
+    // Unresolved tab-changing host calls supersede an older host result as pending (S13).
+    for (const action of ["open", "new_tab", "focus", "tabs"]) {
+      expect(
+        sessionBrowserTargetOf([
+          tab("a", "host"),
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "toolCall",
+                id: `call-${action}`,
+                name: "browser",
+                arguments: { action, target: "host", targetUrl: "https://b.example" },
+              },
+            ],
+          },
+        ]),
+      ).toEqual({ kind: "pending", url: "https://b.example" });
+    }
+    // A resolved tab-changing call that produced no browserTab does not stay stuck pending.
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "call-tabs",
+              name: "browser",
+              arguments: { action: "tabs", target: "host" },
+            },
+          ],
+        },
+        { role: "toolResult", toolCallId: "call-tabs", toolName: "browser", details: {} },
+      ]),
+    ).toEqual({ kind: "host", targetId: "a", profile: "openclaw", url: "https://a" });
   });
 
   it("excludes inherited parent rows from forked sessions until the fork writes its own", () => {
@@ -167,6 +265,28 @@ describe("OpenClaw", () => {
         forkedFromParent: true,
       }),
     ).toEqual([]);
+
+    // Non-empty parent history that has advanced past the fork (no overlap) does not prove
+    // copied rows belong to the fork when there is no usable createdAt or explicit boundary (S12).
+    const laterParentRows = [
+      { role: "user", content: "Later parent turn", __openclaw: { id: "e201" } },
+      { role: "assistant", content: "Later parent reply", __openclaw: { id: "e202" } },
+    ];
+    expect(
+      ownSessionRows(
+        [parentUser, parentTab],
+        { forkedFromParent: true, parentSessionKey: "parent" },
+        laterParentRows,
+      ),
+    ).toEqual([]);
+    // With a usable createdAt, post-fork rows are still recovered even when parent history moved on.
+    expect(
+      ownSessionRows(
+        [parentUser, parentTab, forkUser, forkTab],
+        { forkedFromParent: true, parentSessionKey: "parent", createdAt: 2_000 },
+        laterParentRows,
+      ),
+    ).toEqual([forkUser, forkTab]);
   });
 
   it("names OpenClaw's tools the same over MCP", () => {

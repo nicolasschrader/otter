@@ -1012,4 +1012,169 @@ describe("an OpenClaw chat's browser", () => {
       },
     ]);
   });
+
+  it("fails closed when a fork's parent history window has advanced past the copied browser result", async () => {
+    const browserCalls: unknown[] = [];
+    gateway((method, params) => {
+      if (method === "chat.history") {
+        const key = (params as { sessionKey?: string } | undefined)?.sessionKey;
+        if (key === "fork-session") {
+          return {
+            messages: [
+              { role: "user", content: "Old parent prompt", __openclaw: { id: "e1" } },
+              {
+                role: "toolResult",
+                toolCallId: "call-parent",
+                toolName: "browser",
+                details: {
+                  browserTab: {
+                    targetId: "parent-tab",
+                    profile: "openclaw",
+                    target: "host",
+                    url: "https://parent.example",
+                  },
+                },
+                __openclaw: { id: "e2" },
+              },
+            ],
+          };
+        }
+        if (key === "parent-session") {
+          return {
+            messages: [
+              { role: "user", content: "Much later turn", __openclaw: { id: "e201" } },
+              { role: "assistant", content: "Done", __openclaw: { id: "e202" } },
+            ],
+          };
+        }
+      }
+      if (method === "sessions.describe") {
+        return {
+          session: {
+            key: "fork-session",
+            forkedFromParent: true,
+            parentSessionKey: "parent-session",
+          },
+        };
+      }
+      if (method === "browser.request") {
+        browserCalls.push(params);
+        return { wsPath: "/screencast/parent", targetId: "parent-tab" };
+      }
+    });
+
+    const view = await openclaw.browserView!(settings, "fork-session", {
+      width: 1280,
+      height: 800,
+    });
+    expect(view).toBeNull();
+    expect(browserCalls).toEqual([]);
+  });
+
+  it("fails closed as pending when chat.history lacks lineage and sessions.describe fails", async () => {
+    const browserCalls: unknown[] = [];
+    gateway((method, params) => {
+      if (method === "chat.history") {
+        return {
+          messages: [
+            {
+              role: "toolResult",
+              toolCallId: "call-1",
+              toolName: "browser",
+              details: {
+                browserTab: {
+                  targetId: "maybe-parent-tab",
+                  profile: "openclaw",
+                  target: "host",
+                  url: "https://maybe-parent.example",
+                },
+              },
+            },
+          ],
+        };
+      }
+      if (method === "sessions.describe") {
+        throw new Error("gateway busy");
+      }
+      if (method === "browser.request") {
+        browserCalls.push(params);
+        return { wsPath: "/screencast/maybe-parent", targetId: "maybe-parent-tab" };
+      }
+    });
+
+    const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
+    expect(view).toEqual({ url: null, pending: true });
+    expect(browserCalls).toEqual([]);
+  });
+
+  it("returns pending when probing except tab A while an in-flight tab-changing call for tab B has no result yet", async () => {
+    const messages: Record<string, unknown>[] = [
+      {
+        role: "toolResult",
+        toolCallId: "call-a",
+        toolName: "browser",
+        details: {
+          browserTab: {
+            targetId: "tab-a",
+            profile: "openclaw",
+            target: "host",
+            url: "https://a.example",
+          },
+        },
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "call-b",
+            name: "browser",
+            arguments: { action: "open", target: "host", targetUrl: "https://b.example" },
+          },
+        ],
+      },
+    ];
+    const browserCalls: unknown[] = [];
+    gateway((method, params) => {
+      if (method === "chat.history") return { messages };
+      if (method === "browser.request") {
+        browserCalls.push(params);
+        return { wsPath: "/screencast/tab-b", targetId: "tab-b", url: "https://b.example" };
+      }
+    });
+
+    const pendingView = await openclaw.browserView!(settings, "s", {
+      width: 320,
+      height: 320,
+      except: "tab-a",
+    });
+    expect(pendingView).toEqual({ url: null, page: "https://b.example", pending: true });
+    expect(browserCalls).toEqual([]);
+
+    // Once tab B's result lands in history, probing with except: "tab-a" returns tab B.
+    messages.push({
+      role: "toolResult",
+      toolCallId: "call-b",
+      toolName: "browser",
+      details: {
+        browserTab: {
+          targetId: "tab-b",
+          profile: "openclaw",
+          target: "host",
+          url: "https://b.example",
+        },
+      },
+    });
+    const switchedView = await openclaw.browserView!(settings, "s", {
+      width: 320,
+      height: 320,
+      except: "tab-a",
+    });
+    expect(switchedView).toEqual({
+      targetId: "tab-b",
+      url: "wss://gateway.test/screencast/tab-b",
+      page: "https://b.example",
+      profile: "openclaw",
+    });
+  });
 });

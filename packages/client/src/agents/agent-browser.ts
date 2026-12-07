@@ -130,12 +130,20 @@ export function checkBrowserTabSwitch(
   onChanged: () => void,
   {
     maxAttempts = 4,
+    maxPendingAttempts = MAX_PENDING_ATTEMPTS,
     delayMs = viewRetryMs,
-  }: { maxAttempts?: number; delayMs?: (failures: number) => number } = {},
+    pendingDelayMs = browserStartRetryMs,
+  }: {
+    maxAttempts?: number;
+    maxPendingAttempts?: number;
+    delayMs?: (failures: number) => number;
+    pendingDelayMs?: (attempts: number) => number;
+  } = {},
 ): () => void {
   let cancelled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
+  let pendingAttempts = 0;
 
   const check = () => {
     void agentApi
@@ -146,7 +154,15 @@ export function checkBrowserTabSwitch(
       })
       .then(
         (view) => {
-          if (!cancelled && view?.targetId !== currentTargetId) onChanged();
+          if (cancelled) return;
+          if (view?.pending) {
+            failures = 0;
+            pendingAttempts += 1;
+            if (pendingAttempts > maxPendingAttempts) return;
+            timer = setTimeout(check, pendingDelayMs(pendingAttempts));
+            return;
+          }
+          if (view?.targetId !== currentTargetId) onChanged();
         },
         () => {
           if (cancelled) return;

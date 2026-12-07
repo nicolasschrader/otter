@@ -111,6 +111,7 @@ export function AgentBrowser({
     page: undefined,
     tab: null,
     controlling: false,
+    taking: false,
     controlError: null,
   });
   const visible = usePageVisible();
@@ -240,7 +241,7 @@ export function AgentBrowser({
     sessionRef.current?.update({ visible, browsing, activity });
   }, [visible, browsing, activity]);
 
-  const { tab, controlling, controlError, page } = state;
+  const { tab, controlling, taking, controlError, page } = state;
   const live = state.status === "live";
   useEffect(() => onPage(page), [page, onPage]);
 
@@ -357,7 +358,7 @@ export function AgentBrowser({
         {tab ? (
           <button
             type="button"
-            onClick={() => sessionRef.current?.setControlling(!controlling)}
+            onClick={() => sessionRef.current?.setControlling(!(controlling || taking))}
             className={cn(
               "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-pill px-3 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
               controlling
@@ -365,8 +366,12 @@ export function AgentBrowser({
                 : "bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.09]",
             )}
           >
-            <MousePointer2Icon className="size-3.5" />
-            {controlling ? "Release control" : "Take control"}
+            {taking && !controlling ? (
+              <Spinner className="size-3.5" />
+            ) : (
+              <MousePointer2Icon className="size-3.5" />
+            )}
+            {controlling ? "Release control" : taking ? "Taking control…" : "Take control"}
           </button>
         ) : null}
       </div>
@@ -395,6 +400,7 @@ export function AgentBrowser({
             agentName={agentName}
             controlling={controlling}
             onAnswer={(accept, promptText) => {
+              if (!controlling) return;
               send({ type: "dialog", accept, ...(promptText === undefined ? {} : { promptText }) });
               setDialog(null);
             }}
