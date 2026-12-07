@@ -628,6 +628,16 @@ async function connectNotificationMailbox(
   expect(await result.text()).toContain("Background notifications connected");
 }
 
+/** The profile `GET /v1/accounts` still answers for builds from before mailbox records: never written now. */
+const frozen = {
+  name: null,
+  picture: null,
+  displayName: null,
+  color: null,
+  customPicture: null,
+  aliasPictures: null,
+};
+
 async function listAccounts(token: string, query = "?providers=gmail,imap") {
   const response = await call("GET", `/v1/accounts${query}`, token);
   expect(response.status).toBe(200);
@@ -820,14 +830,14 @@ describe("devices", () => {
 });
 
 describe("linked accounts", () => {
-  it("links accounts with proof and lists them in order, with nothing of their profile", async () => {
+  it("links accounts with proof and lists them in order, their old profile frozen", async () => {
     const { token } = await signIn("me@example.com");
     // Builds from before mailbox records send a profile with the link: it's ignored.
     expect((await link(token, "Work@Example.com", { name: "Work", color: "#f00" })).status).toBe(
       204,
     );
     expect((await link(token, "home@example.com")).status).toBe(204);
-    const gmail = { provider: "gmail", imap: null };
+    const gmail = { provider: "gmail", imap: null, ...frozen };
     expect(await listAccounts(token)).toEqual([
       { email: "work@example.com", ...gmail },
       { email: "home@example.com", ...gmail },
@@ -888,7 +898,7 @@ describe("IMAP mailboxes", () => {
       204,
     );
     expect(await listAccounts(token)).toEqual([
-      { email: "me@fastmail.test", provider: "imap", imap: moved },
+      { email: "me@fastmail.test", provider: "imap", imap: moved, ...frozen },
     ]);
   });
 
@@ -1009,6 +1019,7 @@ describe("Outlook mailboxes", () => {
         email,
         provider: "outlook",
         imap: null,
+        ...frozen,
       })),
     );
     expect(await listAccounts(token)).toEqual([]);

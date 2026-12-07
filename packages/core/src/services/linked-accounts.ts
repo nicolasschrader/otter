@@ -138,11 +138,11 @@ async function link(account: MailAccount): Promise<void> {
 
 /** Signed in to here, with or without an Otter account: the account has it once one signs in. */
 export async function accountAdded(account: MailAccount): Promise<void> {
+  const email = key(account.email);
   await mutate([
-    {
-      op: "mailbox.add",
-      mailbox: { ...shared(account), email: key(account.email), addedAt: Date.now() },
-    },
+    { op: "mailbox.add", mailbox: { ...shared(account), email, addedAt: Date.now() } },
+    // What this sign-in was granted, every service included: never the last one's.
+    { op: "mailbox.set", email, fields: { services: account.services ?? null } },
   ]);
   if (!getOtterUser()) return;
   try {
@@ -229,6 +229,7 @@ export function followMailboxes(removeLocal: (accountId: string) => Promise<void
         changed = true;
       }
       const missing: MailAccount[] = [];
+      const granted: MailAccount[] = [];
       for (const account of accounts) {
         const record = recordOf(account.email);
         const signedIn = isSignedIn(account);
@@ -241,6 +242,8 @@ export function followMailboxes(removeLocal: (accountId: string) => Promise<void
           if (signedIn) missing.push(account);
           continue;
         }
+        // Records from before grants were synced say every service: a sign-in here knows better.
+        if (signedIn && account.services && !record.services) granted.push(account);
         if (signedIn && account.imap && record.imap && !sameServers(account.imap, record.imap)) {
           const password = getImapPassword(account.id);
           if (password)
@@ -255,6 +258,7 @@ export function followMailboxes(removeLocal: (accountId: string) => Promise<void
       }
       if (changed) broadcast("gmail:accounts-changed");
       for (const account of missing) await accountAdded(account);
+      for (const account of granted) await accountEdited(account, ["services"]);
     })
     .catch((err: unknown) =>
       logger.failure("linked-accounts", "Couldn't follow the account's mailboxes", err),

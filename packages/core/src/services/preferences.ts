@@ -154,14 +154,32 @@ export function followPreferences(): Promise<void> {
           if (isSyncedSetting(key)) settings[key] = value;
         } else if (typeof value === "string") ui[name] = value;
       }
-      if (Object.keys(ui).length > 0)
-        await writeUiPreferences({ ...(await getUiPreferences()), ...ui });
+      // Each written in its turn, and only if the account still has it: a choice made here
+      // meanwhile is newer.
+      const still = (name: string, value: unknown) =>
+        JSON.stringify(entry(prefKey(name))) === JSON.stringify(value);
+      if (Object.keys(ui).length > 0) {
+        const write = uiWrites.then(async () => {
+          const current = Object.entries(ui).filter(([name, value]) => still(name, value));
+          if (current.length > 0)
+            await writeUiPreferences({
+              ...(await getUiPreferences()),
+              ...Object.fromEntries(current),
+            });
+        });
+        uiWrites = write.catch(() => {});
+        await write;
+      }
       if (Object.keys(settings).length > 0) {
-        const updated = await updateSettings(settings as Partial<AppSettings>);
+        const updated = await updateSettings(() =>
+          Object.fromEntries(
+            Object.entries(settings).filter(([key, value]) => still(SETTING + key, value)),
+          ),
+        );
         if (runs("mail")) configureAutoSync(updated.syncIntervalSeconds);
         broadcast("translation:settingsChanged");
       }
-      if (keybindings !== undefined) {
+      if (keybindings !== undefined && still(KEYBINDINGS, keybindings)) {
         await writeKeybindings(keybindings);
         broadcast("keybindings:updated");
       }

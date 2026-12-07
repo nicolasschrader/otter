@@ -229,6 +229,32 @@ describe("the account's mailboxes", () => {
     expect([...relay.linked].sort()).toEqual(["me@gmail.test", "work@example.test"]);
   });
 
+  it("take a sign-in's grant over a record from before grants were synced, and the next one's after", async () => {
+    // As the relay imported it: no grant, which reads as every service.
+    relay.entries.set("mailbox/work@example.test", {
+      version: ++relay.head,
+      value: { email: "work@example.test", provider: "gmail", addedAt: 1 },
+    });
+    const mac = await device("mac");
+    await mac.on(async () => {
+      signedIn.get("mac")!.add("work@example.test");
+      await mac.accounts.addAccount(gmail("work@example.test", { services: ["calendar"] }));
+    });
+    await mac.catchUp();
+    await mac.catchUp();
+    const iphone = await device("iphone");
+    await iphone.catchUp();
+    const services = async () =>
+      (await iphone.on(() => iphone.accounts.getAccount("work@example.test")))?.services;
+    expect(await services()).toEqual(["calendar"]);
+
+    // Mail allowed too: every service, which clears the record's.
+    await mac.add(gmail("work@example.test"));
+    await mac.catchUp();
+    await iphone.catchUp();
+    expect(await services()).toBeUndefined();
+  });
+
   it("carry an IMAP mailbox's signature, other addresses and their mailboxes, and changes to them", async () => {
     const imap = {
       username: "me",

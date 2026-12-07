@@ -39,6 +39,14 @@ const accountFields = {
   email: linkedAccounts.email,
   provider: linkedAccounts.provider,
   imap: linkedAccounts.imap,
+  // Frozen since mailboxes became records in the account's store: builds from before read them,
+  // and would clear their own copies without them. Dropped with the columns.
+  name: linkedAccounts.name,
+  picture: linkedAccounts.picture,
+  displayName: linkedAccounts.displayName,
+  color: linkedAccounts.color,
+  customPicture: linkedAccounts.customPicture,
+  aliasPictures: linkedAccounts.aliasPictures,
 };
 
 export function listAccounts(
