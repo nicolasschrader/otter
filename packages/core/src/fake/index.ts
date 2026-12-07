@@ -1,7 +1,8 @@
 /**
  * The made-up services `pnpm dev:fake` and `pnpm dev:desktop:fake` open on: a pretend Gmail (with
  * its Calendar), Outlook and Todoist that answer the app's own requests from seeded mailboxes
- * (@otter/shared/demo-mailboxes), a pretend Otter Drive with documents in it, and a pretend
+ * (@otter/shared/demo-mailboxes), a pretend Otter Drive with documents in it, a pretend Otter
+ * Accounting with two workspaces' ledgers, and a pretend
  * relay signed in to a made-up Otter account with scripted agents and their chats, so the app
  * runs with no Google, Microsoft or Otter account, no agent and no network. Their state is a file in the app's own files, so it changes as the app
  * works.
@@ -10,6 +11,7 @@
  */
 import type { Platform } from "../platform.ts";
 import { SESSION_SECRET } from "../services/otter-account.ts";
+import { installFakeAccounting } from "./accounting.ts";
 import { installFakeDrive } from "./drive.ts";
 import { demoGoogleAuth, installFakeGmail } from "./gmail.ts";
 import { demoMicrosoftAuth, installFakeOutlook } from "./outlook.ts";
@@ -24,7 +26,7 @@ import {
 export { FAKE_RELAY_URL };
 export { withFakeAgents } from "./agent.ts";
 /** For tests that drive one service alone. */
-export { demoMicrosoftAuth, installFakeDrive, installFakeOutlook };
+export { demoMicrosoftAuth, installFakeAccounting, installFakeDrive, installFakeOutlook };
 export { largeGmailAccountId, stageLargeGmailChanges } from "./gmail.ts";
 
 /**
@@ -38,6 +40,7 @@ export async function withFakeServices(
   await installFakeGmail(platform.files, { messages: gmailMessages });
   await installFakeOutlook(platform.files);
   await installFakeDrive(platform.files);
+  installFakeAccounting(platform);
   await installFakeRelay(platform.files);
   // A browser's session is its cookie: the made-up relay answers who it is, and stays signed out.
   if (platform.relaySession !== "cookie") {

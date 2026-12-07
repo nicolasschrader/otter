@@ -1,0 +1,360 @@
+import { z } from "zod";
+
+export const API_VERSION = "v1";
+export const DEFAULT_API_URL = "https://accounting.otterware.app";
+
+/** A day as the bank states it: no time and no zone. */
+export const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** ISO 4217. */
+export const currencySchema = z.string().regex(/^[A-Z]{3}$/);
+/** Money in its currency's minor unit (cents): an integer, never a fraction. */
+export const minorSchema = z.number().int().min(-1e13).max(1e13);
+const idSchema = z.string().min(1).max(64);
+const nameSchema = z.string().trim().min(1).max(120);
+
+/** Personal and Holding never share a balance, a ledger or an export. */
+export const workspaceKindSchema = z.enum(["personal", "holding"]);
+export type WorkspaceKind = z.infer<typeof workspaceKindSchema>;
+
+/** A viewer reads; an editor changes the ledger; the owner also changes the workspace itself. */
+export const workspaceRoleSchema = z.enum(["owner", "editor", "viewer"]);
+export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
+
+export const workspaceSchema = z.object({
+  id: idSchema,
+  name: z.string(),
+  kind: workspaceKindSchema,
+  currency: currencySchema,
+  role: workspaceRoleSchema,
+  createdAt: z.string().datetime(),
+});
+export type Workspace = z.infer<typeof workspaceSchema>;
+
+export const createWorkspaceSchema = z.object({
+  name: nameSchema,
+  kind: workspaceKindSchema,
+  currency: currencySchema.default("EUR"),
+});
+export type CreateWorkspace = z.input<typeof createWorkspaceSchema>;
+
+export const updateWorkspaceSchema = z.object({ name: nameSchema });
+
+export const accountKindSchema = z.enum(["bank", "savings", "card", "cash"]);
+export type AccountKind = z.infer<typeof accountKindSchema>;
+
+export const accountSchema = z.object({
+  id: idSchema,
+  name: z.string(),
+  kind: accountKindSchema,
+  currency: currencySchema,
+  institution: z.string().nullable(),
+  /** An IBAN, or a card's last digits. */
+  number: z.string().nullable(),
+  /** The balance before the first line the ledger holds. */
+  openingMinor: minorSchema,
+  archived: z.boolean(),
+  balanceMinor: minorSchema,
+  entryCount: z.number().int().nonnegative(),
+  lastBookedOn: daySchema.nullable(),
+});
+export type Account = z.infer<typeof accountSchema>;
+
+export const createAccountSchema = z.object({
+  name: nameSchema,
+  kind: accountKindSchema,
+  currency: currencySchema,
+  institution: z.string().trim().max(120).nullable().default(null),
+  number: z.string().trim().max(64).nullable().default(null),
+  openingMinor: minorSchema.default(0),
+});
+export type CreateAccount = z.input<typeof createAccountSchema>;
+
+export const updateAccountSchema = z
+  .object({
+    name: nameSchema,
+    kind: accountKindSchema,
+    institution: z.string().trim().max(120).nullable(),
+    number: z.string().trim().max(64).nullable(),
+    openingMinor: minorSchema,
+    archived: z.boolean(),
+  })
+  .partial();
+export type UpdateAccount = z.infer<typeof updateAccountSchema>;
+
+export const categoryKindSchema = z.enum(["expense", "income", "transfer"]);
+export type CategoryKind = z.infer<typeof categoryKindSchema>;
+
+export const categorySchema = z.object({
+  id: idSchema,
+  parentId: idSchema.nullable(),
+  name: z.string(),
+  kind: categoryKindSchema,
+  archived: z.boolean(),
+});
+export type Category = z.infer<typeof categorySchema>;
+
+export const createCategorySchema = z.object({
+  name: nameSchema,
+  kind: categoryKindSchema,
+  parentId: idSchema.nullable().default(null),
+});
+export type CreateCategory = z.input<typeof createCategorySchema>;
+
+export const updateCategorySchema = z
+  .object({ name: nameSchema, parentId: idSchema.nullable(), archived: z.boolean() })
+  .partial();
+export type UpdateCategory = z.infer<typeof updateCategorySchema>;
+
+/** A part of one line: the parts add up to the line's amount. */
+export const splitSchema = z.object({
+  categoryId: idSchema.nullable(),
+  amountMinor: minorSchema,
+  note: z.string().max(500).default(""),
+});
+export type Split = z.infer<typeof splitSchema>;
+
+export const entrySourceSchema = z.enum(["import", "manual"]);
+export type EntrySource = z.infer<typeof entrySourceSchema>;
+
+/**
+ * A line of the ledger. What the bank said (the day, the amount, its own words) never changes;
+ * the merchant, category, splits, note and tags are what someone decided about it, and can.
+ */
+export const entrySchema = z.object({
+  id: idSchema,
+  accountId: idSchema,
+  bookedOn: daySchema,
+  valueOn: daySchema.nullable(),
+  amountMinor: minorSchema,
+  currency: currencySchema,
+  description: z.string(),
+  counterparty: z.string().nullable(),
+  counterpartyAccount: z.string().nullable(),
+  reference: z.string().nullable(),
+  source: entrySourceSchema,
+  importId: idSchema.nullable(),
+  merchant: z.string().nullable(),
+  categoryId: idSchema.nullable(),
+  splits: z.array(splitSchema),
+  note: z.string(),
+  tags: z.array(z.string()),
+});
+export type Entry = z.infer<typeof entrySchema>;
+
+export const actorSchema = z.object({ id: z.string(), name: z.string() });
+export type Actor = z.infer<typeof actorSchema>;
+
+/** One step of the ledger's history: what something was, and what it became. */
+export const changeSchema = z.object({
+  seq: z.number().int().positive(),
+  batch: z.string(),
+  at: z.string().datetime(),
+  actor: actorSchema,
+  kind: z.enum(["layer", "line", "import", "account", "category"]),
+  target: z.string(),
+  before: z.unknown().nullable(),
+  after: z.unknown().nullable(),
+  undoes: z.string().nullable(),
+});
+export type Change = z.infer<typeof changeSchema>;
+
+/** Everything one request changed: what Undo takes back together. */
+export const batchSchema = z.object({
+  batch: z.string(),
+  at: z.string().datetime(),
+  actor: actorSchema,
+  summary: z.string(),
+  changes: z.number().int().positive(),
+  undoes: z.string().nullable(),
+  undone: z.boolean(),
+});
+export type Batch = z.infer<typeof batchSchema>;
+
+export const entryDetailSchema = entrySchema.extend({
+  /** The statement's own row, column by column. */
+  raw: z.record(z.string(), z.string()).nullable(),
+  importName: z.string().nullable(),
+  history: z.array(changeSchema),
+});
+export type EntryDetail = z.infer<typeof entryDetailSchema>;
+
+export const entrySortSchema = z.enum(["newest", "oldest", "highest", "lowest"]);
+export type EntrySort = z.infer<typeof entrySortSchema>;
+
+/** `category`: an id (its subcategories too), or "none" for what has no category yet. */
+export const entryFilterSchema = z.object({
+  account: idSchema.optional(),
+  from: daySchema.optional(),
+  to: daySchema.optional(),
+  min: z.coerce.number().int().optional(),
+  max: z.coerce.number().int().optional(),
+  direction: z.enum(["in", "out"]).optional(),
+  category: z.string().max(64).optional(),
+  source: entrySourceSchema.optional(),
+  tag: z.string().max(60).optional(),
+  q: z.string().trim().max(200).optional(),
+  sort: entrySortSchema.default("newest"),
+});
+export type EntryFilter = z.input<typeof entryFilterSchema>;
+
+export const entryQuerySchema = entryFilterSchema.extend({
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+export type EntryQuery = z.input<typeof entryQuerySchema>;
+
+export const currencyTotalSchema = z.object({
+  currency: currencySchema,
+  count: z.number().int().nonnegative(),
+  inMinor: minorSchema,
+  outMinor: minorSchema,
+});
+export type CurrencyTotal = z.infer<typeof currencyTotalSchema>;
+
+export const entryListSchema = z.object({
+  data: z.array(entrySchema),
+  pagination: z.object({ nextCursor: z.string().nullable() }),
+  /** Of everything the filter matches, not only this page. */
+  totals: z.array(currencyTotalSchema),
+});
+export type EntryList = z.infer<typeof entryListSchema>;
+
+export const overviewSchema = z.object({
+  accounts: z.array(accountSchema),
+  balances: z.array(z.object({ currency: currencySchema, balanceMinor: minorSchema })),
+  uncategorized: z.number().int().nonnegative(),
+});
+export type Overview = z.infer<typeof overviewSchema>;
+
+/** A manual entry (cash, mostly). `key` is the device's own: sending it twice adds it once. */
+export const createEntrySchema = z.object({
+  accountId: idSchema,
+  bookedOn: daySchema,
+  amountMinor: minorSchema,
+  description: z.string().trim().min(1).max(500),
+  counterparty: z.string().trim().max(200).nullable().default(null),
+  categoryId: idSchema.nullable().default(null),
+  note: z.string().max(2000).default(""),
+  key: z.string().min(8).max(64),
+});
+export type CreateEntry = z.input<typeof createEntrySchema>;
+
+/** A manual entry's own facts. A bank's line has none that change. */
+export const amendEntrySchema = z
+  .object({
+    accountId: idSchema,
+    bookedOn: daySchema,
+    amountMinor: minorSchema,
+    description: z.string().trim().min(1).max(500),
+    counterparty: z.string().trim().max(200).nullable(),
+  })
+  .partial();
+export type AmendEntry = z.infer<typeof amendEntrySchema>;
+
+export const layerPatchSchema = z
+  .object({
+    merchant: z.string().trim().max(200).nullable(),
+    categoryId: idSchema.nullable(),
+    splits: z.array(splitSchema).max(50),
+    note: z.string().max(2000),
+    tags: z.array(z.string().trim().min(1).max(60)).max(30),
+  })
+  .partial();
+export type LayerPatch = z.input<typeof layerPatchSchema>;
+
+export const annotateSchema = z.object({
+  ids: z.array(idSchema).min(1).max(1000),
+  set: layerPatchSchema,
+});
+export type Annotate = z.input<typeof annotateSchema>;
+
+/** A statement's line, read on the device and mapped to the ledger's columns. */
+export const importLineSchema = z.object({
+  bookedOn: daySchema,
+  valueOn: daySchema.nullable().default(null),
+  amountMinor: minorSchema,
+  description: z.string().max(1000),
+  counterparty: z.string().max(200).nullable().default(null),
+  counterpartyAccount: z.string().max(64).nullable().default(null),
+  reference: z.string().max(200).nullable().default(null),
+  /** The bank's own id for the line, where the statement carries one. */
+  externalId: z.string().max(200).nullable().default(null),
+  raw: z.record(z.string().max(200), z.string().max(2000)).nullable().default(null),
+});
+export type ImportLine = z.input<typeof importLineSchema>;
+
+export const IMPORT_FORMATS = ["csv", "xlsx", "coda"] as const;
+export const importFormatSchema = z.enum(IMPORT_FORMATS);
+export type ImportFormat = z.infer<typeof importFormatSchema>;
+
+const importLinesSchema = z.array(importLineSchema).min(1).max(20_000);
+
+export const importPreviewRequestSchema = z.object({
+  accountId: idSchema,
+  lines: importLinesSchema,
+});
+
+/** For each line, in order: whether the ledger already holds it. */
+export const importPreviewSchema = z.object({
+  lines: z.array(z.enum(["new", "duplicate"])),
+  new: z.number().int().nonnegative(),
+  duplicates: z.number().int().nonnegative(),
+});
+export type ImportPreview = z.infer<typeof importPreviewSchema>;
+
+/** `key` is the device's own for this import: sending it twice imports once. */
+export const importRequestSchema = z.object({
+  accountId: idSchema,
+  name: z.string().trim().min(1).max(200),
+  format: importFormatSchema,
+  lines: importLinesSchema,
+  key: z.string().min(8).max(64),
+});
+export type ImportRequest = z.input<typeof importRequestSchema>;
+
+export const importSchema = z.object({
+  id: idSchema,
+  accountId: idSchema,
+  name: z.string(),
+  format: importFormatSchema,
+  added: z.number().int().nonnegative(),
+  duplicates: z.number().int().nonnegative(),
+  createdAt: z.string().datetime(),
+  actor: actorSchema,
+  undone: z.boolean(),
+});
+export type Import = z.infer<typeof importSchema>;
+
+export const undoSchema = z.object({ batch: z.string().min(1).max(64) });
+
+export const EXPORT_FORMATS = ["csv", "json"] as const;
+export const exportFormatSchema = z.enum(EXPORT_FORMATS);
+export type ExportFormat = z.infer<typeof exportFormatSchema>;
+
+/** The whole workspace, in a form another tool can read. */
+export const workspaceExportSchema = z.object({
+  format: z.literal("otter-accounting"),
+  version: z.literal(1),
+  exportedAt: z.string().datetime(),
+  workspace: workspaceSchema.pick({ name: true, kind: true, currency: true }),
+  accounts: z.array(accountSchema),
+  categories: z.array(categorySchema),
+  entries: z.array(entryDetailSchema.omit({ history: true })),
+  changes: z.array(changeSchema),
+});
+export type WorkspaceExport = z.infer<typeof workspaceExportSchema>;
+
+export const apiErrorSchema = z.object({
+  error: z.object({ code: z.string(), message: z.string() }),
+});
+export type ApiError = z.infer<typeof apiErrorSchema>;
+
+export type ApiSuccess<T> = { data: T };
+/** What a change answers: `batch` is what Undo takes. */
+export type ApiChanged<T> = { data: T; batch: string };
+
+/** An Otter Accounting session for the Otter session that asked, until `expiresAt` (ms). */
+export const sessionResponseSchema = z.object({
+  token: z.string(),
+  expiresAt: z.number(),
+});

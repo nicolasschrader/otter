@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@otter/contracts": "workspace:*",
+    "@otter/ledger": "workspace:*",
     "@otter/shared": "workspace:*",
     "better-auth": "^1.7.6",
     "postal-mime": "^4.0.0"

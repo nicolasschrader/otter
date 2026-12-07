@@ -1,0 +1,1214 @@
+/**
+ * A workspace's ledger. The lines are facts: what a statement said is never rewritten. What
+ * someone decides about a line (its merchant, category, splits, note, tags) is a layer over it,
+ * and every change to anything is written to an append-only log, a batch per request: the log is
+ * the history of corrections, and undoing a batch writes its reverse as a new one.
+ */
+
+import type {
+  Account,
+  Actor,
+  Batch,
+  Category,
+  Change,
+  CurrencyTotal,
+  Entry,
+  EntryDetail,
+  EntryList,
+  Import,
+  ImportPreview,
+  Overview,
+  Split,
+  Workspace,
+  WorkspaceExport,
+  WorkspaceKind,
+  amendEntrySchema,
+  annotateSchema,
+  createAccountSchema,
+  createCategorySchema,
+  createEntrySchema,
+  entryFilterSchema,
+  entryQuerySchema,
+  importLineSchema,
+  importRequestSchema,
+  updateAccountSchema,
+  updateCategorySchema,
+} from "@otter/contracts/accounting";
+import type { z } from "zod";
+
+import { DEFAULT_CATEGORIES } from "./categories.ts";
+import { csv, decimal } from "./csv.ts";
+import { meta, migrate, setMeta, type Sql, type SqlRow, type SqlValue } from "./sql.ts";
+
+export class LedgerError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const notFound = (what: string) => new LedgerError(404, "not_found", `${what} isn't there.`);
+const invalid = (message: string) => new LedgerError(400, "invalid", message);
+const conflict = (message: string) => new LedgerError(409, "conflict", message);
+
+type NewAccount = z.infer<typeof createAccountSchema>;
+type AccountPatch = z.infer<typeof updateAccountSchema>;
+type NewCategory = z.infer<typeof createCategorySchema>;
+type CategoryPatch = z.infer<typeof updateCategorySchema>;
+type NewEntry = z.infer<typeof createEntrySchema>;
+type EntryPatch = z.infer<typeof amendEntrySchema>;
+type Annotation = z.infer<typeof annotateSchema>;
+type Filter = z.infer<typeof entryFilterSchema>;
+type Query = z.infer<typeof entryQuerySchema>;
+type Line = z.infer<typeof importLineSchema>;
+type ImportInput = z.infer<typeof importRequestSchema>;
+
+type AccountState = Pick<
+  Account,
+  "name" | "kind" | "currency" | "institution" | "number" | "openingMinor" | "archived"
+>;
+type CategoryState = Omit<Category, "id">;
+type LineState = Pick<
+  Entry,
+  "accountId" | "bookedOn" | "amountMinor" | "description" | "counterparty"
+>;
+type LayerState = Pick<Entry, "merchant" | "categoryId" | "splits" | "note" | "tags">;
+type ImportState = { name: string; added: number };
+
+type Kind = Change["kind"];
+type Recorder = (kind: Kind, target: string, before: unknown, after: unknown) => void;
+export type Changed<T> = { data: T; batch: string | null };
+
+export type LedgerOptions = { now?: () => number; id?: () => string };
+export type Ledger = ReturnType<typeof openLedger>;
+
+const text = (value: SqlValue | undefined) => (typeof value === "string" ? value : null);
+const int = (value: SqlValue | undefined) => Number(value ?? 0);
+const squash = (value: string | null) => (value ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** What makes two statement lines the same line, where the bank gives no id of its own. */
+export const fingerprint = (
+  line: Pick<Line, "bookedOn" | "amountMinor" | "description" | "counterparty" | "reference">,
+) =>
+  [
+    line.bookedOn,
+    line.amountMinor,
+    squash(line.description),
+    squash(line.counterparty ?? null),
+    squash(line.reference ?? null),
+  ].join("|");
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([k, v]) => [k, canonical(v)]),
+    );
+  return value;
+}
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+
+function chunks<T>(list: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+const SORTS = {
+  newest: { column: "l.booked_on", descending: true },
+  oldest: { column: "l.booked_on", descending: false },
+  highest: { column: "l.amount_minor", descending: true },
+  lowest: { column: "l.amount_minor", descending: false },
+} as const;
+
+const ENTRY_COLUMNS =
+  "l.seq, l.id, l.account_id, l.booked_on, l.value_on, l.amount_minor, l.currency, l.description, l.counterparty, l.counterparty_account, l.reference, l.source, l.import_id, y.merchant, y.category_id, y.note, y.tags";
+const ENTRIES = "ledger_lines l JOIN ledger_layer y ON y.line_id = l.id";
+const NO_SPLITS = "NOT EXISTS (SELECT 1 FROM ledger_splits s WHERE s.line_id = l.id)";
+
+export function openLedger(sql: Sql, options: LedgerOptions = {}) {
+  const now = options.now ?? Date.now;
+  const newId = options.id ?? (() => crypto.randomUUID());
+  migrate(sql);
+
+  /** Runs a request's changes as one batch, all or nothing. Nothing changed: no batch. */
+  function change<T>(
+    actor: Actor,
+    summary: (data: T) => string,
+    work: (record: Recorder, batch: string) => T,
+    undoes: string | null = null,
+  ): Changed<T> {
+    return sql.atomic(() => {
+      const batch = newId();
+      let count = 0;
+      const data = work((kind, target, before, after) => {
+        sql.run(
+          "INSERT INTO ledger_changes (batch, kind, target, before, after) VALUES (?, ?, ?, ?, ?)",
+          batch,
+          kind,
+          target,
+          before === null ? null : JSON.stringify(before),
+          after === null ? null : JSON.stringify(after),
+        );
+        count++;
+      }, batch);
+      if (!count) return { data, batch: null };
+      sql.run(
+        "INSERT INTO ledger_batches (id, at, actor_id, actor_name, summary, undoes) VALUES (?, ?, ?, ?, ?, ?)",
+        batch,
+        now(),
+        actor.id,
+        actor.name,
+        summary(data),
+        undoes,
+      );
+      return { data, batch };
+    });
+  }
+
+  function accountState(id: string): AccountState | null {
+    const row = sql.all("SELECT * FROM ledger_accounts WHERE id = ? AND removed = 0", id)[0];
+    return row
+      ? {
+          name: String(row.name),
+          kind: row.kind as Account["kind"],
+          currency: String(row.currency),
+          institution: text(row.institution),
+          number: text(row.number),
+          openingMinor: int(row.opening_minor),
+          archived: row.archived === 1,
+        }
+      : null;
+  }
+
+  function applyAccount(id: string, state: AccountState | null): void {
+    if (!state) {
+      if (sql.all("SELECT 1 FROM ledger_lines WHERE account_id = ? AND voided = 0 LIMIT 1", id)[0])
+        throw conflict("The account has entries now.");
+      sql.run("UPDATE ledger_accounts SET removed = 1 WHERE id = ?", id);
+      return;
+    }
+    sql.run(
+      `INSERT INTO ledger_accounts (id, name, kind, currency, institution, number, opening_minor, archived, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM ledger_accounts))
+       ON CONFLICT (id) DO UPDATE SET name = excluded.name, kind = excluded.kind,
+         institution = excluded.institution, number = excluded.number,
+         opening_minor = excluded.opening_minor, archived = excluded.archived, removed = 0`,
+      id,
+      state.name,
+      state.kind,
+      state.currency,
+      state.institution,
+      state.number,
+      state.openingMinor,
+      state.archived ? 1 : 0,
+    );
+  }
+
+  function categoryState(id: string): CategoryState | null {
+    const row = sql.all("SELECT * FROM ledger_categories WHERE id = ? AND removed = 0", id)[0];
+    return row
+      ? {
+          parentId: text(row.parent_id),
+          name: String(row.name),
+          kind: row.kind as Category["kind"],
+          archived: row.archived === 1,
+        }
+      : null;
+  }
+
+  function applyCategory(id: string, state: CategoryState | null): void {
+    if (!state) {
+      const used =
+        sql.all("SELECT 1 FROM ledger_layer WHERE category_id = ? LIMIT 1", id)[0] ??
+        sql.all("SELECT 1 FROM ledger_splits WHERE category_id = ? LIMIT 1", id)[0] ??
+        sql.all(
+          "SELECT 1 FROM ledger_categories WHERE parent_id = ? AND removed = 0 LIMIT 1",
+          id,
+        )[0];
+      if (used) throw conflict("The category is in use now.");
+      sql.run("UPDATE ledger_categories SET removed = 1 WHERE id = ?", id);
+      return;
+    }
+    sql.run(
+      `INSERT INTO ledger_categories (id, parent_id, name, kind, archived, position)
+       VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM ledger_categories))
+       ON CONFLICT (id) DO UPDATE SET parent_id = excluded.parent_id, name = excluded.name,
+         kind = excluded.kind, archived = excluded.archived, removed = 0`,
+      id,
+      state.parentId,
+      state.name,
+      state.kind,
+      state.archived ? 1 : 0,
+    );
+  }
+
+  function lineRow(id: string): SqlRow | undefined {
+    return sql.all("SELECT * FROM ledger_lines WHERE id = ?", id)[0];
+  }
+
+  /** A manual entry's own facts; null once it's deleted. A statement's line has no state to set. */
+  function lineState(id: string): LineState | null {
+    const row = lineRow(id);
+    return row && row.source === "manual" && row.voided === 0
+      ? {
+          accountId: String(row.account_id),
+          bookedOn: String(row.booked_on),
+          amountMinor: int(row.amount_minor),
+          description: String(row.description),
+          counterparty: text(row.counterparty),
+        }
+      : null;
+  }
+
+  function applyLine(id: string, state: LineState | null): void {
+    if (!state) {
+      sql.run("UPDATE ledger_lines SET voided = 1 WHERE id = ? AND source = 'manual'", id);
+      return;
+    }
+    const account = accountState(state.accountId);
+    if (!account) throw conflict("The entry's account is gone.");
+    sql.run(
+      `UPDATE ledger_lines SET account_id = ?, booked_on = ?, amount_minor = ?, currency = ?,
+         description = ?, counterparty = ?, fingerprint = ?, voided = 0
+       WHERE id = ? AND source = 'manual'`,
+      state.accountId,
+      state.bookedOn,
+      state.amountMinor,
+      account.currency,
+      state.description,
+      state.counterparty,
+      fingerprint({ ...state, reference: null }),
+      id,
+    );
+    refreshSearch(id);
+  }
+
+  function importState(id: string): ImportState | null {
+    const row = sql.all(
+      "SELECT name, added FROM ledger_imports WHERE id = ? AND voided = 0",
+      id,
+    )[0];
+    return row ? { name: String(row.name), added: int(row.added) } : null;
+  }
+
+  function applyImport(id: string, state: ImportState | null): void {
+    const voided = state ? 0 : 1;
+    sql.run("UPDATE ledger_imports SET voided = ? WHERE id = ?", voided, id);
+    sql.run("UPDATE ledger_lines SET voided = ? WHERE import_id = ?", voided, id);
+  }
+
+  function splitsOf(ids: readonly string[]): Map<string, Split[]> {
+    const out = new Map<string, Split[]>();
+    for (const some of chunks(ids, 90))
+      for (const row of sql.all(
+        `SELECT * FROM ledger_splits WHERE line_id IN (${some.map(() => "?").join(", ")}) ORDER BY line_id, position`,
+        ...some,
+      )) {
+        const list = out.get(String(row.line_id)) ?? [];
+        list.push({
+          categoryId: text(row.category_id),
+          amountMinor: int(row.amount_minor),
+          note: String(row.note),
+        });
+        out.set(String(row.line_id), list);
+      }
+    return out;
+  }
+
+  function layerState(id: string): LayerState | null {
+    const row = sql.all("SELECT * FROM ledger_layer WHERE line_id = ?", id)[0];
+    return row
+      ? {
+          merchant: text(row.merchant),
+          categoryId: text(row.category_id),
+          splits: splitsOf([id]).get(id) ?? [],
+          note: String(row.note),
+          tags: JSON.parse(String(row.tags)) as string[],
+        }
+      : null;
+  }
+
+  function applyLayer(id: string, patch: Partial<LayerState>): void {
+    const current = layerState(id);
+    if (!current) throw conflict("The entry is gone.");
+    const next = { ...current, ...patch };
+    sql.run(
+      "UPDATE ledger_layer SET merchant = ?, category_id = ?, note = ?, tags = ? WHERE line_id = ?",
+      next.merchant,
+      next.categoryId,
+      next.note,
+      JSON.stringify(next.tags),
+      id,
+    );
+    if (patch.splits) {
+      sql.run("DELETE FROM ledger_splits WHERE line_id = ?", id);
+      patch.splits.forEach((split, position) =>
+        sql.run(
+          "INSERT INTO ledger_splits (line_id, position, category_id, amount_minor, note) VALUES (?, ?, ?, ?, ?)",
+          id,
+          position,
+          split.categoryId,
+          split.amountMinor,
+          split.note,
+        ),
+      );
+    }
+    refreshSearch(id);
+  }
+
+  const searchText = (
+    line: Pick<Line, "description" | "counterparty" | "counterpartyAccount" | "reference">,
+    layer: Pick<LayerState, "merchant" | "note" | "tags">,
+  ) =>
+    squash(
+      [
+        layer.merchant,
+        line.counterparty,
+        line.description,
+        line.reference,
+        line.counterpartyAccount,
+        layer.note,
+        ...layer.tags,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+
+  function refreshSearch(id: string): void {
+    const row = lineRow(id);
+    const layer = layerState(id);
+    if (!row || !layer) return;
+    sql.run(
+      "UPDATE ledger_layer SET search = ? WHERE line_id = ?",
+      searchText(
+        {
+          description: String(row.description),
+          counterparty: text(row.counterparty),
+          counterpartyAccount: text(row.counterparty_account),
+          reference: text(row.reference),
+        },
+        layer,
+      ),
+      id,
+    );
+  }
+
+  function read(kind: Kind, target: string, keys?: readonly string[]): unknown {
+    if (kind === "account") return accountState(target);
+    if (kind === "category") return categoryState(target);
+    if (kind === "line") return lineState(target);
+    if (kind === "import") return importState(target);
+    const layer = layerState(target) as { [key: string]: unknown } | null;
+    return layer && Object.fromEntries((keys ?? Object.keys(layer)).map((k) => [k, layer[k]]));
+  }
+
+  function apply(kind: Kind, target: string, state: unknown): void {
+    if (kind === "account") applyAccount(target, state as AccountState | null);
+    else if (kind === "category") applyCategory(target, state as CategoryState | null);
+    else if (kind === "line") applyLine(target, state as LineState | null);
+    else if (kind === "import") applyImport(target, state as ImportState | null);
+    else applyLayer(target, state as Partial<LayerState>);
+  }
+
+  function insertLine(
+    line: Line & {
+      id: string;
+      accountId: string;
+      currency: string;
+      source: Entry["source"];
+      importId: string | null;
+      key: string | null;
+    },
+    layer: Pick<LayerState, "categoryId" | "note">,
+  ): void {
+    sql.run(
+      `INSERT INTO ledger_lines (id, account_id, booked_on, value_on, amount_minor, currency,
+         description, counterparty, counterparty_account, reference, external_id, source,
+         import_id, key, fingerprint, raw)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      line.id,
+      line.accountId,
+      line.bookedOn,
+      line.valueOn,
+      line.amountMinor,
+      line.currency,
+      line.description,
+      line.counterparty,
+      line.counterpartyAccount,
+      line.reference,
+      line.externalId,
+      line.source,
+      line.importId,
+      line.key,
+      fingerprint(line),
+      line.raw ? JSON.stringify(line.raw) : null,
+    );
+    sql.run(
+      "INSERT INTO ledger_layer (line_id, category_id, note, search) VALUES (?, ?, ?, ?)",
+      line.id,
+      layer.categoryId,
+      layer.note,
+      searchText(line, { merchant: null, note: layer.note, tags: [] }),
+    );
+  }
+
+  function toAccount(row: SqlRow): Account {
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      kind: row.kind as Account["kind"],
+      currency: String(row.currency),
+      institution: text(row.institution),
+      number: text(row.number),
+      openingMinor: int(row.opening_minor),
+      archived: row.archived === 1,
+      balanceMinor: int(row.opening_minor) + int(row.total),
+      entryCount: int(row.entries),
+      lastBookedOn: text(row.last),
+    };
+  }
+
+  function accounts(): Account[] {
+    return sql
+      .all(
+        `SELECT a.*, t.total, t.entries, t.last FROM ledger_accounts a
+         LEFT JOIN (
+           SELECT account_id, SUM(amount_minor) AS total, COUNT(*) AS entries, MAX(booked_on) AS last
+           FROM ledger_lines WHERE voided = 0 GROUP BY account_id
+         ) t ON t.account_id = a.id
+         WHERE a.removed = 0 ORDER BY a.archived, a.position`,
+      )
+      .map(toAccount);
+  }
+
+  const account = (id: string) => {
+    const found = accounts().find((a) => a.id === id);
+    if (!found) throw notFound("The account");
+    return found;
+  };
+
+  function createAccount(actor: Actor, input: NewAccount): Changed<Account> {
+    return change(
+      actor,
+      (a) => `Added the account ${a.name}`,
+      (record) => {
+        const id = newId();
+        const state: AccountState = { ...input, archived: false };
+        applyAccount(id, state);
+        record("account", id, null, state);
+        return account(id);
+      },
+    );
+  }
+
+  function updateAccount(actor: Actor, id: string, patch: AccountPatch): Changed<Account> {
+    const before = accountState(id);
+    if (!before) throw notFound("The account");
+    const after = { ...before, ...patch };
+    return change(
+      actor,
+      () =>
+        patch.archived === undefined || patch.archived === before.archived
+          ? `Edited the account ${after.name}`
+          : `${patch.archived ? "Archived" : "Restored"} the account ${after.name}`,
+      (record) => {
+        if (same(before, after)) return account(id);
+        applyAccount(id, after);
+        record("account", id, before, after);
+        return account(id);
+      },
+    );
+  }
+
+  function categories(): Category[] {
+    return sql
+      .all("SELECT * FROM ledger_categories WHERE removed = 0 ORDER BY archived, position")
+      .map((row) => ({
+        id: String(row.id),
+        parentId: text(row.parent_id),
+        name: String(row.name),
+        kind: row.kind as Category["kind"],
+        archived: row.archived === 1,
+      }));
+  }
+
+  const category = (id: string) => {
+    const found = categoryState(id);
+    if (!found) throw notFound("The category");
+    return { id, ...found };
+  };
+
+  /** Two levels: a category, and its subcategories, which are its kind. */
+  function parentOf(parentId: string | null, self?: string): CategoryState | null {
+    if (!parentId) return null;
+    const parent = categoryState(parentId);
+    if (!parent || parentId === self) throw invalid("Choose another parent category.");
+    if (parent.parentId) throw invalid("A subcategory can't have subcategories of its own.");
+    return parent;
+  }
+
+  function createCategory(actor: Actor, input: NewCategory): Changed<Category> {
+    const parent = parentOf(input.parentId);
+    return change(
+      actor,
+      (c) => `Added the category ${c.name}`,
+      (record) => {
+        const id = newId();
+        const state: CategoryState = {
+          parentId: input.parentId,
+          name: input.name,
+          kind: parent?.kind ?? input.kind,
+          archived: false,
+        };
+        applyCategory(id, state);
+        record("category", id, null, state);
+        return { id, ...state };
+      },
+    );
+  }
+
+  function updateCategory(actor: Actor, id: string, patch: CategoryPatch): Changed<Category> {
+    const before = categoryState(id);
+    if (!before) throw notFound("The category");
+    const after = { ...before, ...patch };
+    if (patch.parentId !== undefined && patch.parentId !== before.parentId) {
+      const parent = parentOf(patch.parentId, id);
+      if (
+        parent &&
+        sql.all(
+          "SELECT 1 FROM ledger_categories WHERE parent_id = ? AND removed = 0 LIMIT 1",
+          id,
+        )[0]
+      )
+        throw invalid("A category with subcategories can't become one.");
+      if (parent) after.kind = parent.kind;
+    }
+    return change(
+      actor,
+      () => `Edited the category ${after.name}`,
+      (record) => {
+        if (same(before, after)) return { id, ...before };
+        applyCategory(id, after);
+        record("category", id, before, after);
+        return { id, ...after };
+      },
+    );
+  }
+
+  /** A new workspace's categories, once. */
+  function seed(kind: WorkspaceKind): void {
+    if (meta(sql, "seeded")) return;
+    sql.atomic(() => {
+      for (const top of DEFAULT_CATEGORIES[kind]) {
+        const id = newId();
+        applyCategory(id, { parentId: null, name: top.name, kind: top.kind, archived: false });
+        for (const name of top.children ?? [])
+          applyCategory(newId(), { parentId: id, name, kind: top.kind, archived: false });
+      }
+      setMeta(sql, "seeded", "1");
+    });
+  }
+
+  function toEntries(rows: readonly SqlRow[]): Entry[] {
+    const splits = splitsOf(rows.map((row) => String(row.id)));
+    return rows.map((row) => ({
+      id: String(row.id),
+      accountId: String(row.account_id),
+      bookedOn: String(row.booked_on),
+      valueOn: text(row.value_on),
+      amountMinor: int(row.amount_minor),
+      currency: String(row.currency),
+      description: String(row.description),
+      counterparty: text(row.counterparty),
+      counterpartyAccount: text(row.counterparty_account),
+      reference: text(row.reference),
+      source: row.source as Entry["source"],
+      importId: text(row.import_id),
+      merchant: text(row.merchant),
+      categoryId: text(row.category_id),
+      splits: splits.get(String(row.id)) ?? [],
+      note: String(row.note),
+      tags: JSON.parse(String(row.tags)) as string[],
+    }));
+  }
+
+  function filterSql(filter: Partial<Filter>): { cte: string; where: string; params: SqlValue[] } {
+    const where = ["l.voided = 0"];
+    const params: SqlValue[] = [];
+    let cte = "";
+    // Bound first: its `?` comes before the WHERE's in the statement.
+    if (filter.category && filter.category !== "none") {
+      cte = `WITH RECURSIVE tree (id) AS (
+        SELECT ? UNION ALL
+        SELECT c.id FROM ledger_categories c JOIN tree t ON c.parent_id = t.id
+      ) `;
+      params.push(filter.category);
+      where.push(
+        `(y.category_id IN (SELECT id FROM tree) OR EXISTS (
+           SELECT 1 FROM ledger_splits s WHERE s.line_id = l.id AND s.category_id IN (SELECT id FROM tree)))`,
+      );
+    }
+    if (filter.category === "none") where.push(`y.category_id IS NULL AND ${NO_SPLITS}`);
+    const add = (condition: string, ...values: SqlValue[]) => {
+      where.push(condition);
+      params.push(...values);
+    };
+    if (filter.account) add("l.account_id = ?", filter.account);
+    if (filter.from) add("l.booked_on >= ?", filter.from);
+    if (filter.to) add("l.booked_on <= ?", filter.to);
+    if (filter.min !== undefined) add("l.amount_minor >= ?", filter.min);
+    if (filter.max !== undefined) add("l.amount_minor <= ?", filter.max);
+    if (filter.direction) where.push(`l.amount_minor ${filter.direction === "in" ? ">" : "<"} 0`);
+    if (filter.source) add("l.source = ?", filter.source);
+    if (filter.tag) add("EXISTS (SELECT 1 FROM json_each(y.tags) WHERE value = ?)", filter.tag);
+    for (const term of squash(filter.q ?? "")
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 8)) {
+      const like = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+      const amount = /^\d+(?:[.,]\d{1,2})?$/.test(term)
+        ? Math.round(Number(term.replace(",", ".")) * 100)
+        : null;
+      if (amount === null) add("y.search LIKE ? ESCAPE '\\'", like);
+      else add("(y.search LIKE ? ESCAPE '\\' OR ABS(l.amount_minor) = ?)", like, amount);
+    }
+    return { cte, where: where.join(" AND "), params };
+  }
+
+  function totals(filter: Partial<Filter>): CurrencyTotal[] {
+    const { cte, where, params } = filterSql(filter);
+    return sql
+      .all(
+        `${cte}SELECT l.currency AS currency, COUNT(*) AS count,
+           COALESCE(SUM(CASE WHEN l.amount_minor > 0 THEN l.amount_minor END), 0) AS in_minor,
+           COALESCE(SUM(CASE WHEN l.amount_minor < 0 THEN l.amount_minor END), 0) AS out_minor
+         FROM ${ENTRIES} WHERE ${where} GROUP BY l.currency ORDER BY count DESC`,
+        ...params,
+      )
+      .map((row) => ({
+        currency: String(row.currency),
+        count: int(row.count),
+        inMinor: int(row.in_minor),
+        outMinor: int(row.out_minor),
+      }));
+  }
+
+  function entries(query: Query): EntryList {
+    const { cte, where, params } = filterSql(query);
+    const { column, descending } = SORTS[query.sort];
+    const direction = descending ? "DESC" : "ASC";
+    let page = where;
+    const pageParams = [...params];
+    if (query.cursor) {
+      const at = query.cursor.lastIndexOf("~");
+      const seq = Number(query.cursor.slice(at + 1));
+      const raw = query.cursor.slice(0, at);
+      const key = column === "l.amount_minor" ? Number(raw) : raw;
+      if (at < 0 || !Number.isInteger(seq) || (typeof key === "number" && !Number.isInteger(key)))
+        throw invalid("That page is no longer there.");
+      const past = descending ? "<" : ">";
+      page += ` AND (${column} ${past} ? OR (${column} = ? AND l.seq ${past} ?))`;
+      pageParams.push(key, key, seq);
+    }
+    const rows = sql.all(
+      `${cte}SELECT ${ENTRY_COLUMNS} FROM ${ENTRIES} WHERE ${page}
+       ORDER BY ${column} ${direction}, l.seq ${direction} LIMIT ?`,
+      ...pageParams,
+      query.limit + 1,
+    );
+    const shown = rows.slice(0, query.limit);
+    const last = shown.at(-1);
+    return {
+      data: toEntries(shown),
+      pagination: {
+        nextCursor:
+          rows.length > query.limit && last
+            ? `${column === "l.amount_minor" ? last.amount_minor : last.booked_on}~${last.seq}`
+            : null,
+      },
+      totals: totals(query),
+    };
+  }
+
+  function toChange(row: SqlRow): Change {
+    return {
+      seq: int(row.seq),
+      batch: String(row.batch),
+      at: new Date(int(row.at)).toISOString(),
+      actor: { id: String(row.actor_id), name: String(row.actor_name) },
+      kind: row.kind as Kind,
+      target: String(row.target),
+      before: row.before === null ? null : JSON.parse(String(row.before)),
+      after: row.after === null ? null : JSON.parse(String(row.after)),
+      undoes: text(row.undoes),
+    };
+  }
+
+  const CHANGES =
+    "SELECT c.*, b.at, b.actor_id, b.actor_name, b.undoes FROM ledger_changes c JOIN ledger_batches b ON b.id = c.batch";
+
+  /** The log from `since` on: what another device, a webhook or an audit reads. */
+  function changes(since: number, limit: number): Change[] {
+    return sql.all(`${CHANGES} WHERE c.seq > ? ORDER BY c.seq LIMIT ?`, since, limit).map(toChange);
+  }
+
+  function history(limit: number): Batch[] {
+    return sql
+      .all(
+        `SELECT b.*, (SELECT COUNT(*) FROM ledger_changes c WHERE c.batch = b.id) AS changes,
+           EXISTS (SELECT 1 FROM ledger_batches u WHERE u.undoes = b.id) AS undone
+         FROM ledger_batches b ORDER BY b.seq DESC LIMIT ?`,
+        limit,
+      )
+      .map((row) => ({
+        batch: String(row.id),
+        at: new Date(int(row.at)).toISOString(),
+        actor: { id: String(row.actor_id), name: String(row.actor_name) },
+        summary: String(row.summary),
+        changes: int(row.changes),
+        undoes: text(row.undoes),
+        undone: row.undone === 1,
+      }));
+  }
+
+  function entryRow(id: string): SqlRow {
+    const row = sql.all(
+      `SELECT ${ENTRY_COLUMNS}, l.raw, i.name AS import_name FROM ${ENTRIES}
+       LEFT JOIN ledger_imports i ON i.id = l.import_id WHERE l.id = ? AND l.voided = 0`,
+      id,
+    )[0];
+    if (!row) throw notFound("The entry");
+    return row;
+  }
+
+  function entry(id: string): EntryDetail {
+    const row = entryRow(id);
+    return {
+      ...toEntries([row])[0]!,
+      raw: row.raw === null ? null : (JSON.parse(String(row.raw)) as Record<string, string>),
+      importName: text(row.import_name),
+      history: sql.all(`${CHANGES} WHERE c.target = ? ORDER BY c.seq DESC`, id).map(toChange),
+    };
+  }
+
+  function usable(accountId: string): AccountState {
+    const found = accountState(accountId);
+    if (!found) throw notFound("The account");
+    if (found.archived) throw invalid(`${found.name} is archived.`);
+    return found;
+  }
+
+  function createEntry(actor: Actor, input: NewEntry): Changed<Entry> {
+    const sent = sql.all("SELECT id FROM ledger_lines WHERE key = ?", input.key)[0];
+    if (sent) return { data: toEntries([entryRow(String(sent.id))])[0]!, batch: null };
+    const { currency } = usable(input.accountId);
+    if (input.categoryId) category(input.categoryId);
+    return change(
+      actor,
+      () => "Added an entry",
+      (record) => {
+        const id = newId();
+        insertLine(
+          {
+            id,
+            accountId: input.accountId,
+            currency,
+            bookedOn: input.bookedOn,
+            valueOn: null,
+            amountMinor: input.amountMinor,
+            description: input.description,
+            counterparty: input.counterparty,
+            counterpartyAccount: null,
+            reference: null,
+            externalId: null,
+            raw: null,
+            source: "manual",
+            importId: null,
+            key: input.key,
+          },
+          { categoryId: input.categoryId, note: input.note },
+        );
+        record("line", id, null, lineState(id));
+        return toEntries([entryRow(id)])[0]!;
+      },
+    );
+  }
+
+  function manual(id: string): LineState {
+    const row = lineRow(id);
+    if (!row || row.voided !== 0) throw notFound("The entry");
+    if (row.source !== "manual")
+      throw invalid("A line from a statement stays as the bank stated it.");
+    return lineState(id)!;
+  }
+
+  function amendEntry(actor: Actor, id: string, patch: EntryPatch): Changed<Entry> {
+    const before = manual(id);
+    const after = { ...before, ...patch };
+    if (after.accountId !== before.accountId) usable(after.accountId);
+    return change(
+      actor,
+      () => "Edited an entry",
+      (record) => {
+        if (same(before, after)) return toEntries([entryRow(id)])[0]!;
+        applyLine(id, after);
+        record("line", id, before, after);
+        const splits = layerState(id)!.splits;
+        // Parts that no longer add up to the amount aren't its parts.
+        if (after.amountMinor !== before.amountMinor && splits.length) {
+          applyLayer(id, { splits: [] });
+          record("layer", id, { splits }, { splits: [] });
+        }
+        return toEntries([entryRow(id)])[0]!;
+      },
+    );
+  }
+
+  function removeEntry(actor: Actor, id: string): Changed<null> {
+    const before = manual(id);
+    return change(
+      actor,
+      () => "Deleted an entry",
+      (record) => {
+        applyLine(id, null);
+        record("line", id, before, null);
+        return null;
+      },
+    );
+  }
+
+  function annotate(actor: Actor, { ids, set }: Annotation): Changed<{ changed: number }> {
+    const patch: Partial<LayerState> = { ...set };
+    if (patch.categoryId) category(patch.categoryId);
+    for (const split of patch.splits ?? []) if (split.categoryId) category(split.categoryId);
+    if (patch.tags) patch.tags = [...new Set(patch.tags)];
+    if (patch.splits?.length) {
+      if (ids.length !== 1) throw invalid("Split one entry at a time.");
+      const row = entryRow(ids[0]!);
+      if (patch.splits.reduce((sum, s) => sum + s.amountMinor, 0) !== int(row.amount_minor))
+        throw invalid("The parts don't add up to the entry's amount.");
+      patch.categoryId = null;
+    } else if (patch.categoryId !== undefined) patch.splits = [];
+    const keys = Object.keys(patch);
+    const only = keys.every((k) => k === "categoryId" || k === "splits");
+    return change(
+      actor,
+      ({ changed }) =>
+        `${patch.splits?.length ? "Split" : only ? "Categorized" : "Edited"} ${changed === 1 ? "an entry" : `${changed} entries`}`,
+      (record) => {
+        let changed = 0;
+        for (const id of ids) {
+          entryRow(id);
+          const before = read("layer", id, keys);
+          if (same(before, patch)) continue;
+          applyLayer(id, patch);
+          record("layer", id, before, patch);
+          changed++;
+        }
+        return { changed };
+      },
+    );
+  }
+
+  function previewImport(accountId: string, lines: readonly Line[]): ImportPreview {
+    usable(accountId);
+    const days = lines.map((l) => l.bookedOn).sort();
+    const held = sql.all(
+      "SELECT fingerprint, external_id FROM ledger_lines WHERE account_id = ? AND voided = 0 AND booked_on >= ? AND booked_on <= ?",
+      accountId,
+      days[0]!,
+      days.at(-1)!,
+    );
+    const ids = new Set(
+      lines.some((l) => l.externalId)
+        ? sql
+            .all(
+              "SELECT external_id FROM ledger_lines WHERE account_id = ? AND voided = 0 AND external_id IS NOT NULL",
+              accountId,
+            )
+            .map((row) => String(row.external_id))
+        : [],
+    );
+    // A statement may hold the same line twice (two coffees, one morning): the ledger holding one
+    // makes only the first a duplicate.
+    const all = new Map<string, number>();
+    const unnamed = new Map<string, number>();
+    for (const row of held) {
+      const print = String(row.fingerprint);
+      all.set(print, (all.get(print) ?? 0) + 1);
+      if (row.external_id === null) unnamed.set(print, (unnamed.get(print) ?? 0) + 1);
+    }
+    const met = new Map<string, number>();
+    const statuses = lines.map((line) => {
+      if (line.externalId) {
+        if (ids.has(line.externalId)) return "duplicate";
+        ids.add(line.externalId);
+      }
+      const print = fingerprint(line);
+      const nth = met.get(print) ?? 0;
+      met.set(print, nth + 1);
+      // One the bank names can only be a line the ledger holds unnamed, from another format.
+      return nth < ((line.externalId ? unnamed : all).get(print) ?? 0) ? "duplicate" : "new";
+    });
+    const fresh = statuses.filter((s) => s === "new").length;
+    return { lines: statuses, new: fresh, duplicates: statuses.length - fresh };
+  }
+
+  function toImport(row: SqlRow): Import {
+    return {
+      id: String(row.id),
+      accountId: String(row.account_id),
+      name: String(row.name),
+      format: row.format as Import["format"],
+      added: int(row.added),
+      duplicates: int(row.duplicates),
+      createdAt: new Date(int(row.at)).toISOString(),
+      actor: { id: String(row.actor_id), name: String(row.actor_name) },
+      undone: row.voided === 1,
+    };
+  }
+
+  const IMPORTS =
+    "SELECT i.*, b.at, b.actor_id, b.actor_name FROM ledger_imports i JOIN ledger_batches b ON b.id = i.batch";
+
+  function imports(): Import[] {
+    return sql.all(`${IMPORTS} ORDER BY b.seq DESC LIMIT 200`).map(toImport);
+  }
+
+  /** Adds the statement's lines the ledger doesn't hold yet. */
+  function importLines(actor: Actor, input: ImportInput): Changed<Import> {
+    const sent = sql.all(`${IMPORTS} WHERE i.key = ?`, input.key)[0];
+    if (sent) return { data: toImport(sent), batch: String(sent.batch) };
+    const { currency } = usable(input.accountId);
+    const preview = previewImport(input.accountId, input.lines);
+    const id = newId();
+    const nothing: Import = {
+      id,
+      accountId: input.accountId,
+      name: input.name,
+      format: input.format,
+      added: 0,
+      duplicates: preview.duplicates,
+      createdAt: new Date(now()).toISOString(),
+      actor,
+      undone: false,
+    };
+    if (!preview.new) return { data: nothing, batch: null };
+    const done = change(
+      actor,
+      () =>
+        `Imported ${preview.new === 1 ? "an entry" : `${preview.new} entries`} from ${input.name}`,
+      (record, batch) => {
+        input.lines.forEach((line, i) => {
+          if (preview.lines[i] !== "new") return;
+          insertLine(
+            {
+              ...line,
+              id: newId(),
+              accountId: input.accountId,
+              currency,
+              source: "import",
+              importId: id,
+              key: null,
+            },
+            { categoryId: null, note: "" },
+          );
+        });
+        sql.run(
+          "INSERT INTO ledger_imports (id, account_id, name, format, key, added, duplicates, batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          id,
+          input.accountId,
+          input.name,
+          input.format,
+          input.key,
+          preview.new,
+          preview.duplicates,
+          batch,
+        );
+        record("import", id, null, importState(id));
+      },
+    );
+    return { data: toImport(sql.all(`${IMPORTS} WHERE i.id = ?`, id)[0]!), batch: done.batch };
+  }
+
+  /**
+   * Takes a batch back, by writing its reverse. What has changed again since is left as it is
+   * now: undoing a bulk edit doesn't overwrite a later correction.
+   */
+  function undo(actor: Actor, batch: string): Changed<{ reverted: number; skipped: number }> {
+    const target = sql.all("SELECT summary FROM ledger_batches WHERE id = ?", batch)[0];
+    if (!target) throw notFound("That change");
+    if (sql.all("SELECT 1 FROM ledger_batches WHERE undoes = ? LIMIT 1", batch)[0])
+      throw conflict("That was already undone.");
+    const steps = sql.all("SELECT * FROM ledger_changes WHERE batch = ? ORDER BY seq DESC", batch);
+    const summary = String(target.summary);
+    return change(
+      actor,
+      () =>
+        summary.startsWith("Undid: ")
+          ? `Redid: ${summary.slice(7)}`
+          : `Undid: ${summary.replace(/^Redid: /, "")}`,
+      (record) => {
+        let reverted = 0;
+        for (const step of steps) {
+          const kind = step.kind as Kind;
+          const id = String(step.target);
+          const before: unknown = step.before === null ? null : JSON.parse(String(step.before));
+          const after: unknown = step.after === null ? null : JSON.parse(String(step.after));
+          const keys = kind === "layer" ? Object.keys(after as object) : undefined;
+          if (!same(read(kind, id, keys), after)) continue;
+          apply(kind, id, before);
+          record(kind, id, after, before);
+          reverted++;
+        }
+        if (!reverted) throw conflict("Nothing left to undo: it has all changed since.");
+        return { reverted, skipped: steps.length - reverted };
+      },
+      batch,
+    );
+  }
+
+  function overview(): Overview {
+    const list = accounts();
+    const balances = new Map<string, number>();
+    for (const a of list)
+      if (!a.archived) balances.set(a.currency, (balances.get(a.currency) ?? 0) + a.balanceMinor);
+    return {
+      accounts: list,
+      balances: [...balances].map(([currency, balanceMinor]) => ({ currency, balanceMinor })),
+      uncategorized: int(
+        sql.all(
+          `SELECT COUNT(*) AS n FROM ${ENTRIES} WHERE l.voided = 0 AND y.category_id IS NULL AND ${NO_SPLITS}`,
+        )[0]?.n,
+      ),
+    };
+  }
+
+  /** Every entry the filter matches, a page at a time so no statement grows with the ledger. */
+  function* matching(filter: Partial<Filter>): Generator<SqlRow> {
+    const { cte, where, params } = filterSql(filter);
+    for (let after = 0; ;) {
+      const rows = sql.all(
+        `${cte}SELECT ${ENTRY_COLUMNS}, l.raw, i.name AS import_name FROM ${ENTRIES}
+         LEFT JOIN ledger_imports i ON i.id = l.import_id
+         WHERE ${where} AND l.seq > ? ORDER BY l.seq LIMIT 500`,
+        ...params,
+        after,
+      );
+      yield* rows;
+      if (rows.length < 500) return;
+      after = int(rows.at(-1)!.seq);
+    }
+  }
+
+  function* allChanges(): Generator<Change> {
+    for (let since = 0; ;) {
+      const page = changes(since, 500);
+      yield* page;
+      if (page.length < 500) return;
+      since = page.at(-1)!.seq;
+    }
+  }
+
+  function exportCsv(filter: Partial<Filter>): string {
+    const accountNames = new Map(accounts().map((a) => [a.id, a.name]));
+    const all = categories();
+    const categoryName = (id: string | null) => {
+      const found = all.find((c) => c.id === id);
+      const parent = all.find((c) => c.id === found?.parentId);
+      return found ? (parent ? `${parent.name}: ${found.name}` : found.name) : "";
+    };
+    const rows = [...matching(filter)];
+    const list = toEntries(rows).sort((a, b) => (a.bookedOn < b.bookedOn ? -1 : 1));
+    return csv(
+      [
+        "Date",
+        "Account",
+        "Description",
+        "Merchant",
+        "Counterparty",
+        "Counterparty account",
+        "Reference",
+        "Category",
+        "Amount",
+        "Currency",
+        "Note",
+        "Tags",
+        "Source",
+        "Id",
+      ],
+      list.flatMap((e) =>
+        (e.splits.length ? e.splits : [null]).map((split) => [
+          e.bookedOn,
+          accountNames.get(e.accountId) ?? "",
+          e.description,
+          e.merchant ?? "",
+          e.counterparty ?? "",
+          e.counterpartyAccount ?? "",
+          e.reference ?? "",
+          categoryName(split ? split.categoryId : e.categoryId),
+          { number: decimal(split ? split.amountMinor : e.amountMinor, e.currency) },
+          e.currency,
+          split?.note || e.note,
+          e.tags.join(", "),
+          e.source,
+          e.id,
+        ]),
+      ),
+    );
+  }
+
+  function exportAll(workspace: Pick<Workspace, "name" | "kind" | "currency">): WorkspaceExport {
+    const rows = [...matching({})];
+    const list = toEntries(rows);
+    return {
+      format: "otter-accounting",
+      version: 1,
+      exportedAt: new Date(now()).toISOString(),
+      workspace,
+      accounts: accounts(),
+      categories: categories(),
+      entries: list.map((e, i) => ({
+        ...e,
+        raw:
+          rows[i]!.raw === null
+            ? null
+            : (JSON.parse(String(rows[i]!.raw)) as Record<string, string>),
+        importName: text(rows[i]!.import_name),
+      })),
+      changes: [...allChanges()],
+    };
+  }
+
+  return {
+    seed,
+    overview,
+    accounts,
+    createAccount,
+    updateAccount,
+    categories,
+    createCategory,
+    updateCategory,
+    entries,
+    entry,
+    createEntry,
+    amendEntry,
+    removeEntry,
+    annotate,
+    previewImport,
+    importLines,
+    imports,
+    history,
+    changes,
+    undo,
+    exportCsv,
+    exportAll,
+  };
+}

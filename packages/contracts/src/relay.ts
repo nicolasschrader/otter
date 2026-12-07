@@ -67,6 +67,12 @@ export interface DriveSessionResponse {
   expiresAt: number;
 }
 
+/** An Otter Accounting session for the Otter session that asked (`POST /v1/accounting/session`), until `expiresAt` (ms). */
+export interface AccountingSessionResponse {
+  token: string;
+  expiresAt: number;
+}
+
 /** Microsoft rotates refresh tokens; replace the saved sealed token with each response's sealed value. */
 export interface OutlookSignInResult {
   email: string;

@@ -64,6 +64,7 @@ export {
 } from "./services/agent/tools/index.ts";
 export { REMOTE_TOOL_INSTRUCTIONS } from "./services/agent/instructions.ts";
 export type { AgentTool, ToolCaller, ToolFiles } from "./services/agent/tools/index.ts";
+export { optInt, optStr } from "./services/agent/tools/tool.ts";
 export type {
   AgentRun,
   ApprovalDecision,

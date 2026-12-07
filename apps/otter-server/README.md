@@ -93,7 +93,8 @@ Mac ◀──── WebSocket /v1/events ◀── UserHub (Durable Object, one 
   `/v1/agent-sync`, `/v1/events` and `/v1/tunnel` need a session; `/push/gmail`
   takes Pub/Sub pushes, `/push/outlook/:email` Graph's, `/push/calendar/:email` calendar changes
   (`src/calendar-push.ts`). `/v1/drive/session` trades the Otter session for Otter Drive's
-  (`DRIVE_ORIGIN`'s `suite-session`), so the apps need no Drive sign-in. `/push/drive` takes
+  (`DRIVE_ORIGIN`'s `suite-session`), so the apps need no Drive sign-in, and
+  `/v1/accounting/session` does the same for Otter Accounting (`ACCOUNTING_ORIGIN`). `/push/drive` takes
   Drive's word that it changed for some Otter accounts, a JWT signed with Drive's key (checked at
   `DRIVE_ORIGIN`'s `/api/auth/jwks`), and sends `drive` to each of their devices.
 - `src/tunnel.ts`: the web app's TCP tunnel (`cloudflare:sockets`), and which hosts and ports

@@ -1,0 +1,142 @@
+export type SqlValue = string | number | null;
+export type SqlRow = Record<string, SqlValue>;
+
+/**
+ * The SQLite a ledger lives in: a Durable Object's, Node's, the app's own. Statements bind at
+ * most 100 values, a Durable Object's limit.
+ */
+export interface Sql {
+  all(query: string, ...params: SqlValue[]): SqlRow[];
+  run(query: string, ...params: SqlValue[]): void;
+  /** Runs `work` all or nothing. Never nested. */
+  atomic<T>(work: () => T): T;
+}
+
+const MIGRATIONS: readonly (readonly string[])[] = [
+  [
+    `CREATE TABLE ledger_accounts (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      institution TEXT,
+      number TEXT,
+      opening_minor INTEGER NOT NULL DEFAULT 0,
+      archived INTEGER NOT NULL DEFAULT 0,
+      removed INTEGER NOT NULL DEFAULT 0,
+      position INTEGER NOT NULL
+    )`,
+    `CREATE TABLE ledger_categories (
+      id TEXT PRIMARY KEY,
+      parent_id TEXT,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      archived INTEGER NOT NULL DEFAULT 0,
+      removed INTEGER NOT NULL DEFAULT 0,
+      position INTEGER NOT NULL
+    )`,
+    `CREATE TABLE ledger_imports (
+      id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      format TEXT NOT NULL,
+      key TEXT NOT NULL UNIQUE,
+      added INTEGER NOT NULL,
+      duplicates INTEGER NOT NULL,
+      batch TEXT NOT NULL,
+      voided INTEGER NOT NULL DEFAULT 0
+    )`,
+    // What the bank said. A row from a statement is never updated but for `voided`, when its
+    // import is undone; a manual one is the user's own, and changes through the change log.
+    `CREATE TABLE ledger_lines (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT NOT NULL UNIQUE,
+      account_id TEXT NOT NULL,
+      booked_on TEXT NOT NULL,
+      value_on TEXT,
+      amount_minor INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      description TEXT NOT NULL,
+      counterparty TEXT,
+      counterparty_account TEXT,
+      reference TEXT,
+      external_id TEXT,
+      source TEXT NOT NULL,
+      import_id TEXT,
+      key TEXT UNIQUE,
+      fingerprint TEXT NOT NULL,
+      raw TEXT,
+      voided INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX ledger_lines_by_day ON ledger_lines (booked_on, seq)`,
+    `CREATE INDEX ledger_lines_by_account ON ledger_lines (account_id, booked_on, seq)`,
+    `CREATE INDEX ledger_lines_by_import ON ledger_lines (import_id)`,
+    // What someone decided about a line: one row for each.
+    `CREATE TABLE ledger_layer (
+      line_id TEXT PRIMARY KEY,
+      merchant TEXT,
+      category_id TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      tags TEXT NOT NULL DEFAULT '[]',
+      search TEXT NOT NULL
+    )`,
+    `CREATE INDEX ledger_layer_by_category ON ledger_layer (category_id)`,
+    `CREATE TABLE ledger_splits (
+      line_id TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      category_id TEXT,
+      amount_minor INTEGER NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (line_id, position)
+    )`,
+    `CREATE INDEX ledger_splits_by_category ON ledger_splits (category_id)`,
+    `CREATE TABLE ledger_batches (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT NOT NULL UNIQUE,
+      at INTEGER NOT NULL,
+      actor_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      undoes TEXT
+    )`,
+    `CREATE INDEX ledger_batches_by_undoes ON ledger_batches (undoes)`,
+    // Append-only: a row is never updated or deleted.
+    `CREATE TABLE ledger_changes (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      target TEXT NOT NULL,
+      before TEXT,
+      after TEXT
+    )`,
+    `CREATE INDEX ledger_changes_by_batch ON ledger_changes (batch)`,
+    `CREATE INDEX ledger_changes_by_target ON ledger_changes (target)`,
+  ],
+];
+
+/**
+ * Brings the database to this code's schema. Each Durable Object does it when it next wakes, so
+ * a migration only adds: an object still on the last schema must keep working until then.
+ */
+export function migrate(sql: Sql): void {
+  sql.run("CREATE TABLE IF NOT EXISTS ledger_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const at = Number(sql.all("SELECT value FROM ledger_meta WHERE key = 'schema'")[0]?.value ?? 0);
+  for (let version = at; version < MIGRATIONS.length; version++)
+    sql.atomic(() => {
+      for (const statement of MIGRATIONS[version]!) sql.run(statement);
+      setMeta(sql, "schema", String(version + 1));
+    });
+}
+
+export function meta(sql: Sql, key: string): string | null {
+  const value = sql.all("SELECT value FROM ledger_meta WHERE key = ?", key)[0]?.value;
+  return typeof value === "string" ? value : null;
+}
+
+export function setMeta(sql: Sql, key: string, value: string): void {
+  sql.run(
+    "INSERT INTO ledger_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    key,
+    value,
+  );
+}
