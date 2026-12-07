@@ -12,6 +12,10 @@ export class TextStream {
     this.id = `${requestId}:text:0`;
   }
 
+  get currentId(): string {
+    return this.id;
+  }
+
   start(id?: string): void {
     this.id = id ?? `${this.requestId}:text:${++this.sequence}`;
     this.text = "";
