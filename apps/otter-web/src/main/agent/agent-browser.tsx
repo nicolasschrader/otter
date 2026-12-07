@@ -16,19 +16,13 @@ import {
   type PagePointer,
   type Placer,
 } from "./agent-browser-overlay";
+import { createWebBrowserSession, type WebBrowserSessionState } from "./agent-browser-session";
 import { faviconFor } from "@otter/browser/ui/browser-view";
 import { addressToUrl, hostOf } from "@otter/client/web-address";
 import {
-  browserStartRetryMs,
-  checkBrowserTabSwitch,
   chooseBrowserFiles,
-  followBrowser,
-  holdBrowser,
-  screencastClosed,
   screencastFrame,
   screencastPage,
-  viewRetryMs,
-  type BrowserTab,
   type PageDialog,
 } from "@otter/client/agents/agent-browser";
 import { useLatest } from "@otter/client/use-latest";
@@ -36,7 +30,7 @@ import { HintTooltip } from "@otter/ui/components/tooltip";
 import { IconButton } from "@otter/ui/components/button";
 import { Spinner } from "@otter/ui/components/spinner";
 import { cn } from "@otter/ui/lib/utils";
-import { type ProviderKind, agentApi } from "@otter/client/agents/api";
+import type { ProviderKind } from "@otter/client/agents/api";
 
 const toBase64 = async (file: File) => {
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -45,12 +39,6 @@ const toBase64 = async (file: File) => {
     binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 };
-
-type ViewState =
-  | { status: "connecting"; page?: string }
-  | { status: "live"; page?: string }
-  | { status: "closed" }
-  | { status: "failed"; message: string };
 
 /** The site's icon, as a browser tab shows it, marked as the agent's remote browser. */
 export function AgentBrowserTabIcon({ page }: { page?: string }) {
@@ -88,10 +76,11 @@ function usePageVisible(): boolean {
  * The agent's browser tab, live: OpenClaw's screencast (a WebSocket of JPEG frames, about 20 a
  * second) straight from the gateway, decoded off the main thread and handed to the canvas
  * without a copy. A frame that arrives while one decodes replaces the one waiting, so a slow
- * machine skips frames rather than falling behind; nothing streams while the page is hidden.
- * `activity` changes when the agent browses again, and when that step's result has named its tab:
- * it may have moved to another one. Taking control sends your mouse and keys to the tab (the
- * Otter plugin on the gateway replays them), and the agent's browser waits until you hand it back.
+ * machine skips frames rather than falling behind; nothing streams, polls, or holds control while
+ * the page is hidden. `activity` changes when the agent browses again, and when that step's
+ * result has named its tab: it may have moved to another one. Taking control sends your mouse and
+ * keys to the tab (the Otter plugin on the gateway replays them), and the agent's browser waits
+ * until you hand it back.
  */
 export function AgentBrowser({
   provider,
@@ -109,192 +98,48 @@ export function AgentBrowser({
   onPage: (url: string | undefined) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const targetRef = useRef<string | null>(null);
   const frameRef = useRef<{ cssWidth: number; cssHeight: number } | null>(null);
-  const [tab, setTab] = useState<BrowserTab | null>(null);
-  const [controlling, setControlling] = useState(false);
-  const [controlError, setControlError] = useState<string | null>(null);
+  const sessionRef = useRef<ReturnType<typeof createWebBrowserSession> | null>(null);
   const [pointer, setPointer] = useState<PagePointer | null>(null);
   const [field, setField] = useState<PageField | null>(null);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [address, setAddress] = useState<string | null>(null);
-  const controlRef = useRef<{
-    send: (event: { type: string; [key: string]: unknown }) => void;
-  } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [state, setState] = useState<ViewState>({ status: "connecting" });
-  const [connection, setConnection] = useState(0);
+  const [state, setState] = useState<WebBrowserSessionState>({
+    status: "connecting",
+    problem: "",
+    page: undefined,
+    tab: null,
+    controlling: false,
+    controlError: null,
+  });
   const visible = usePageVisible();
+  const visibleRef = useLatest(visible);
   const browsingRef = useLatest(browsing);
+  const activityRef = useLatest(activity);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("bitmaprenderer");
-    if (!visible || !canvas || !context) return;
-    let stopped = false;
-    let socket: WebSocket | null = null;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let failures = 0;
-    let decoding = false;
-    let waiting: Blob | null = null;
-    let shown = false;
+    if (!canvas || !context) return;
 
-    const draw = (frame: Blob) => {
-      if (decoding) {
-        waiting = frame;
-        return;
-      }
-      decoding = true;
-      createImageBitmap(frame)
-        .then(
-          (bitmap) => {
-            if (stopped) return bitmap.close();
-            if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-            if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
-            context.transferFromImageBitmap(bitmap);
-            if (!shown) {
-              shown = true;
-              failures = 0;
-              setState((s) => ({ status: "live", page: "page" in s ? s.page : undefined }));
-            }
-          },
-          () => {},
-        )
-        .finally(() => {
-          decoding = false;
-          const next = waiting;
-          waiting = null;
-          if (next && !stopped) draw(next);
-        });
-    };
-
-    const connect = () => {
-      const box = canvas.parentElement?.getBoundingClientRect();
-      const scale = window.devicePixelRatio || 1;
-      agentApi
-        .browserView(provider, sessionId, {
+    const session = createWebBrowserSession({
+      provider,
+      sessionId,
+      visible: visibleRef.current,
+      browsing: browsingRef.current,
+      activity: activityRef.current,
+      size: () => {
+        const box = canvas.parentElement?.getBoundingClientRect();
+        const scale = window.devicePixelRatio || 1;
+        return {
           width: Math.round((box?.width ?? 1280) * scale),
           height: Math.round((box?.height ?? 800) * scale),
-        })
-        .then(
-          (view) => {
-            if (stopped) return;
-            if (view?.unsupported) {
-              targetRef.current = null;
-              setTab(null);
-              setState({ status: "failed", message: view.unsupported });
-              return;
-            }
-            if (!view?.url) {
-              targetRef.current = null;
-              setTab(null);
-              if (browsingRef.current) {
-                failures += 1;
-                setState({ status: "connecting" });
-                retry = setTimeout(connect, browserStartRetryMs(failures));
-                return;
-              }
-              setState({ status: "closed" });
-              return;
-            }
-            targetRef.current = view.targetId;
-            setTab((t) =>
-              t?.targetId === view.targetId
-                ? t
-                : { targetId: view.targetId, profile: view.profile },
-            );
-            shown = false;
-            setState({ status: "connecting", page: view.page });
-            const opened = new WebSocket(view.url);
-            socket = opened;
-            opened.binaryType = "arraybuffer";
-            opened.addEventListener("message", ({ data }) => {
-              if (typeof data === "string") {
-                const page = screencastPage(data);
-                if (page) setState((s) => (s.status === "live" ? { status: "live", page } : s));
-                return;
-              }
-              const frame = screencastFrame(data as ArrayBuffer);
-              if (!frame) return;
-              if (frame.size) frameRef.current = frame.size;
-              draw(new Blob([frame.jpeg], { type: "image/jpeg" }));
-            });
-            opened.addEventListener("close", ({ code }) => {
-              socket = null;
-              if (stopped) return;
-              const closed = screencastClosed(code, failures + 1);
-              if ("failed" in closed) {
-                setState({ status: "failed", message: closed.failed });
-                return;
-              }
-              failures += 1;
-              retry = setTimeout(connect, closed.retryMs);
-            });
-          },
-          (error: unknown) => {
-            if (stopped) return;
-            failures += 1;
-            setState({
-              status: "failed",
-              message: error instanceof Error ? error.message : "Couldn't open the live view.",
-            });
-            retry = setTimeout(connect, viewRetryMs(failures));
-          },
-        );
-    };
-    connect();
-    return () => {
-      stopped = true;
-      clearTimeout(retry);
-      socket?.close();
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `connection` asks for a new stream.
-  }, [visible, provider, sessionId, connection, browsingRef]);
-
-  // The agent browsed again: reconnect only when it's on another tab, or the view had closed.
-  useEffect(() => {
-    if (activity === 0) return;
-    const current = targetRef.current;
-    if (!current) {
-      setConnection((n) => n + 1);
-      return;
-    }
-    return checkBrowserTabSwitch(provider, sessionId, current, () => setConnection((n) => n + 1));
-  }, [activity, provider, sessionId]);
-
-  const live = state.status === "live";
-  const page = "page" in state ? state.page : undefined;
-  useEffect(() => onPage(page), [page, onPage]);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!controlling || !tab || !canvas) return;
-    const lost = (error: unknown) => {
-      setControlling(false);
-      setControlError(error instanceof Error ? error.message : "Lost control of the tab.");
-    };
-    let held = true;
-    const hold = holdBrowser(provider, tab, lost);
-    const control = controlBrowser(canvas, {
-      frameSize: () => frameRef.current,
-      send: hold.send,
-      onLost: (error) => held && lost(error),
-    });
-    controlRef.current = control;
-    return () => {
-      held = false;
-      controlRef.current = null;
-      control.detach();
-      hold.release();
-    };
-  }, [controlling, tab, provider]);
-
-  // What happens on the tab: the agent's pointer and typing, pop-ups, file pickers, copies.
-  const controllingRef = useLatest(controlling);
-  useEffect(() => {
-    if (!tab) return;
-    return followBrowser(provider, tab, {
+        };
+      },
+      onState: setState,
       onDialog: setDialog,
-      onEvent: (event) => {
+      onEvent(event, controlling) {
         const at = Date.now();
         if (event.type === "pointer")
           setPointer((p) => ({
@@ -307,7 +152,7 @@ export function AgentBrowser({
           setField({ x: event.x, y: event.y, width: event.width, height: event.height, at });
         else if (event.type === "dialog") setDialog(event.dialog);
         else if (event.type === "dialogClosed") setDialog(null);
-        else if (!controllingRef.current) return;
+        else if (!controlling) return;
         else if (event.type === "clipboard")
           void navigator.clipboard.writeText(event.text).catch(() => {});
         else if (event.type === "fileChooser" && fileRef.current) {
@@ -315,8 +160,89 @@ export function AgentBrowser({
           fileRef.current.click();
         }
       },
+      openStream(view, handlers) {
+        let closed = false;
+        let decoding = false;
+        let waiting: Blob | null = null;
+        let shown = false;
+
+        const draw = (frame: Blob) => {
+          if (decoding) {
+            waiting = frame;
+            return;
+          }
+          decoding = true;
+          createImageBitmap(frame)
+            .then(
+              (bitmap) => {
+                if (closed) return bitmap.close();
+                if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
+                if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
+                context.transferFromImageBitmap(bitmap);
+                if (!shown) {
+                  shown = true;
+                  handlers.onLive();
+                }
+              },
+              () => {},
+            )
+            .finally(() => {
+              decoding = false;
+              const next = waiting;
+              waiting = null;
+              if (next && !closed) draw(next);
+            });
+        };
+
+        const opened = new WebSocket(view.url);
+        opened.binaryType = "arraybuffer";
+        opened.addEventListener("message", ({ data }) => {
+          if (closed) return;
+          if (typeof data === "string") {
+            try {
+              const url = screencastPage(data);
+              if (url) handlers.onPage(url);
+            } catch {
+              // The next valid message can still be shown.
+            }
+            return;
+          }
+          const frame = screencastFrame(data as ArrayBuffer);
+          if (!frame) return;
+          if (frame.size) frameRef.current = frame.size;
+          draw(new Blob([frame.jpeg], { type: "image/jpeg" }));
+        });
+        opened.addEventListener("close", ({ code }) => {
+          if (closed) return;
+          closed = true;
+          handlers.onClosed(code);
+        });
+        return () => {
+          closed = true;
+          opened.close();
+        };
+      },
+      attachControl: (send, onLost) =>
+        controlBrowser(canvas, {
+          frameSize: () => frameRef.current,
+          send,
+          onLost,
+        }),
     });
-  }, [tab, provider, controllingRef]);
+    sessionRef.current = session;
+    return () => {
+      sessionRef.current = null;
+      session.dispose();
+    };
+  }, [provider, sessionId, visibleRef, browsingRef, activityRef]);
+
+  useEffect(() => {
+    sessionRef.current?.update({ visible, browsing, activity });
+  }, [visible, browsing, activity]);
+
+  const { tab, controlling, controlError, page } = state;
+  const live = state.status === "live";
+  useEffect(() => onPage(page), [page, onPage]);
 
   const choose = async (files: File[]) => {
     if (!tab) return;
@@ -345,7 +271,7 @@ export function AgentBrowser({
     const scale = (canvas.width * fit) / size.cssWidth;
     return { left: left + x * scale, top: y * scale, scale };
   };
-  const send = (event: { type: string; [key: string]: unknown }) => controlRef.current?.send(event);
+  const send = (event: { type: string; [key: string]: unknown }) => sessionRef.current?.send(event);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -431,10 +357,7 @@ export function AgentBrowser({
         {tab ? (
           <button
             type="button"
-            onClick={() => {
-              setControlError(null);
-              setControlling((on) => !on);
-            }}
+            onClick={() => sessionRef.current?.setControlling(!controlling)}
             className={cn(
               "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-pill px-3 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
               controlling
@@ -497,7 +420,7 @@ export function AgentBrowser({
                 <p>
                   {state.status === "closed"
                     ? `${agentName}'s browser is closed. It shows here when ${agentName} browses again.`
-                    : state.message}
+                    : state.problem}
                 </p>
               </>
             )}

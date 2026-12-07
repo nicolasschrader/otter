@@ -9,7 +9,7 @@ import { memo, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { LinearTransition, SlideInDown, SlideOutDown } from "react-native-reanimated";
 
-import { useHasBrowser } from "./browser-source.ts";
+import { usePromotedBrowser } from "./browser-source.ts";
 
 /** The time, a second at a time while `on`. */
 function useNow(on: boolean): number {
@@ -32,7 +32,7 @@ export const WorkingControl = memo(function WorkingControl({ chatId }: { chatId:
     return chat ? runClock(s, chat, now) : null;
   });
   const queued = useChats((s) => s.queue.filter((m) => m.convoId === chatId).length);
-  const browser = useHasBrowser(chatId);
+  const browser = usePromotedBrowser(chatId);
   if (!clock && !browser && queued === 0) return null;
   return (
     <Animated.View

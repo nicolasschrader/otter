@@ -22,6 +22,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Linking, Pressable, View } from "react-native";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
+import { useHasBrowser } from "./browser-source.ts";
 import { openInMail } from "./open-in-mail.ts";
 
 const TAB_ICONS: Record<ChatTab["ref"]["kind"], IconName> = {
@@ -54,6 +55,7 @@ export function DetailsSheet() {
 function Details({ convo }: { convo: Conversation }) {
   const { agent, agentName, about, outputs, sources } = chatDetails(convo, useChatProvider(convo));
   const sessionId = convo.sessionId;
+  const browser = useHasBrowser(convo.id);
   const mail = convo.tabs.some((t) => t.ref.kind === "thread" || t.ref.kind === "draft");
 
   const open = (tab: ChatTab) => {
@@ -87,17 +89,29 @@ function Details({ convo }: { convo: Conversation }) {
           ) : null}
         </View>
       </View>
-      {sessionId ? (
+      {sessionId || browser ? (
         <Card>
-          <Row
-            icon="doc.on.doc"
-            title="Copy session ID"
-            onPress={() => {
-              void Clipboard.setStringAsync(sessionId);
-              haptics.done();
-              showNotice({ tone: "success", title: "Session ID copied" });
-            }}
-          />
+          {browser ? (
+            <Row
+              icon="globe"
+              title="View browser"
+              chevron
+              onPress={() =>
+                router.replace({ pathname: "/agents/[id]/browser", params: { id: convo.id } })
+              }
+            />
+          ) : null}
+          {sessionId ? (
+            <Row
+              icon="doc.on.doc"
+              title="Copy session ID"
+              onPress={() => {
+                void Clipboard.setStringAsync(sessionId);
+                haptics.done();
+                showNotice({ tone: "success", title: "Session ID copied" });
+              }}
+            />
+          ) : null}
         </Card>
       ) : null}
       {sessionId ? <Scheduled sessionId={sessionId} /> : null}

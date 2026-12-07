@@ -38,8 +38,21 @@ export function browserActivity(turns: ChatTurn[]): { steps: number; done: numbe
   return { steps, done };
 }
 
-/** Whether a chat should expose the live remote browser viewer entry point. */
+/** Whether a chat can open the live remote browser viewer (capability + bound session, or demo). */
 export function hasLiveBrowser({
+  liveBrowser,
+  sessionId,
+  demo = false,
+}: {
+  liveBrowser: boolean;
+  sessionId: string | null | undefined;
+  demo?: boolean;
+}): boolean {
+  return demo || (liveBrowser && Boolean(sessionId));
+}
+
+/** Whether to promote the floating live-browser pill because the chat has browser activity. */
+export function hasLiveBrowserActivity({
   liveBrowser,
   sessionId,
   activity,
@@ -50,7 +63,7 @@ export function hasLiveBrowser({
   activity: number;
   demo?: boolean;
 }): boolean {
-  return demo || (liveBrowser && Boolean(sessionId) && activity > 0);
+  return demo || (hasLiveBrowser({ liveBrowser, sessionId }) && activity > 0);
 }
 
 const decoder = new TextDecoder();
@@ -183,6 +196,7 @@ export function createBrowserViewController({
   sessionId,
   active: initialActive,
   browsing: initialBrowsing,
+  activity: initialActivity = 0,
   size,
   onState,
   openStream,
@@ -191,12 +205,14 @@ export function createBrowserViewController({
   sessionId: string;
   active: boolean;
   browsing: boolean;
+  activity?: number;
   size: () => { width: number; height: number };
   onState: (state: BrowserViewerState) => void;
   openStream: (view: BrowserStreamView, handlers: BrowserStreamHandlers) => () => void;
 }) {
   let active = initialActive;
   let browsing = initialBrowsing;
+  let activity = initialActivity;
   let disposed = false;
   let epoch = 0;
   let failures = 0;
@@ -291,37 +307,33 @@ export function createBrowserViewController({
     }
   };
 
-  if (active) void connect();
+  const update = (next: { active?: boolean; browsing?: boolean; activity?: number }) => {
+    if (disposed) return;
+    const nextActive = next.active ?? active;
+    const nextBrowsing = next.browsing ?? browsing;
+    const nextActivity = next.activity ?? activity;
+    const activeChanged = nextActive !== active;
+    const browsingChanged = nextBrowsing !== browsing;
+    const activityChanged = nextActivity !== activity;
+    active = nextActive;
+    browsing = nextBrowsing;
+    activity = nextActivity;
 
-  return {
-    setActive(next: boolean) {
-      if (disposed || next === active) return;
-      active = next;
-      if (!active) {
-        epoch += 1;
-        stopWork();
-        emit({ ...state, tab: null, page: undefined, problem: "" });
-      } else {
-        failures = 0;
-        void connect();
-      }
-    },
-    setBrowsing(next: boolean) {
-      if (disposed || next === browsing) return;
-      browsing = next;
-      if (
-        !browsing &&
-        active &&
-        !state.tab &&
-        state.status === "connecting" &&
-        retry !== undefined
-      ) {
-        failures = 0;
-        void connect();
-      }
-    },
-    onActivity() {
-      if (disposed || !active) return;
+    if (activeChanged && !active) {
+      epoch += 1;
+      stopWork();
+      emit({ ...state, tab: null, page: undefined, problem: "" });
+      return;
+    }
+    if (!active) return;
+
+    if (activeChanged) {
+      failures = 0;
+      void connect();
+      return;
+    }
+
+    if (activityChanged) {
       const current = state.tab;
       if (!current) {
         failures = 0;
@@ -336,6 +348,33 @@ export function createBrowserViewController({
           void connect();
         }
       });
+      return;
+    }
+
+    if (
+      browsingChanged &&
+      !browsing &&
+      !state.tab &&
+      state.status === "connecting" &&
+      retry !== undefined
+    ) {
+      failures = 0;
+      void connect();
+    }
+  };
+
+  if (active) void connect();
+
+  return {
+    update,
+    setActive(next: boolean) {
+      update({ active: next });
+    },
+    setBrowsing(next: boolean) {
+      update({ browsing: next });
+    },
+    onActivity() {
+      update({ activity: activity + 1 });
     },
     reconnect() {
       if (disposed || !active) return;

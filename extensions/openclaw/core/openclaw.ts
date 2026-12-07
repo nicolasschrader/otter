@@ -326,6 +326,104 @@ const isOpenClawBrowserTool = (name: unknown) =>
     name,
   );
 
+const TOOL_CALL_PART_TYPES = new Set(["toolCall", "tool_call", "toolUse", "tool_use"]);
+
+function argsObjectOf(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * Unwraps an assistant message's tool-call part (including MCP prefixes and OpenClaw's `tool_call`
+ * wrapper, matching `openClawStep`) when it invokes OpenClaw's browser tool.
+ */
+function browserToolCallOf(
+  part: Record<string, unknown>,
+): { target: "node" | "host"; url?: string } | undefined {
+  if (typeof part.type !== "string" || !TOOL_CALL_PART_TYPES.has(part.type)) return undefined;
+  let name = typeof part.name === "string" ? part.name : "";
+  let args = argsObjectOf(part.arguments ?? part.input);
+  for (let depth = 0; depth < 4; depth++) {
+    if (/^mcp__openclaw__/i.test(name)) {
+      name = name.replace(/^mcp__openclaw__/i, "");
+      continue;
+    }
+    if (/^mcp__openclaw[-_]browser__/i.test(name)) {
+      name = name.replace(/^mcp__openclaw[-_]browser__/i, "");
+      continue;
+    }
+    if (name === "tool_call" && typeof args?.id === "string") {
+      name = args.id;
+      args = argsObjectOf(args.args);
+      continue;
+    }
+    break;
+  }
+  if (!isOpenClawBrowserTool(name)) return undefined;
+  const url =
+    typeof args?.targetUrl === "string"
+      ? args.targetUrl
+      : typeof args?.url === "string"
+        ? args.url
+        : undefined;
+  return { target: args?.target === "node" ? "node" : "host", url };
+}
+
+export type SessionBrowserTarget =
+  | { kind: "host"; targetId: string; profile?: string; url?: string }
+  | { kind: "node"; url?: string }
+  | { kind: "pending" }
+  | { kind: "none" };
+
+/**
+ * Resolves a session's latest browser target from its history in reverse chronological order so
+ * the newest browser call or result determines whether the session owns a gateway tab, targeted a
+ * paired node, or has an in-flight gateway call awaiting its target ID.
+ */
+export function sessionBrowserTargetOf(rows: Record<string, unknown>[]): SessionBrowserTarget {
+  let seenHostCall = false;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    const tab = (row.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
+    if (tab?.target === "node") {
+      return seenHostCall
+        ? { kind: "pending" }
+        : { kind: "node", url: typeof tab.url === "string" ? tab.url : undefined };
+    }
+    if (typeof tab?.targetId === "string") {
+      return {
+        kind: "host",
+        targetId: tab.targetId,
+        profile: typeof tab.profile === "string" ? tab.profile : undefined,
+        url: typeof tab.url === "string" ? tab.url : undefined,
+      };
+    }
+    if (row.role === "assistant" && Array.isArray(row.content)) {
+      const parts = row.content as Record<string, unknown>[];
+      for (let j = parts.length - 1; j >= 0; j--) {
+        const call = browserToolCallOf(parts[j]);
+        if (!call) continue;
+        if (call.target === "node") {
+          return seenHostCall ? { kind: "pending" } : { kind: "node", url: call.url };
+        }
+        seenHostCall = true;
+      }
+    }
+  }
+  return seenHostCall ? { kind: "pending" } : { kind: "none" };
+}
+
 /** The tab the session's agent browsed in last, as its browser tool reported it. */
 export function browserTabOf(
   rows: Record<string, unknown>[],
@@ -342,22 +440,10 @@ export function browserTabOf(
   }
 }
 
-/** The latest paired-node / attached desktop browser target in a session's history. */
+/** The latest paired-node / attached desktop browser target when it is the session's active target. */
 export function nodeBrowserTabOf(rows: Record<string, unknown>[]): { url?: string } | undefined {
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i];
-    const tab = (row.details as { browserTab?: Record<string, unknown> } | undefined)?.browserTab;
-    if (tab?.target === "node") return { url: typeof tab.url === "string" ? tab.url : undefined };
-    if (row.role === "assistant" && Array.isArray(row.content)) {
-      const parts = row.content as Record<string, unknown>[];
-      for (let j = parts.length - 1; j >= 0; j--) {
-        const part = parts[j];
-        const args = part.arguments as Record<string, unknown> | undefined;
-        if (part.type === "toolCall" && isOpenClawBrowserTool(part.name) && args?.target === "node")
-          return { url: typeof args.targetUrl === "string" ? args.targetUrl : undefined };
-      }
-    }
-  }
+  const target = sessionBrowserTargetOf(rows);
+  return target.kind === "node" ? { url: target.url } : undefined;
 }
 
 /**
@@ -2740,26 +2826,24 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         "chat.history",
         { sessionKey: sessionId, limit: 200 },
       );
-      // Without a tab in its history (runtimes that keep no tool results): the browser's current one.
-      // When the session only targeted a paired node / attached desktop browser, say so instead of
-      // falling back to an unrelated gateway tab.
-      const tab = browserTabOf(messages);
-      if (!tab) {
-        const nodeTab = nodeBrowserTabOf(messages);
-        if (nodeTab)
-          return {
-            url: null,
-            page: nodeTab.url,
-            unsupported: NODE_BROWSER_UNSUPPORTED,
-          } satisfies BrowserView;
+      // Only attach to a gateway tab owned by this session: never post a targetless /screencast
+      // request that could attach to (and offer control of) another session's open tab.
+      const target = sessionBrowserTargetOf(messages);
+      if (target.kind === "node") {
+        return {
+          url: null,
+          page: target.url,
+          unsupported: NODE_BROWSER_UNSUPPORTED,
+        } satisfies BrowserView;
       }
-      if (tab && tab.targetId === except) return { targetId: tab.targetId, url: null };
+      if (target.kind !== "host") return null;
+      if (target.targetId === except) return { targetId: target.targetId, url: null };
       const view = await g.client
         .request<{ wsPath: string; targetId?: string; url?: string }>("browser.request", {
           method: "POST",
           path: "/screencast",
-          ...(tab?.profile ? { query: { profile: tab.profile } } : {}),
-          body: { targetId: tab?.targetId, maxWidth: width, maxHeight: height, quality: 70 },
+          ...(target.profile ? { query: { profile: target.profile } } : {}),
+          body: { targetId: target.targetId, maxWidth: width, maxHeight: height, quality: 70 },
         })
         .catch((error: unknown) => {
           // Its tabs are cleaned up after a while, or the browser was stopped.
@@ -2768,14 +2852,12 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         });
       if (!view) return null;
       const base = `${settings.url.replace(/\/$/, "")}/`;
-      const targetId = view.targetId ?? tab?.targetId;
-      if (!targetId) return null;
-      if (!tab && targetId === except) return { targetId, url: null };
+      const targetId = view.targetId ?? target.targetId;
       return {
         targetId,
         url: new URL(view.wsPath.replace(/^\//, ""), base).href,
-        page: view.url ?? tab?.url,
-        profile: tab?.profile,
+        page: view.url ?? target.url,
+        profile: target.profile,
       } satisfies BrowserView;
     },
 

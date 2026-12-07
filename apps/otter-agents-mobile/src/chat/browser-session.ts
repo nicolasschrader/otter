@@ -105,7 +105,6 @@ export function useBrowserSession(
   const activeRef = useLatest(active);
   const browsingRef = useLatest(browsing);
   const activityRef = useLatest(activity);
-  const previousActivity = useRef(activity);
 
   useEffect(() => {
     const show = (next: BrowserTab | null) => {
@@ -158,8 +157,6 @@ export function useBrowserSession(
       }
     };
 
-    previousActivity.current = activityRef.current;
-
     if (demo || !provider || !sessionId) {
       current.current = null;
       return;
@@ -170,6 +167,7 @@ export function useBrowserSession(
       sessionId,
       active: activeRef.current,
       browsing: browsingRef.current,
+      activity: activityRef.current,
       size: () => ({ width: 2000, height: 2000 }),
       onState(state) {
         show(state.tab);
@@ -258,18 +256,8 @@ export function useBrowserSession(
   }, [activeRef, activityRef, browsingRef, canvas, demo, provider, sessionId]);
 
   useEffect(() => {
-    controller.current?.setActive(active);
-  }, [active]);
-
-  useEffect(() => {
-    controller.current?.setBrowsing(browsing);
-  }, [browsing]);
-
-  useEffect(() => {
-    const changed = previousActivity.current !== activity;
-    previousActivity.current = activity;
-    if (changed) controller.current?.onActivity();
-  }, [activity]);
+    controller.current?.update({ active, browsing, activity });
+  }, [active, browsing, activity]);
 
   function release() {
     if (held.current) releasing.current = held.current.release();

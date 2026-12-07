@@ -6,6 +6,7 @@ import {
   nodeBrowserTabOf,
   normalizeOpenClawUrl,
   parseOpenClawSetupCode,
+  sessionBrowserTargetOf,
   transcript,
 } from "./openclaw.ts";
 
@@ -27,6 +28,50 @@ describe("OpenClaw", () => {
     expect(browserTabOf([{ role: "user" }])).toBeUndefined();
     expect(nodeBrowserTabOf([tab("b", "node")])).toEqual({ url: "https://b" });
     expect(nodeBrowserTabOf([tab("a", "host")])).toBeUndefined();
+    expect(
+      sessionBrowserTargetOf([
+        tab("b", "node"),
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              name: "tool_call",
+              arguments: {
+                id: "browser",
+                args: { action: "open", target: "host", targetUrl: "https://host" },
+              },
+            },
+          ],
+        },
+      ]),
+    ).toEqual({ kind: "pending" });
+    expect(
+      sessionBrowserTargetOf([
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              name: "tool_call",
+              input: {
+                id: "mcp__openclaw__browser",
+                args: { action: "open", target: "node", targetUrl: "https://wrapped" },
+              },
+            },
+          ],
+        },
+      ]),
+    ).toEqual({ kind: "node", url: "https://wrapped" });
+    expect(
+      sessionBrowserTargetOf([
+        tab("a", "host"),
+        {
+          role: "assistant",
+          content: [{ type: "toolCall", name: "browser", arguments: { action: "click" } }],
+        },
+      ]),
+    ).toEqual({ kind: "host", targetId: "a", profile: "openclaw", url: "https://a" });
   });
 
   it("names OpenClaw's tools the same over MCP", () => {

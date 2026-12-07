@@ -6,6 +6,7 @@ import {
   createBrowserViewController,
   followBrowser,
   hasLiveBrowser,
+  hasLiveBrowserActivity,
   holdBrowser,
   isBrowserStep,
   keyInput,
@@ -105,14 +106,21 @@ describe("the screencast", () => {
     expect(isBrowserStep({ kind: "tool", title: "Browser snapshot" })).toBe(false);
   });
 
-  it("exposes live browser discovery whenever capability, session, and browser activity exist", () => {
-    expect(hasLiveBrowser({ liveBrowser: true, sessionId: "s1", activity: 1 })).toBe(true);
-    expect(hasLiveBrowser({ liveBrowser: true, sessionId: "s1", activity: 0 })).toBe(false);
-    expect(hasLiveBrowser({ liveBrowser: true, sessionId: null, activity: 2 })).toBe(false);
-    expect(hasLiveBrowser({ liveBrowser: false, sessionId: "s1", activity: 2 })).toBe(false);
-    expect(hasLiveBrowser({ liveBrowser: false, sessionId: null, activity: 0, demo: true })).toBe(
-      true,
+  it("exposes live browser viewer whenever capability and session exist, and promotes pill on activity", () => {
+    expect(hasLiveBrowser({ liveBrowser: true, sessionId: "s1" })).toBe(true);
+    expect(hasLiveBrowser({ liveBrowser: true, sessionId: null })).toBe(false);
+    expect(hasLiveBrowser({ liveBrowser: false, sessionId: "s1" })).toBe(false);
+    expect(hasLiveBrowser({ liveBrowser: false, sessionId: null, demo: true })).toBe(true);
+
+    expect(hasLiveBrowserActivity({ liveBrowser: true, sessionId: "s1", activity: 1 })).toBe(true);
+    expect(hasLiveBrowserActivity({ liveBrowser: true, sessionId: "s1", activity: 0 })).toBe(false);
+    expect(hasLiveBrowserActivity({ liveBrowser: true, sessionId: null, activity: 2 })).toBe(false);
+    expect(hasLiveBrowserActivity({ liveBrowser: false, sessionId: "s1", activity: 2 })).toBe(
+      false,
     );
+    expect(
+      hasLiveBrowserActivity({ liveBrowser: false, sessionId: null, activity: 0, demo: true }),
+    ).toBe(true);
   });
 });
 
@@ -381,6 +389,53 @@ describe("live browser viewer lifecycle", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(states.at(-1)?.status).toBe("closed");
 
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    controller.dispose();
+  });
+
+  it("issues only one reconnect lookup when the first browser step completes", async () => {
+    vi.useFakeTimers();
+    const invoke = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({
+      targetId: "tab-1",
+      url: "wss://gw/screencast/1",
+      page: "https://done.example",
+    });
+    (globalThis as { desktopBridge?: unknown }).desktopBridge = { invoke };
+
+    const states: BrowserViewerState[] = [];
+    let streamHandlers: BrowserStreamHandlers | undefined;
+    const controller = createBrowserViewController({
+      provider: "openclaw",
+      sessionId: "s1",
+      active: true,
+      browsing: true,
+      activity: 1,
+      size: () => ({ width: 2000, height: 2000 }),
+      onState: (s) => states.push(s),
+      openStream: (_view, handlers) => {
+        streamHandlers = handlers;
+        return () => {};
+      },
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(states.at(-1)?.status).toBe("connecting");
+
+    // Step completes: browsing turns false and activity increments together in one update.
+    controller.update({ active: true, browsing: false, activity: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    streamHandlers!.onLive();
+    expect(states.at(-1)).toEqual({
+      status: "live",
+      problem: "",
+      page: "https://done.example",
+      tab: { targetId: "tab-1", profile: undefined },
+    });
+
+    // No extra scheduled retry fires after connecting.
     await vi.advanceTimersByTimeAsync(30_000);
     expect(invoke).toHaveBeenCalledTimes(2);
     controller.dispose();

@@ -584,9 +584,64 @@ describe("an OpenClaw chat's browser", () => {
     expect(requests).toEqual(["chat.history"]);
   });
 
-  it("keeps watching the session's gateway tab when a session used both gateway and node targets", async () => {
+  it("switches to the session's gateway tab when a newer host target follows an older node target", async () => {
     const browserCalls: unknown[] = [];
     gateway((method, params) => {
+      if (method === "chat.history")
+        return {
+          messages: [
+            {
+              role: "toolResult",
+              toolName: "browser",
+              details: {
+                browserTab: {
+                  targetId: "node-tab",
+                  profile: "chrome",
+                  target: "node",
+                  url: "https://node.example",
+                },
+              },
+            },
+            {
+              role: "toolResult",
+              toolName: "browser",
+              details: {
+                browserTab: {
+                  targetId: "host-tab",
+                  profile: "openclaw",
+                  target: "host",
+                  url: "https://host.example",
+                },
+              },
+            },
+          ],
+        };
+      if (method === "browser.request") {
+        browserCalls.push(params);
+        return { wsPath: "/screencast/abc", targetId: "host-tab", url: "https://host.example" };
+      }
+    });
+    const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
+    expect(view).toEqual({
+      targetId: "host-tab",
+      url: "wss://gateway.test/screencast/abc",
+      page: "https://host.example",
+      profile: "openclaw",
+    });
+    expect(browserCalls).toEqual([
+      {
+        method: "POST",
+        path: "/screencast",
+        query: { profile: "openclaw" },
+        body: { targetId: "host-tab", maxWidth: 1280, maxHeight: 800, quality: 70 },
+      },
+    ]);
+  });
+
+  it("reports unsupported when the session's latest browser target switched from host to node", async () => {
+    const requests: string[] = [];
+    gateway((method) => {
+      requests.push(method);
       if (method === "chat.history")
         return {
           messages: [
@@ -616,25 +671,159 @@ describe("an OpenClaw chat's browser", () => {
             },
           ],
         };
-      if (method === "browser.request") {
-        browserCalls.push(params);
-        return { wsPath: "/screencast/abc", targetId: "host-tab", url: "https://host.example" };
-      }
+      if (method === "browser.request")
+        throw new Error("should not request screencast when latest target is a node browser");
     });
     const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
     expect(view).toEqual({
-      targetId: "host-tab",
-      url: "wss://gateway.test/screencast/abc",
-      page: "https://host.example",
+      url: null,
+      page: "https://node.example",
+      unsupported: expect.stringMatching(/connected device/i),
+    });
+    expect(requests).toEqual(["chat.history"]);
+  });
+
+  it("does not attach session A to session B's open gateway tab while session A's first browser call is in flight", async () => {
+    const requests: string[] = [];
+    gateway((method, params) => {
+      requests.push(method);
+      if (method === "chat.history") {
+        const key = (params as { sessionKey?: string } | undefined)?.sessionKey;
+        if (key === "session-b") {
+          return {
+            messages: [
+              {
+                role: "toolResult",
+                toolName: "browser",
+                details: {
+                  browserTab: {
+                    targetId: "session-b-tab",
+                    profile: "openclaw",
+                    target: "host",
+                    url: "https://private-b.example",
+                  },
+                },
+              },
+            ],
+          };
+        }
+        return {
+          messages: [
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "toolCall",
+                  name: "browser",
+                  arguments: {
+                    action: "open",
+                    target: "host",
+                    targetUrl: "https://session-a.example",
+                  },
+                },
+              ],
+            },
+          ],
+        };
+      }
+      if (method === "browser.request")
+        return {
+          wsPath: "/screencast/session-b",
+          targetId: "session-b-tab",
+          url: "https://private-b.example",
+        };
+    });
+    const viewA = await openclaw.browserView!(settings, "session-a", { width: 1280, height: 800 });
+    expect(viewA).toBeNull();
+    expect(requests).toEqual(["chat.history"]);
+
+    const viewB = await openclaw.browserView!(settings, "session-b", { width: 1280, height: 800 });
+    expect(viewB).toEqual({
+      targetId: "session-b-tab",
+      url: "wss://gateway.test/screencast/session-b",
+      page: "https://private-b.example",
       profile: "openclaw",
     });
-    expect(browserCalls).toEqual([
-      {
-        method: "POST",
-        path: "/screencast",
-        query: { profile: "openclaw" },
-        body: { targetId: "host-tab", maxWidth: 1280, maxHeight: 800, quality: 70 },
-      },
-    ]);
+  });
+
+  it("reports unsupported for a tool_call-wrapped node browser call instead of falling through", async () => {
+    const requests: string[] = [];
+    gateway((method) => {
+      requests.push(method);
+      if (method === "chat.history")
+        return {
+          messages: [
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "toolCall",
+                  name: "tool_call",
+                  arguments: {
+                    id: "browser",
+                    args: {
+                      action: "open",
+                      target: "node",
+                      targetUrl: "https://wrapped-node.example",
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        };
+      if (method === "browser.request")
+        throw new Error("should not fall through to targetless screencast");
+    });
+    const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
+    expect(view).toEqual({
+      url: null,
+      page: "https://wrapped-node.example",
+      unsupported: expect.stringMatching(/connected device/i),
+    });
+    expect(requests).toEqual(["chat.history"]);
+  });
+
+  it("does not report an older node URL as unsupported once a newer host browser call is in flight", async () => {
+    const requests: string[] = [];
+    gateway((method) => {
+      requests.push(method);
+      if (method === "chat.history")
+        return {
+          messages: [
+            {
+              role: "toolResult",
+              toolName: "browser",
+              details: {
+                browserTab: {
+                  targetId: "node-tab",
+                  profile: "chrome",
+                  target: "node",
+                  url: "https://old-node.example",
+                },
+              },
+            },
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "toolCall",
+                  name: "browser",
+                  arguments: {
+                    action: "open",
+                    target: "host",
+                    targetUrl: "https://new-host.example",
+                  },
+                },
+              ],
+            },
+          ],
+        };
+      if (method === "browser.request")
+        throw new Error("should not request targetless screencast while host call is in flight");
+    });
+    const view = await openclaw.browserView!(settings, "s", { width: 1280, height: 800 });
+    expect(view).toBeNull();
+    expect(requests).toEqual(["chat.history"]);
   });
 });

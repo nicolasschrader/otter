@@ -1,4 +1,8 @@
-import { browserActivity, hasLiveBrowser } from "@otter/client/agents/agent-browser";
+import {
+  browserActivity,
+  hasLiveBrowser,
+  hasLiveBrowserActivity,
+} from "@otter/client/agents/agent-browser";
 import { useChats } from "@otter/client/agents/chat-store";
 import { useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
@@ -29,13 +33,23 @@ export function useBrowserSource(chatId: string) {
   );
   const running = useChats((s) => Boolean(s.runs[chatId]));
   const activity = steps + done;
+  const liveProvider = provider?.liveBrowser ? id : null;
+  const sessionId = liveProvider ? convo?.sessionId : undefined;
+  const demo = scripted && activity > 0;
   return {
-    provider: provider?.liveBrowser ? id : null,
-    sessionId: activity > 0 ? convo?.sessionId : undefined,
+    provider: liveProvider,
+    sessionId,
     activity,
     browsing: running && steps > done,
-    demo: scripted && activity > 0,
+    demo,
     label,
+    available: hasLiveBrowser({ liveBrowser: Boolean(liveProvider), sessionId, demo }),
+    promoted: hasLiveBrowserActivity({
+      liveBrowser: Boolean(liveProvider),
+      sessionId,
+      activity,
+      demo,
+    }),
   };
 }
 
@@ -51,7 +65,12 @@ export function useBrowserVisible() {
   return focused && foreground;
 }
 
+/** Whether this chat can open the live browser viewer (even when transcript browser activity is 0). */
 export function useHasBrowser(chatId: string) {
-  const { provider, sessionId, activity, demo } = useBrowserSource(chatId);
-  return hasLiveBrowser({ liveBrowser: Boolean(provider), sessionId, activity, demo });
+  return useBrowserSource(chatId).available;
+}
+
+/** Whether to promote the floating "View browser" pill because this chat has browser activity. */
+export function usePromotedBrowser(chatId: string) {
+  return useBrowserSource(chatId).promoted;
 }
