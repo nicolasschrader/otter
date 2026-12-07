@@ -7,7 +7,9 @@ import {
   stepExpandable,
   stepGroupTitle,
   stepIcon,
+  stepItemKey,
   stepPending,
+  workBlockKey,
   type StepIcon,
   type StepItem,
 } from "@otter/client/agents/work-log";
@@ -40,8 +42,6 @@ const SYMBOLS: Record<StepIcon, IconName> = {
   command: "command",
 };
 
-const stepKey = (item: StepItem) => item.id ?? `${item.step.kind}:${item.step.title}`;
-
 /** Work in progress breathes, as Design.swift's shimmer sweeps it; still under Reduce Motion. */
 export function Shimmer({ active, children }: { active: boolean; children: ReactNode }) {
   const reduce = useReduceMotion();
@@ -71,13 +71,8 @@ export function WorkLog({
 }) {
   return (
     <View style={{ gap: 1 }}>
-      {blocksOf(items).map((block) => {
-        const key =
-          block.kind === "text"
-            ? block.text
-            : block.kind === "step"
-              ? stepKey(block.item)
-              : stepKey(block.items[0]);
+      {blocksOf(items).map((block, index) => {
+        const key = workBlockKey(block, index);
         if (block.kind === "text")
           return block.text.trim() ? (
             <View key={key} style={{ paddingVertical: 6 }}>
@@ -100,8 +95,8 @@ export function WorkLog({
                 {stepGroupTitle(block.source)}
               </Text>
             </View>
-            {block.items.map((item) => (
-              <View key={stepKey(item)} style={{ paddingLeft: 14 }}>
+            {block.items.map((item, stepIndex) => (
+              <View key={stepItemKey(item, stepIndex)} style={{ paddingLeft: 14 }}>
                 <StepRow item={item} live={live} turnId={turnId} />
               </View>
             ))}

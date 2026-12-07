@@ -1,12 +1,12 @@
 import type { ChatTurn } from "@otter/contracts/chats";
 import { formatAttachmentSize } from "@otter/client/agents/chat-attachments";
-import { formatDuration, shownItems, splitAnswer } from "@otter/client/agents/chat-runs";
+import { formatDuration } from "@otter/client/agents/chat-runs";
 import { chatChangeKey, chatChangeLine, mergeChatChanges } from "@otter/client/agents/chat-changes";
 import { citationText } from "@otter/client/agents/chat-cite";
 import { STOPPED, retryTurn } from "@otter/client/agents/chat-store";
 import { callUnsaid } from "@otter/client/agents/talk";
 import { clockText } from "@otter/client/agents/chat-time";
-import { replyBubbles, writtenBubbles } from "@otter/client/agents/reply-bubbles";
+import { replyBubbles } from "@otter/client/agents/reply-bubbles";
 import {
   contextLabel,
   deliveryLabel,
@@ -416,7 +416,8 @@ export function AssistantTurn({
   name,
   live,
   continued,
-  found,
+  expanded,
+  onToggleFold,
   canFork,
   onFork,
   speaking = false,
@@ -428,32 +429,33 @@ export function AssistantTurn({
   live: Live | null;
   /** The turn before it was a steer: its work continued the run. */
   continued: boolean;
-  /** Find in chat is on it: its work shows. */
-  found: boolean;
+  /** Whether this reply's work fold is open. */
+  expanded: boolean;
+  onToggleFold: (foldId: string) => void;
   canFork: boolean;
   onFork: () => void;
   /** Being said in the call going on: its words light up as the voice reaches them. */
   speaking?: boolean;
 }) {
   const theme = useTheme();
-  const { turn } = row;
+  const { turn, work, answer, layout } = row;
   const { getMappingKey } = useMappingHelper();
-  const [open, setOpen] = useRecyclingState(false, [turn.id]);
-  const items = shownItems(turn);
-  const { work, answer } = row.layout?.heard ? { work: items, answer: "" } : splitAnswer(items);
-  const showsWork = open || found;
-  const said =
-    live && !showsWork
-      ? items.flatMap((item) => (item.kind === "text" ? [item.text.trim()] : [])).join("\n\n")
-      : answer;
-  const bubbles = live ? writtenBubbles(said) : replyBubbles(said);
+  const foldId = layout?.fold?.id ?? turn.id;
+  const hasFold =
+    Boolean(layout?.fold) || (live ? work.length > 0 : !layout?.foldedUnder && work.length > 0);
+  const showsWork = layout?.foldedUnder ? work.length > 0 : expanded && work.length > 0;
+  const bubbles = replyBubbles(answer);
   const steps = work.filter((item) => item.kind === "step").length;
   const summary = live
     ? { working: "Working…", compacting: "Compacting…", waiting: "Waiting…" }[live]
-    : (row.layout?.fold?.label ??
+    : (layout?.fold?.label ??
       (turn.startedAt && turn.finishedAt && turn.finishedAt > turn.startedAt
         ? `${continued ? "Continued" : "Worked"} for ${formatDuration(turn.finishedAt - turn.startedAt)}`
-        : `Took ${steps} step${steps === 1 ? "" : "s"}`));
+        : steps > 0
+          ? `Took ${steps} step${steps === 1 ? "" : "s"}`
+          : continued
+            ? "Continued"
+            : "Worked"));
   const delivered = deliveryLabel(turn);
   const changes = row.showsChanges ? mergeChatChanges(turn.changes ?? []) : [];
   const time = !live && turn.finishedAt ? clockText(turn.finishedAt) : undefined;
@@ -493,14 +495,14 @@ export function AssistantTurn({
           </Text>
         </View>
       ) : null}
-      {work.length ? (
+      {hasFold ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={summary}
-          accessibilityState={{ expanded: showsWork }}
+          accessibilityState={{ expanded }}
           onPress={() => {
             haptics.tap();
-            setOpen(!open);
+            onToggleFold(foldId);
           }}
           style={{
             height: 28,
@@ -527,13 +529,13 @@ export function AssistantTurn({
                 size={10}
                 weight="semibold"
                 color="faintForeground"
-                style={{ transform: [{ rotate: showsWork ? "90deg" : "0deg" }] }}
+                style={{ transform: [{ rotate: expanded ? "90deg" : "0deg" }] }}
               />
             </View>
           </Shimmer>
         </Pressable>
       ) : null}
-      {work.length && showsWork ? (
+      {showsWork ? (
         <View
           style={{
             alignSelf: "stretch",
@@ -548,7 +550,7 @@ export function AssistantTurn({
         </View>
       ) : null}
       {speaking ? (
-        <SpokenWords text={said} done={turn.finishedAt !== undefined}>
+        <SpokenWords text={answer} done={turn.finishedAt !== undefined}>
           {replies}
         </SpokenWords>
       ) : (

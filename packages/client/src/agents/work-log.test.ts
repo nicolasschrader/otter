@@ -7,6 +7,8 @@ import {
   jsonTokens,
   prettyJson,
   stepIcon,
+  stepItemKey,
+  workBlockKey,
 } from "./work-log.ts";
 
 const step = (title: string, over: Record<string, unknown> = {}): ChatTurnItem => ({
@@ -35,6 +37,27 @@ describe("blocksOf", () => {
       step("second", { compaction: true }),
     ]);
     expect(blocks).toEqual([{ kind: "step", item: step("second", { compaction: true }) }]);
+  });
+
+  it("produces unique, stable keys even for repeated text and identical steps", () => {
+    const blocks = blocksOf([
+      { kind: "text", text: "Checking…" },
+      step("ls"),
+      { kind: "text", text: "Checking…" },
+      step("ls"),
+      step("read", { source: "Gmail" }),
+      step("read", { source: "Gmail" }),
+    ]);
+    const keys = blocks.map((block, index) => workBlockKey(block, index));
+    expect(new Set(keys).size).toBe(blocks.length);
+    // Streaming text updates at the same index keep the same key.
+    expect(workBlockKey({ kind: "text", text: "Checking… done" }, 0)).toBe(keys[0]);
+    const group = blocks[4];
+    expect(group.kind).toBe("group");
+    if (group.kind === "group") {
+      const itemKeys = group.items.map((item, i) => stepItemKey(item, i));
+      expect(new Set(itemKeys).size).toBe(2);
+    }
   });
 });
 

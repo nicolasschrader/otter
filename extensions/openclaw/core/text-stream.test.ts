@@ -141,4 +141,127 @@ describe("OpenClaw text projections", () => {
     text.chat({ message }, true);
     expect(transcript(events)).toEqual([openClawMessageText(message)]);
   });
+
+  it("reconciles preamble then assistant for the same item without duplicating", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.preamble("p1", "Scanning the workspace", false);
+    text.assistant({ itemId: "p1", text: "Scanning the workspace files." });
+    text.preamble("p1", "Scanning the workspace files.", true);
+    text.assistant({ itemId: "p1", text: "Scanning the workspace files." });
+    text.boundary();
+    text.assistant({ itemId: "p1", text: "Scanning the workspace files." });
+    text.preamble("p2", "Running checks.", true);
+    text.boundary();
+    text.assistant({ itemId: "final", text: "All checks passed." });
+    text.chat(
+      {
+        message: {
+          content: "Scanning the workspace files.\n\nRunning checks.\n\nAll checks passed.",
+        },
+      },
+      true,
+    );
+    expect(transcript(events)).toEqual([
+      "Scanning the workspace files.",
+      "Running checks.",
+      "All checks passed.",
+    ]);
+  });
+
+  it("reconciles assistant then preamble for the same item without regressing or duplicating", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.assistant({ itemId: "m1", text: "Inspecting the report." });
+    text.preamble("m1", "Inspecting", false);
+    text.preamble("m1", "Inspecting the report.", true);
+    text.boundary();
+    text.preamble("m1", "Inspecting the report.", true);
+    text.assistant({ itemId: "m2", text: "Summary is ready." });
+    expect(transcript(events)).toEqual(["Inspecting the report.", "Summary is ready."]);
+  });
+
+  it("reconciles preamble with chat deltas and cumulative finals", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.preamble("c1", "Checking the index.", false);
+    text.chat({ message: { content: "Checking the index." } });
+    text.preamble("c1", "Checking the index.", true);
+    text.chat({ message: { content: "Checking the index." } });
+    text.boundary();
+    text.chat({ message: { content: "Checking the index.\n\nIndex is up to date." } }, true);
+    expect(transcript(events)).toEqual(["Checking the index.", "Index is up to date."]);
+
+    const mirrorEvents: ChatEvent[] = [];
+    const mirror = new OpenClawText("mirror", (event) => mirrorEvents.push(event));
+    mirror.preamble("c1", "Queued the background check.", true);
+    mirror.chat({ message: { content: "Queued the background check." } });
+    mirror.chat({ message: { content: "Queued the background check." } }, true);
+    expect(transcript(mirrorEvents)).toEqual(["Queued the background check."]);
+  });
+
+  it("strips cumulative prefixes when assistant itemId changes", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.assistant({ itemId: "a", text: "First paragraph." });
+    text.assistant({ itemId: "b", text: "First paragraph.\n\nSecond paragraph." });
+    text.assistant({
+      itemId: "c",
+      text: "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.",
+    });
+    expect(transcript(events)).toEqual([
+      "First paragraph.",
+      "Second paragraph.",
+      "Third paragraph.",
+    ]);
+
+    const deltaEvents: ChatEvent[] = [];
+    const deltas = new OpenClawText("deltas", (event) => deltaEvents.push(event));
+    deltas.assistant({ itemId: "a", text: "First paragraph." });
+    deltas.assistant({ itemId: "b", delta: "First " });
+    deltas.assistant({ itemId: "b", delta: "paragraph." });
+    deltas.assistant({ itemId: "b", delta: "\n\n" });
+    deltas.assistant({ itemId: "b", delta: "Second paragraph." });
+    expect(transcript(deltaEvents)).toEqual(["First paragraph.", "Second paragraph."]);
+
+    const wordEvents: ChatEvent[] = [];
+    const words = new OpenClawText("words", (event) => wordEvents.push(event));
+    words.assistant({ itemId: "a", text: "Ok" });
+    words.assistant({ itemId: "b", text: "Okay, moving on." });
+    expect(transcript(wordEvents)).toEqual(["Ok", "Okay, moving on."]);
+  });
+
+  it("does not re-emit pre-tool text on chat final after boundary", () => {
+    const echoEvents: ChatEvent[] = [];
+    const echo = new OpenClawText("echo", (event) => echoEvents.push(event));
+    echo.assistant({ itemId: "a1", text: "Started the export job." });
+    echo.boundary();
+    echo.chat({ message: { content: "Started the export job." } }, true);
+    expect(transcript(echoEvents)).toEqual(["Started the export job."]);
+
+    const cumEvents: ChatEvent[] = [];
+    const cum = new OpenClawText("cum", (event) => cumEvents.push(event));
+    cum.assistant({ itemId: "a1", text: "Reading the log." });
+    cum.boundary();
+    cum.chat({ message: { content: "Reading the log.\n\nNo errors found." } }, true);
+    expect(transcript(cumEvents)).toEqual(["Reading the log.", "No errors found."]);
+  });
+
+  it("preserves legitimate repeated text across tool boundaries and continuation runs", () => {
+    const events: ChatEvent[] = [];
+    const text = new OpenClawText("run", (event) => events.push(event));
+    text.assistant({ itemId: "a1", text: "Checking the next batch." });
+    text.boundary();
+    text.assistant({ itemId: "a2", text: "Checking the next batch." });
+    text.boundary();
+    text.assistant({ itemId: "a3", text: "All batches complete." });
+    text.nextRun();
+    text.assistant({ itemId: "a4", text: "All batches complete." });
+    expect(transcript(events)).toEqual([
+      "Checking the next batch.",
+      "Checking the next batch.",
+      "All batches complete.",
+      "All batches complete.",
+    ]);
+  });
 });

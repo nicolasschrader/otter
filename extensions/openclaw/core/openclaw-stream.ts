@@ -25,25 +25,126 @@ export function openClawMessageText(message: unknown): string {
     .join("");
 }
 
+function stripCumulativePrefix(prefix: string, text: string): string | null {
+  const base = prefix.trimEnd();
+  if (!base || !text.startsWith(base)) return null;
+  const rest = text.slice(base.length);
+  if (!rest) return "";
+  if (
+    !/\s$/.test(prefix) &&
+    !/^\s/.test(rest) &&
+    /[a-zA-Z0-9]$/.test(base) &&
+    /^[a-z0-9]/.test(rest)
+  )
+    return null;
+  if (!rest.trim()) return "";
+  return rest.startsWith("\n") ? rest.replace(/^\n+/, "") : rest.replace(/^\s+/, "");
+}
+
+function stripEmittedSegments(segments: string[], text: string): string {
+  const nonEmpty = segments.filter(Boolean);
+  if (nonEmpty.length === 0) return text;
+  let remaining = text;
+  let matched = false;
+  for (const seg of nonEmpty) {
+    const next = stripCumulativePrefix(seg, remaining);
+    if (next === null) {
+      matched = false;
+      break;
+    }
+    remaining = next;
+    matched = true;
+  }
+  if (matched) return remaining;
+  const last = nonEmpty.at(-1);
+  if (last) {
+    const next = stripCumulativePrefix(last, text);
+    if (next !== null) return next;
+  }
+  return text;
+}
+
 export class OpenClawText {
   private stream: TextStream;
   private agentSeen = false;
+  private inPreamble = false;
+  private inChat = false;
   private itemId: string | undefined;
+  private itemEnded = false;
+  private rawText = "";
   private chatText = "";
   private said = "";
+  private rawSaid = "";
   private held: string | undefined;
-  private preambleId: string | undefined;
+  private stripPrefix = "";
+  private items = new Map<string, { text: string; segmentIndex: number }>();
+  private runSegments: string[] = [];
+  private currentSegmentIndex: number | undefined;
 
-  constructor(requestId: string, emit: Emit) {
+  constructor(
+    private requestId: string,
+    private emit: Emit,
+  ) {
     this.stream = new TextStream(requestId, emit);
   }
 
+  private newItem(id?: string): void {
+    this.stream.start(id);
+    this.currentSegmentIndex = undefined;
+  }
+
+  private write(text: string): void {
+    this.stream.snapshot(text);
+    const written = this.stream.text;
+    if (written) {
+      if (this.currentSegmentIndex === undefined) {
+        this.currentSegmentIndex = this.runSegments.length;
+        this.runSegments.push(written);
+      } else {
+        this.runSegments[this.currentSegmentIndex] = written;
+      }
+      if (this.itemId)
+        this.items.set(this.itemId, { text: written, segmentIndex: this.currentSegmentIndex });
+    } else if (this.currentSegmentIndex !== undefined) {
+      this.runSegments[this.currentSegmentIndex] = "";
+      if (this.itemId)
+        this.items.set(this.itemId, { text: "", segmentIndex: this.currentSegmentIndex });
+    }
+  }
+
+  private switchItem(id?: string): void {
+    this.said = this.stream.text || this.said;
+    this.rawSaid = this.rawText || this.rawSaid;
+    this.newItem(id);
+    this.itemId = id;
+    this.itemEnded = false;
+    this.inChat = false;
+    this.rawText = "";
+    this.stripPrefix = "";
+    this.held = this.said || this.rawSaid ? "" : undefined;
+  }
+
+  private updatePriorItem(id: string, text: string): void {
+    const entry = this.items.get(id);
+    if (!entry || !text || entry.text.startsWith(text)) return;
+    if (text.startsWith(entry.text)) {
+      this.emit({ requestId: this.requestId, type: "text", id, text });
+      entry.text = text;
+      this.runSegments[entry.segmentIndex] = text;
+    }
+  }
+
   boundary(): void {
-    this.stream.start();
+    this.newItem();
     this.itemId = undefined;
-    this.preambleId = undefined;
+    this.itemEnded = false;
+    this.inPreamble = false;
+    this.inChat = false;
+    this.rawText = "";
     this.said = "";
+    this.rawSaid = "";
     this.held = undefined;
+    this.stripPrefix = "";
   }
 
   /**
@@ -51,17 +152,36 @@ export class OpenClawText {
    * (kind "preamble") with the whole text so far, each in a text item of its own.
    */
   preamble(itemId: string | undefined, text: string, ended: boolean): void {
-    if (!itemId || itemId !== this.preambleId) {
-      this.boundary();
-      if (itemId) this.stream.start(`preamble:${itemId}`);
-      this.preambleId = itemId;
+    if (itemId && itemId !== this.itemId && this.items.has(itemId)) {
+      this.updatePriorItem(itemId, text);
+      return;
     }
-    this.stream.snapshot(text);
-    if (ended) this.stream.start();
+    const adoptChat =
+      this.inChat &&
+      this.stream.text &&
+      (text.startsWith(this.stream.text) || this.stream.text.startsWith(text));
+    if (adoptChat) {
+      this.inChat = false;
+      this.itemId = itemId;
+      this.rawText = this.stream.text;
+      if (itemId && this.currentSegmentIndex !== undefined)
+        this.items.set(itemId, { text: this.stream.text, segmentIndex: this.currentSegmentIndex });
+    } else if (itemId ? itemId !== this.itemId : !this.inPreamble || this.itemEnded) {
+      this.switchItem(itemId);
+    }
+    this.inPreamble = !ended;
+    if (text && !this.stream.text.startsWith(text) && !this.rawText.startsWith(text)) {
+      this.rawText = text;
+      this.show(text);
+    }
+    if (ended) {
+      this.itemEnded = true;
+      this.inPreamble = false;
+    }
   }
 
   replay(): void {
-    this.stream.replay();
+    if (!this.itemEnded) this.stream.replay();
   }
 
   /** A run that continues the turn (after a yield) writes text of its own, after what's there. */
@@ -69,6 +189,8 @@ export class OpenClawText {
     this.boundary();
     this.agentSeen = false;
     this.chatText = "";
+    this.items.clear();
+    this.runSegments = [];
   }
 
   assistant(data: Record<string, unknown>): void {
@@ -77,43 +199,116 @@ export class OpenClawText {
     if (text === undefined && !delta) return;
     this.agentSeen = true;
     const id = typeof data.itemId === "string" ? data.itemId : undefined;
-    if (id && id !== this.itemId) {
-      this.said = this.stream.text || this.said;
-      this.stream.start(id);
-      this.held = this.said ? "" : undefined;
+    if (id && id !== this.itemId && this.items.has(id)) {
+      if (text !== undefined) this.updatePriorItem(id, text);
+      return;
     }
-    this.itemId = id;
-    this.show(text ?? (data.replace ? delta : (this.held ?? this.stream.text) + delta));
+    const adoptChat =
+      this.inChat &&
+      this.stream.text &&
+      text !== undefined &&
+      (text.startsWith(this.stream.text) || this.stream.text.startsWith(text));
+    if (adoptChat) {
+      this.inChat = false;
+      this.itemId = id;
+      this.rawText = this.stream.text;
+      if (id && this.currentSegmentIndex !== undefined)
+        this.items.set(id, { text: this.stream.text, segmentIndex: this.currentSegmentIndex });
+    } else if (id ? id !== this.itemId : this.itemEnded) {
+      this.switchItem(id);
+    } else if (id) {
+      this.itemId = id;
+    }
+    const raw = text ?? (data.replace ? delta : this.rawText + delta);
+    if (
+      !data.replace &&
+      text !== undefined &&
+      this.stream.text &&
+      (this.stream.text.startsWith(raw) || this.rawText.startsWith(raw))
+    )
+      return;
+    this.rawText = raw;
+    this.show(raw);
   }
 
-  private show(text: string): void {
-    if (this.held !== undefined) {
-      if (this.said.startsWith(text)) {
-        this.held = text;
+  private show(raw: string): void {
+    if (this.stripPrefix) {
+      const stripped = stripCumulativePrefix(this.stripPrefix, raw);
+      if (stripped !== null) {
+        if (stripped) this.write(stripped);
         return;
+      }
+      this.stripPrefix = "";
+    }
+    if (this.held !== undefined) {
+      if (this.rawSaid.startsWith(raw) || this.said.startsWith(raw)) {
+        this.held = raw;
+        return;
+      }
+      for (const prefix of [this.rawSaid, this.said]) {
+        const stripped = stripCumulativePrefix(prefix, raw);
+        if (stripped !== null) {
+          this.stripPrefix = prefix;
+          this.held = undefined;
+          if (stripped) this.write(stripped);
+          return;
+        }
       }
       this.held = undefined;
     }
-    this.stream.snapshot(text);
+    this.write(raw);
   }
 
   chat(payload: Record<string, unknown>, final = false): void {
     const next = payload.message
       ? openClawMessageText(payload.message)
       : `${payload.replace ? "" : this.chatText}${String(payload.deltaText ?? "")}`;
-    if (!this.agentSeen) {
-      if (!payload.replace && next.startsWith(this.chatText))
-        this.stream.append(next.slice(this.chatText.length));
-      else this.stream.snapshot(next);
+    if (!this.agentSeen && !this.inPreamble) {
+      const prior =
+        this.inChat && this.currentSegmentIndex !== undefined
+          ? this.runSegments.slice(0, this.currentSegmentIndex)
+          : this.runSegments;
+      const shown = payload.replace ? next : stripEmittedSegments(prior, next);
+      if (shown) {
+        if (!this.inChat && (this.itemEnded || this.itemId !== undefined || this.stream.text)) {
+          this.newItem();
+          this.itemId = undefined;
+          this.itemEnded = false;
+        }
+        this.inChat = true;
+        this.write(shown);
+      } else if (this.inChat && payload.replace) {
+        this.write("");
+      }
       this.chatText = next;
-    } else if (final && !this.stream.text) {
-      this.show(next);
+    } else if (final && (!this.stream.text || this.itemEnded || this.inPreamble)) {
+      const shown = stripEmittedSegments(this.runSegments, next);
+      if (shown) {
+        if (this.itemEnded || this.inPreamble) {
+          this.newItem();
+          this.itemId = undefined;
+          this.itemEnded = false;
+          this.inPreamble = false;
+        }
+        this.inChat = true;
+        this.write(shown);
+      }
     } else if (final) {
       const content = (payload.message as { content?: unknown })?.content;
       if (Array.isArray(content)) {
         const images = openClawMessageText({ content: content.filter((p) => p?.type === "image") });
-        if (images && !this.stream.text.includes(images.trim())) this.stream.append(images);
+        if (images && !this.stream.text.includes(images.trim())) {
+          this.stream.append(images);
+          if (this.currentSegmentIndex !== undefined)
+            this.runSegments[this.currentSegmentIndex] = this.stream.text;
+          if (this.itemId) {
+            const entry = this.items.get(this.itemId);
+            if (entry) entry.text = this.stream.text;
+          }
+        }
       }
+    } else {
+      this.chatText = next;
     }
   }
 }

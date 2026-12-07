@@ -9,6 +9,15 @@ export type WorkBlock =
   | { kind: "step"; item: StepItem }
   | { kind: "group"; source: string; items: StepItem[] };
 
+export const stepItemKey = (item: StepItem, index: number): string =>
+  item.id ? `${index}:${item.id}` : `${index}:${item.step.kind}:${item.step.title}`;
+
+export function workBlockKey(block: WorkBlock, index: number): string {
+  if (block.kind === "text") return `text:${index}`;
+  if (block.kind === "step") return `step:${stepItemKey(block.item, index)}`;
+  return `group:${index}:${block.source}`;
+}
+
 export function blocksOf(items: ChatTurnItem[]): WorkBlock[] {
   const blocks: WorkBlock[] = [];
   for (const item of items) {
