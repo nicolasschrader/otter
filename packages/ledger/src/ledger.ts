@@ -108,7 +108,6 @@ type Recorder = (kind: Kind, target: string, before: unknown, after: unknown) =>
 export type Changed<T> = { data: T; batch: string | null };
 
 export type FeedAccess = Feed & { session: string; remote: string; currency: string };
-export type StoredBankApplication = { appId: string; sealedKey: string };
 export type LedgerOptions = { now?: () => number; id?: () => string };
 export type Ledger = ReturnType<typeof openLedger>;
 
@@ -1117,16 +1116,6 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     );
   }
 
-  /** The workspace's own application with the bank provider: its id, and its key as the host sealed it. */
-  function bankApplication(): StoredBankApplication | null {
-    const kept = meta(sql, "bank_application");
-    return kept ? (JSON.parse(kept) as StoredBankApplication) : null;
-  }
-
-  function setBankApplication(application: StoredBankApplication | null): void {
-    setMeta(sql, "bank_application", application ? JSON.stringify(application) : "");
-  }
-
   function toFeed(row: SqlRow): Feed {
     return {
       id: String(row.id),
@@ -1832,8 +1821,6 @@ export function openLedger(sql: Sql, options: LedgerOptions = {}) {
     proof,
     addProof,
     removeProof,
-    bankApplication,
-    setBankApplication,
     feeds,
     feedAccess,
     saveFeed,

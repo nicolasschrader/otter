@@ -15,8 +15,8 @@ workspace the user is in, seen only by that workspace's members.
   every change is a batch in an append-only log, which Undo reverses.
 - `apps/otter-accounting-server`: the Worker (its README): a directory in D1, a ledger per
   workspace in its own Durable Object, sessions from Otter Accounts through the relay.
-  Bank connections are its `feeds.ts`, over a `BankProvider` made from each workspace's own
-  application (its owner brings it; Otterware has none): Enable Banking on the server
+  Bank connections are its `feeds.ts`, over a `BankProvider` made from the workspace owner's own
+  application (one per Otter account, kept in the directory; Otterware has none): Enable Banking on the server
   (`apps/otter-accounting-server/src/enable-banking.ts`, the key sealed by `seal.ts`), a made-up
   bank in the plugin's fake.
 - `apps/otter-server`: `POST /v1/accounting/session` trades the Otter session for Accounting's

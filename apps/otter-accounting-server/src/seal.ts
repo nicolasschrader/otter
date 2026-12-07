@@ -1,7 +1,7 @@
 /**
  * What a user brings and this server must use for them (their Enable Banking application's
  * private key), at rest: AES-256-GCM under a key derived (HKDF) from `SECRETS_KEY`. `owner` is
- * the additional data: a sealed key copied into another workspace's ledger won't open.
+ * the additional data: a sealed key copied to another account's row won't open.
  */
 
 const encoder = new TextEncoder();

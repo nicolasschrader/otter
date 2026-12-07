@@ -331,11 +331,11 @@ describe("a bank connection", () => {
     const at = `${api}/workspaces/${made.id}`;
     // No application of the server's stands in: the workspace's owner brings their own.
     expect((await call(robin, "GET", `${at}/banks?country=BE`)).status).toBe(409);
-    expect((await call<{ data: unknown }>(robin, "GET", `${at}/bank`)).body.data).toEqual({
+    expect((await call<{ data: unknown }>(robin, "GET", `${api}/bank`)).body.data).toEqual({
       appId: null,
       redirectUrl: `${origin}/api/feeds/callback`,
     });
-    const brought = await call<{ data: unknown }>(robin, "PUT", `${at}/bank`, {
+    const brought = await call<{ data: unknown }>(robin, "PUT", `${api}/bank`, {
       appId: "app-of-robin",
       privateKey: pem,
     });
@@ -398,12 +398,20 @@ describe("a bank connection", () => {
       error: "Your bank's permission has ended. Connect it again.",
     });
 
-    const gone = await call<{ data: Feed[] }>(
-      robin,
-      "DELETE",
-      `${at}/feeds/${synced.body.data[0]!.id}`,
-    );
-    expect(gone.body.data).toEqual([]);
+    // Brought once, it is the account's: another workspace Robin owns needs no setup, and
+    // someone else's has none.
+    const [personal] = (await call<{ data: Workspace[] }>(robin, "GET", `${api}/workspaces`)).body
+      .data;
+    expect((await call(robin, "GET", `${api}/workspaces/${personal!.id}/banks`)).status).toBe(200);
+    const sam = await signIn("otter-sam");
+    const [sams] = (await call<{ data: Workspace[] }>(sam, "GET", `${api}/workspaces`)).body.data;
+    expect((await call(sam, "GET", `${api}/workspaces/${sams!.id}/banks`)).status).toBe(409);
+
+    // Taking it away ends every connection made with it, wherever Robin owns one.
+    const removed = await call<{ data: { appId: string | null } }>(robin, "DELETE", `${api}/bank`);
+    expect(removed.body.data.appId).toBeNull();
+    expect((await feeds()).length).toBe(0);
+    expect((await call(robin, "GET", `${at}/banks?country=BE`)).status).toBe(409);
     expect(bank.asked).toContain("DELETE /sessions/session-1");
     expect((await overview()).accounts[0]!.entryCount).toBe(2);
     expect(

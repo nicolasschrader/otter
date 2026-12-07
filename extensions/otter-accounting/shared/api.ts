@@ -155,14 +155,12 @@ export const accountingApi = {
   removeProof: (workspace: string, id: string): Promise<ApiChanged<null>> =>
     call("removeProof", { workspace, id }),
 
-  /** The workspace's own Enable Banking application, and the redirect URL to register with it. */
-  bankApplication: (workspace: string): Promise<BankApplication> =>
-    call("bankApplication", { workspace }),
-  setBankApplication: (workspace: string, input: SetBankApplication): Promise<BankApplication> =>
-    call("setBankApplication", { workspace, input }),
+  /** Your own Enable Banking application (one, for every workspace you own), and the redirect URL to register with it. */
+  bankApplication: (): Promise<BankApplication> => call("bankApplication"),
+  setBankApplication: (input: SetBankApplication): Promise<BankApplication> =>
+    call("setBankApplication", { input }),
   /** Ends every connection made with it. */
-  removeBankApplication: (workspace: string): Promise<BankApplication> =>
-    call("removeBankApplication", { workspace }),
+  removeBankApplication: (): Promise<BankApplication> => call("removeBankApplication"),
   /** The banks of a country that can be connected. */
   banks: (workspace: string, country: string): Promise<Bank[]> =>
     call("banks", { workspace, country }),

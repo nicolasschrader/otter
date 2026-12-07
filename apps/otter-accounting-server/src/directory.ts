@@ -4,6 +4,7 @@
  */
 
 import type { Actor, Workspace, WorkspaceKind, WorkspaceRole } from "@otter/contracts/accounting";
+import type { StoredBankApplication } from "@otter/ledger";
 
 export const MAX_WORKSPACES = 20;
 /** How long a session answers before the app asks the relay again: how long a signed-out Otter session still reaches Accounting. */
@@ -172,6 +173,69 @@ export async function takeConsent(db: D1Database, state: string): Promise<Consen
       request: JSON.parse(row.request) as unknown,
     }
   );
+}
+
+type ApplicationRow = { user_id: string; app_id: string; sealed_key: string };
+const toApplication = (row: ApplicationRow | null): StoredBankApplication | null =>
+  row && { appId: row.app_id, sealedKey: row.sealed_key, owner: row.user_id };
+
+/** The account's own Enable Banking application: one, for every workspace it owns. */
+export async function bankApplication(
+  db: D1Database,
+  userId: string,
+): Promise<StoredBankApplication | null> {
+  return toApplication(
+    await db
+      .prepare("SELECT user_id, app_id, sealed_key FROM bank_application WHERE user_id = ?")
+      .bind(userId)
+      .first<ApplicationRow>(),
+  );
+}
+
+/** The application a workspace's banks are reached through: its owner's. */
+export async function ownerApplication(
+  db: D1Database,
+  workspaceId: string,
+): Promise<StoredBankApplication | null> {
+  return toApplication(
+    await db
+      .prepare(
+        `SELECT b.user_id, b.app_id, b.sealed_key FROM member m
+         JOIN bank_application b ON b.user_id = m.user_id
+         WHERE m.workspace_id = ? AND m.role = 'owner'`,
+      )
+      .bind(workspaceId)
+      .first<ApplicationRow>(),
+  );
+}
+
+export async function setBankApplication(
+  db: D1Database,
+  application: StoredBankApplication,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO bank_application (user_id, app_id, sealed_key, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET app_id = excluded.app_id, sealed_key = excluded.sealed_key`,
+    )
+    .bind(application.owner, application.appId, application.sealedKey, Date.now())
+    .run();
+}
+
+export async function removeBankApplication(db: D1Database, userId: string): Promise<void> {
+  await db.prepare("DELETE FROM bank_application WHERE user_id = ?").bind(userId).run();
+}
+
+/** The workspaces an account owns that have bank connections. */
+export async function ownedWithFeeds(db: D1Database, userId: string): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT w.id FROM workspace w JOIN member m ON m.workspace_id = w.id
+       WHERE m.user_id = ? AND m.role = 'owner' AND w.feeds = 1`,
+    )
+    .bind(userId)
+    .all<{ id: string }>();
+  return results.map((row) => row.id);
 }
 
 /** Whether the workspace has bank connections: what the schedule syncs. */

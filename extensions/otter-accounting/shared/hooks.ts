@@ -148,12 +148,12 @@ export function useWaiting(workspace: string | undefined) {
   });
 }
 
-/** The workspace's own Enable Banking application: none until its owner brings one. */
-export function useBankApplication(workspace: string | undefined) {
+/** Your own Enable Banking application: none until you bring one. */
+export function useBankApplication(enabled = true) {
   return useQuery({
-    queryKey: [KEY, "bank", workspace],
-    queryFn: () => accountingApi.bankApplication(workspace!),
-    enabled: Boolean(workspace),
+    queryKey: [KEY, "bank"],
+    queryFn: accountingApi.bankApplication,
+    enabled,
     retry: false,
     staleTime: 60_000,
   });

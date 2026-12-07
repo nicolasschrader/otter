@@ -42,6 +42,7 @@ All under `/api/v1`, with `Authorization: Bearer <session>`:
 | Route                                      | What                                                         |
 | ------------------------------------------ | ------------------------------------------------------------ |
 | `GET, POST /workspaces`                    | yours (a first Personal one is made), a new one              |
+| `GET, PUT, DELETE /bank`                   | your own Enable Banking application, for what you own        |
 | `PATCH, DELETE /workspaces/:id`            | rename; delete with its ledger (owner)                       |
 | `GET …/overview`                           | accounts with balances, balances by currency, uncategorized  |
 | `GET, POST …/accounts`, `PATCH …/:id`      | accounts; archive with `archived`                            |
@@ -54,7 +55,6 @@ All under `/api/v1`, with `Authorization: Bearer <session>`:
 | `GET …/imports`, `GET …/history`           | imports; batches, newest first                               |
 | `GET …/proofs`, `POST …/proofs?name=`      | proofs; keep a file (the body) as one, on `entry` if given   |
 | `GET …/proofs/:id/content`, `DELETE …/:id` | a proof's file; remove it from the workspace and its entries |
-| `GET, PUT, DELETE …/bank`                  | the workspace's own Enable Banking application (owner)       |
 | `GET …/banks?country=`                     | the banks that can be connected                              |
 | `GET, POST …/feeds`                        | bank connections; start one (answers the bank's consent URL) |
 | `POST …/feeds/sync`, `DELETE …/feeds/:id`  | sync now; disconnect (ends the consent at the bank)          |
@@ -81,12 +81,15 @@ workspace deletes its files. A retention period, and purging what was removed, a
 ## Bank connections
 
 Through [Enable Banking](https://enablebanking.com/docs/api/reference/) (`src/enable-banking.ts`),
-the licensed provider, as **each workspace's own application**: Otterware has none. A workspace's
-owner registers one with Enable Banking (free for their own accounts) and brings its id and
-private key (`PUT …/bank`). The key is checked with Enable Banking, sealed with `SECRETS_KEY`
-for that workspace alone (`src/seal.ts`: AES-GCM, the object's id as additional data) and kept in
-the workspace's object; it is never sent back. Each request to Enable Banking carries a JWT
-signed with it. Read only: it asks for balances and transactions.
+the licensed provider, as **each Otter account's own application**: Otterware has none. A user
+registers one with Enable Banking (free for their own accounts) and brings its id and private
+key once (`PUT /bank`); every workspace they own connects through it, and a member of a workspace
+connects through its owner's. The key is checked with Enable Banking, sealed with `SECRETS_KEY`
+for that account alone (`src/seal.ts`: AES-GCM, the user's id as additional data) and kept in the
+directory (`bank_application`); it is never sent back. The Worker hands the owner's application
+to the workspace's object with each request that needs it, and each request to Enable Banking
+carries a JWT signed with it. Removing it (`DELETE /bank`) first ends the connections of every
+workspace the account owns. Read only: it asks for balances and transactions.
 
 1. The app asks `POST …/feeds` with a bank. The Worker keeps a `consent` row (the state, who
    asked, for which workspace) and the provider answers the bank's own page.
