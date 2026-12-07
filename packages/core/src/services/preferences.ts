@@ -102,7 +102,11 @@ const KEYBINDINGS = "keybindings";
 const isSyncedSetting = (key: string): key is SyncedSetting =>
   (SYNCED_SETTINGS as readonly string[]).includes(key);
 
+/** Patches that wrote what the account has here: not this device's choices to send. */
+const followedPatches = new WeakSet<Partial<AppSettings>>();
+
 export function settingsChanged(patch: Partial<AppSettings>): Promise<void> {
+  if (followedPatches.has(patch)) return Promise.resolve();
   return share(
     Object.fromEntries(
       Object.entries(patch)
@@ -171,11 +175,13 @@ export function followPreferences(): Promise<void> {
         await write;
       }
       if (Object.keys(settings).length > 0) {
-        const updated = await updateSettings(() =>
-          Object.fromEntries(
+        const updated = await updateSettings(() => {
+          const patch: Partial<AppSettings> = Object.fromEntries(
             Object.entries(settings).filter(([key, value]) => still(SETTING + key, value)),
-          ),
-        );
+          );
+          followedPatches.add(patch);
+          return patch;
+        });
         if (runs("mail")) configureAutoSync(updated.syncIntervalSeconds);
         broadcast("translation:settingsChanged");
       }
@@ -183,7 +189,12 @@ export function followPreferences(): Promise<void> {
         await writeKeybindings(keybindings);
         broadcast("keybindings:updated");
       }
-      await share(missing);
+      // Only what the account still lacks: a choice made meanwhile went to it already.
+      await share(
+        Object.fromEntries(
+          Object.entries(missing).filter(([name]) => entry(prefKey(name)) === undefined),
+        ),
+      );
     })
     .catch((err: unknown) =>
       logger.failure("preferences", "Couldn't follow the account's preferences", err),

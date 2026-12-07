@@ -2,7 +2,7 @@
 // here as mutations, and followed once the copy has caught up. Apart from them, the relay links
 // each mailbox, with proof of its sign-in, for what it does itself (push, notifications).
 
-import type { ImapSettings } from "@otter/contracts";
+import { ACCOUNT_SERVICES, type ImapSettings, type ResourceKind } from "@otter/contracts";
 import { mailboxKey, type MailboxFields, type MailboxRecord } from "@otter/contracts/agent-sync";
 import type { ListAccountsResponse, PutAccountRequest } from "@otter/contracts/relay";
 
@@ -31,7 +31,8 @@ export function shared(account: MailAccount): MailboxFields {
   const fields: MailboxFields = {
     provider: account.provider ?? "gmail",
     imap: account.imap,
-    services: account.services,
+    // Every service named, unlike the account's absent: a record without any is from before.
+    services: account.services ?? [...ACCOUNT_SERVICES],
     name: account.name,
     // Outlook's photo is a data URL, only this device's to read.
     picture: account.picture?.startsWith("data:") ? undefined : account.picture,
@@ -50,13 +51,21 @@ export function shared(account: MailAccount): MailboxFields {
   ) as MailboxFields;
 }
 
+/** The record's grant as the account keeps it: absent for every service. */
+const grantOf = (record: MailboxRecord): ResourceKind[] | undefined =>
+  record.services && ACCOUNT_SERVICES.every((s) => record.services!.includes(s))
+    ? undefined
+    : record.services;
+
 export function accountFromRecord(record: MailboxRecord): MailAccount {
-  const { addedAt: _, provider, name, ...fields } = record;
+  const { addedAt: _, provider, name, services: __, ...fields } = record;
+  const services = grantOf(record);
   return {
     ...fields,
     id: key(record.email),
     name: name ?? record.email,
     ...(provider !== "gmail" && { provider }),
+    ...(services && { services }),
   };
 }
 
@@ -85,7 +94,7 @@ export function followed(here: MailAccount, record: MailboxRecord, signedIn: boo
     take("sendAs", record.sendAs);
     take("aliasMailboxes", record.aliasMailboxes);
   }
-  if (!signedIn) take("services", record.services);
+  if (!signedIn) take("services", grantOf(record));
   return next;
 }
 
@@ -141,8 +150,6 @@ export async function accountAdded(account: MailAccount): Promise<void> {
   const email = key(account.email);
   await mutate([
     { op: "mailbox.add", mailbox: { ...shared(account), email, addedAt: Date.now() } },
-    // What this sign-in was granted, every service included: never the last one's.
-    { op: "mailbox.set", email, fields: { services: account.services ?? null } },
   ]);
   if (!getOtterUser()) return;
   try {

@@ -39,8 +39,8 @@ const accountFields = {
   email: linkedAccounts.email,
   provider: linkedAccounts.provider,
   imap: linkedAccounts.imap,
-  // Frozen since mailboxes became records in the account's store: builds from before read them,
-  // and would clear their own copies without them. Dropped with the columns.
+  // Only for builds from before mailboxes were records in the account's store, which read and
+  // write them here and would clear their own copies without them. Dropped with the columns.
   name: linkedAccounts.name,
   picture: linkedAccounts.picture,
   displayName: linkedAccounts.displayName,
@@ -85,7 +85,9 @@ export async function linkedProvider(
   return row?.provider ?? null;
 }
 
-export type AccountPatch = Partial<Omit<RelayAccount, "email">>;
+export type AccountPatch = Partial<
+  Omit<typeof linkedAccounts.$inferInsert, "userId" | "email" | "linkedAt">
+>;
 
 export async function putAccount(
   db: Db,

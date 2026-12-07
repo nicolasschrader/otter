@@ -59,7 +59,12 @@ describe("what the account knows of a mailbox", () => {
       picture: "data:image/jpeg;base64,AAAA",
       signature: "<p>Me</p>",
     };
-    expect(shared(outlook)).toEqual({ provider: "outlook", name: "Me", signature: "<p>Me</p>" });
+    expect(shared(outlook)).toEqual({
+      provider: "outlook",
+      services: ["mail", "calendar"],
+      name: "Me",
+      signature: "<p>Me</p>",
+    });
   });
 
   it("never Gmail's signature or addresses, which Gmail keeps", () => {
@@ -75,6 +80,9 @@ describe("what the account knows of a mailbox", () => {
   });
 
   it("arrives as a mailbox signed out here, with what its sign-in was granted", () => {
+    expect(accountFromRecord(record({ services: ["mail", "calendar"] }))).not.toHaveProperty(
+      "services",
+    );
     expect(accountFromRecord(record({ services: ["calendar"], color: "#0a0" }))).toEqual({
       id: "a@gmail.com",
       email: "a@gmail.com",

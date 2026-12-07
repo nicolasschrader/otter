@@ -248,9 +248,16 @@ describe("the account's mailboxes", () => {
       (await iphone.on(() => iphone.accounts.getAccount("work@example.test")))?.services;
     expect(await services()).toEqual(["calendar"]);
 
-    // Mail allowed too: every service, which clears the record's.
+    // Mail allowed too: every service, which a device still signed in for less never narrows.
     await mac.add(gmail("work@example.test"));
     await mac.catchUp();
+    const laptop = await device("laptop");
+    await laptop.on(async () => {
+      signedIn.get("laptop")!.add("work@example.test");
+      await laptop.accounts.addAccount(gmail("work@example.test", { services: ["calendar"] }));
+    });
+    await laptop.catchUp();
+    await laptop.catchUp();
     await iphone.catchUp();
     expect(await services()).toBeUndefined();
   });

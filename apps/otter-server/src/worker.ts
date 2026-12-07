@@ -186,6 +186,7 @@ const rejectInvalid = (result: { success: boolean; error?: z.core.$ZodError }) =
   });
 };
 
+const profileField = z.string().max(2048).nullable().optional();
 const mailbox = z
   .string()
   .transform((value) => value.trim().toLowerCase())
@@ -592,6 +593,13 @@ authed.put(
       imap: z
         .object({ username: z.string().min(1).max(320), imap: mailServer, smtp: mailServer })
         .optional(),
+      // Only builds from before mailbox records send these: `GET` answers them back to them.
+      name: profileField,
+      picture: profileField,
+      displayName: profileField,
+      color: profileField,
+      customPicture: z.string().refine(isMailboxPicture).nullable().optional(),
+      aliasPictures: z.record(z.string(), z.string()).refine(isAliasPictures).nullable().optional(),
     }),
     rejectInvalid,
   ),

@@ -628,7 +628,7 @@ async function connectNotificationMailbox(
   expect(await result.text()).toContain("Background notifications connected");
 }
 
-/** The profile `GET /v1/accounts` still answers for builds from before mailbox records: never written now. */
+/** The profile `/v1/accounts` keeps for builds from before mailbox records: empty for new ones. */
 const frozen = {
   name: null,
   picture: null,
@@ -830,16 +830,16 @@ describe("devices", () => {
 });
 
 describe("linked accounts", () => {
-  it("links accounts with proof and lists them in order, their old profile frozen", async () => {
+  it("links accounts with proof and lists them in order, with old builds' profiles", async () => {
     const { token } = await signIn("me@example.com");
-    // Builds from before mailbox records send a profile with the link: it's ignored.
+    // Builds from before mailbox records send a profile with the link, and read it back.
     expect((await link(token, "Work@Example.com", { name: "Work", color: "#f00" })).status).toBe(
       204,
     );
     expect((await link(token, "home@example.com")).status).toBe(204);
     const gmail = { provider: "gmail", imap: null, ...frozen };
     expect(await listAccounts(token)).toEqual([
-      { email: "work@example.com", ...gmail },
+      { email: "work@example.com", ...gmail, name: "Work", color: "#f00" },
       { email: "home@example.com", ...gmail },
     ]);
   });
