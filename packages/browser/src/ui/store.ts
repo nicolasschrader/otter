@@ -22,6 +22,12 @@ export type BrowserTab = {
   working?: boolean;
   /** Asked for by the main process (an extension, an agent), which waits to hear the page's id. */
   requestId?: string;
+  /** Pinned in the Browser sidebar. */
+  pinned?: boolean;
+  /** The home URL captured when the tab was pinned, so it can be reset back to it. */
+  pinnedUrl?: string;
+  /** Ephemeral navigation request from the store (e.g., resetPinnedTab / navigateTab). */
+  pendingNavigation?: { url: string; seq: number };
 };
 
 export type OpenLinksIn = "app" | "browser";
@@ -62,24 +68,34 @@ function savedTabs(): Pick<BrowserState, "tabs" | "activeId"> {
         favicon?: unknown;
         chatId?: unknown;
         chatTabId?: unknown;
+        pinned?: unknown;
+        pinnedUrl?: unknown;
       }[];
       activeId?: unknown;
     };
-    const tabs = (saved.tabs ?? []).flatMap((tab) =>
-      typeof tab.id === "string" && typeof tab.url === "string"
-        ? [
-            {
-              id: tab.id,
-              url: tab.url,
-              title: typeof tab.title === "string" ? tab.title : "",
-              favicon: typeof tab.favicon === "string" ? tab.favicon : null,
-              loading: false,
-              ...(typeof tab.chatId === "string" ? { chatId: tab.chatId } : {}),
-              ...(typeof tab.chatTabId === "string" ? { chatTabId: tab.chatTabId } : {}),
-            },
-          ]
-        : [],
-    );
+    const tabs = (saved.tabs ?? []).flatMap((tab) => {
+      if (typeof tab.id !== "string" || typeof tab.url !== "string") return [];
+      const chatId = typeof tab.chatId === "string" ? tab.chatId : undefined;
+      const pinned = !chatId && tab.pinned === true;
+      const pinnedUrl = pinned
+        ? typeof tab.pinnedUrl === "string" && tab.pinnedUrl
+          ? tab.pinnedUrl
+          : tab.url || undefined
+        : undefined;
+      return [
+        {
+          id: tab.id,
+          url: tab.url,
+          title: typeof tab.title === "string" ? tab.title : "",
+          favicon: typeof tab.favicon === "string" ? tab.favicon : null,
+          loading: false,
+          ...(chatId ? { chatId } : {}),
+          ...(typeof tab.chatTabId === "string" ? { chatTabId: tab.chatTabId } : {}),
+          ...(pinned ? { pinned: true } : {}),
+          ...(pinnedUrl ? { pinnedUrl } : {}),
+        },
+      ];
+    });
     const activeId = tabs.find((tab) => tab.id === saved.activeId)?.id ?? null;
     return { tabs, activeId };
   } catch {
@@ -99,14 +115,18 @@ export const useBrowser = create<BrowserState>(() => ({
 let lastPersistedTabs = "";
 useBrowser.subscribe((state, prev) => {
   if (state.tabs === prev.tabs && state.activeId === prev.activeId) return;
-  const tabs = state.tabs.map(({ id, url, title, favicon, chatId, chatTabId }) => ({
-    id,
-    url,
-    title,
-    favicon,
-    chatId,
-    chatTabId,
-  }));
+  const tabs = state.tabs.map(
+    ({ id, url, title, favicon, chatId, chatTabId, pinned, pinnedUrl }) => ({
+      id,
+      url,
+      title,
+      favicon,
+      chatId,
+      chatTabId,
+      ...(pinned ? { pinned: true } : {}),
+      ...(pinned && pinnedUrl ? { pinnedUrl } : {}),
+    }),
+  );
   const serialized = JSON.stringify({ tabs, activeId: state.activeId });
   if (serialized === lastPersistedTabs) return;
   lastPersistedTabs = serialized;
@@ -141,6 +161,12 @@ function blankTab(url: string): BrowserTab {
 }
 
 export const panelTabs = (tabs: BrowserTab[]) => tabs.filter((tab) => !tab.chatId);
+
+export const pinnedBrowserTabs = (tabs: BrowserTab[]) =>
+  tabs.filter((tab) => !tab.chatId && tab.pinned === true);
+
+export const unpinnedBrowserTabs = (tabs: BrowserTab[]) =>
+  tabs.filter((tab) => !tab.chatId && !tab.pinned);
 
 export const chatPageId = (chatId: string, tabId: string) => `${chatId}|${tabId}`;
 
@@ -192,7 +218,7 @@ export function giveToChat(id: string, chatId: string): void {
   if (!tab || tab.chatId) return;
   const chatTabId = uiHost().addChatPage?.(chatId, { url: tab.url, title: tab.title });
   if (!chatTabId) return;
-  updateTab(id, { chatId, chatTabId, keep: true });
+  updateTab(id, { chatId, chatTabId, keep: true, pinned: undefined, pinnedUrl: undefined });
 }
 
 /** A chat's page, made one of the user's tabs: the chat keeps no tab for it. */
@@ -224,21 +250,135 @@ export function closeChatPages(chatId: string): void {
   set((s) => ({ tabs: s.tabs.filter((tab) => tab.chatId !== chatId) }));
 }
 
+let navigationSeq = 0;
+
 export function openTab(
   url: string,
   { background = false, requestId }: { background?: boolean; requestId?: string } = {},
-): void {
+): string {
   const tab = { ...blankTab(url), ...(requestId ? { requestId } : {}) };
   set((s) => {
     const at = s.tabs.findIndex((t) => t.id === s.activeId);
-    const tabs = at < 0 ? [...s.tabs, tab] : s.tabs.toSpliced(at + 1, 0, tab);
+    const lastPinned = s.tabs.findLastIndex((t) => !t.chatId && t.pinned);
+    let tabs: BrowserTab[];
+    if (at < 0) {
+      tabs = [...s.tabs, tab];
+    } else if (s.tabs[at]?.pinned) {
+      tabs = s.tabs.toSpliced(lastPinned + 1, 0, tab);
+    } else {
+      tabs = s.tabs.toSpliced(at + 1, 0, tab);
+    }
     return background ? { tabs } : { tabs, activeId: tab.id, revealed: s.revealed + 1 };
+  });
+  return tab.id;
+}
+
+export function newTab(): string {
+  const tab = blankTab("");
+  set((s) => ({ tabs: [...s.tabs, tab], activeId: tab.id, revealed: s.revealed + 1 }));
+  return tab.id;
+}
+
+export function pinTab(id: string): void {
+  set((s) => {
+    const target = s.tabs.find((tab) => tab.id === id);
+    if (!target || target.chatId) return s;
+    const pinnedUrl = target.pinnedUrl || target.url || undefined;
+    if (target.pinned) {
+      if (target.pinnedUrl === pinnedUrl) return s;
+      return {
+        tabs: s.tabs.map((tab) => (tab.id === id ? { ...tab, pinnedUrl } : tab)),
+      };
+    }
+    const updated: BrowserTab = {
+      ...target,
+      pinned: true,
+      ...(pinnedUrl ? { pinnedUrl } : {}),
+    };
+    const pinned = s.tabs.filter((tab) => !tab.chatId && tab.pinned && tab.id !== id);
+    const unpinned = s.tabs.filter((tab) => !tab.chatId && !tab.pinned && tab.id !== id);
+    const chat = s.tabs.filter((tab) => Boolean(tab.chatId));
+    return { tabs: [...pinned, updated, ...unpinned, ...chat] };
   });
 }
 
-export function newTab(): void {
-  const tab = blankTab("");
-  set((s) => ({ tabs: [...s.tabs, tab], activeId: tab.id, revealed: s.revealed + 1 }));
+export function unpinTab(id: string): void {
+  set((s) => {
+    const target = s.tabs.find((tab) => tab.id === id);
+    if (!target || target.chatId || !target.pinned) return s;
+    const { pinned: _pinned, pinnedUrl: _pinnedUrl, ...rest } = target;
+    const pinned = s.tabs.filter((tab) => !tab.chatId && tab.pinned && tab.id !== id);
+    const unpinned = s.tabs.filter((tab) => !tab.chatId && !tab.pinned && tab.id !== id);
+    const chat = s.tabs.filter((tab) => Boolean(tab.chatId));
+    return { tabs: [...pinned, rest, ...unpinned, ...chat] };
+  });
+}
+
+export function togglePinTab(id: string): void {
+  const tab = get().tabs.find((t) => t.id === id);
+  if (!tab || tab.chatId) return;
+  if (tab.pinned) unpinTab(id);
+  else pinTab(id);
+}
+
+export function navigateTab(id: string, url: string): void {
+  if (!url) return;
+  set((s) => {
+    const target = s.tabs.find((tab) => tab.id === id);
+    if (!target) return s;
+    const seq = ++navigationSeq;
+    const otherSite = hostOf(target.url) !== hostOf(url);
+    return {
+      tabs: s.tabs.map((tab) =>
+        tab.id === id
+          ? {
+              ...tab,
+              url,
+              ...(otherSite ? { title: hostOf(url), favicon: null } : {}),
+              ...(tab.pinned && !tab.pinnedUrl ? { pinnedUrl: url } : {}),
+              pendingNavigation: { url, seq },
+            }
+          : tab,
+      ),
+    };
+  });
+}
+
+export function resetPinnedTab(id: string): void {
+  const tab = get().tabs.find((t) => t.id === id);
+  if (!tab || !tab.pinned || !tab.pinnedUrl || tab.url === tab.pinnedUrl) return;
+  navigateTab(id, tab.pinnedUrl);
+}
+
+export function duplicateTab(id: string): string | null {
+  const source = get().tabs.find((tab) => tab.id === id);
+  if (!source) return null;
+  const copy: BrowserTab = {
+    id: crypto.randomUUID(),
+    url: source.url,
+    title: source.title,
+    favicon: source.favicon,
+    loading: false,
+  };
+  set((s) => {
+    const at = s.tabs.findIndex((tab) => tab.id === id);
+    if (at < 0) return s;
+    const current = s.tabs[at];
+    let tabs: BrowserTab[];
+    if (current.chatId) {
+      const pinned = pinnedBrowserTabs(s.tabs);
+      const unpinned = unpinnedBrowserTabs(s.tabs);
+      const chat = s.tabs.filter((tab) => Boolean(tab.chatId));
+      tabs = [...pinned, ...unpinned, copy, ...chat];
+    } else if (current.pinned) {
+      const lastPinned = s.tabs.findLastIndex((tab) => !tab.chatId && tab.pinned);
+      tabs = s.tabs.toSpliced(lastPinned + 1, 0, copy);
+    } else {
+      tabs = s.tabs.toSpliced(at + 1, 0, copy);
+    }
+    return { tabs, activeId: copy.id, revealed: s.revealed + 1 };
+  });
+  return copy.id;
 }
 
 export function focusAddress(): void {
@@ -269,17 +409,75 @@ export function closeTab(id: string): void {
   });
 }
 
+export function closeTabOrLeavePinned(id: string): void {
+  const state = get();
+  const target = state.tabs.find((tab) => tab.id === id);
+  if (!target) return;
+  if (!target.pinned || target.chatId) {
+    closeTab(id);
+    return;
+  }
+  if (state.activeId !== id) return;
+  const panel = panelTabs(state.tabs);
+  const at = panel.indexOf(target);
+  const next = panel[at + 1] ?? panel[at - 1] ?? null;
+  set({ activeId: next?.id ?? null });
+}
+
+function orderSubset(subset: BrowserTab[], order: string[]): BrowserTab[] {
+  const byId = new Map(subset.map((tab) => [tab.id, tab]));
+  const ordered: BrowserTab[] = [];
+  const seen = new Set<string>();
+  for (const id of order) {
+    if (seen.has(id)) continue;
+    const tab = byId.get(id);
+    if (!tab) continue;
+    seen.add(id);
+    ordered.push(tab);
+  }
+  for (const tab of subset) {
+    if (!seen.has(tab.id)) ordered.push(tab);
+  }
+  return ordered;
+}
+
+export function reorderGroupTabs(pinned: boolean, order: string[]): void {
+  set((s) => {
+    const pinnedGroup = pinnedBrowserTabs(s.tabs);
+    const unpinnedGroup = unpinnedBrowserTabs(s.tabs);
+    const chat = s.tabs.filter((tab) => Boolean(tab.chatId));
+    return {
+      tabs: [
+        ...(pinned ? orderSubset(pinnedGroup, order) : pinnedGroup),
+        ...(pinned ? unpinnedGroup : orderSubset(unpinnedGroup, order)),
+        ...chat,
+      ],
+    };
+  });
+}
+
 export function reorderTabs(order: string[]): void {
-  set((s) => ({
-    tabs: [
-      ...order.flatMap((id) => s.tabs.filter((tab) => tab.id === id && !tab.chatId)),
-      ...s.tabs.filter((tab) => tab.chatId || !order.includes(tab.id)),
-    ],
-  }));
+  set((s) => {
+    const pinnedGroup = pinnedBrowserTabs(s.tabs);
+    const unpinnedGroup = unpinnedBrowserTabs(s.tabs);
+    const chat = s.tabs.filter((tab) => Boolean(tab.chatId));
+    return {
+      tabs: [...orderSubset(pinnedGroup, order), ...orderSubset(unpinnedGroup, order), ...chat],
+    };
+  });
 }
 
 export function updateTab(id: string, patch: Partial<Omit<BrowserTab, "id">>): void {
-  set((s) => ({ tabs: s.tabs.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)) }));
+  set((s) => ({
+    tabs: s.tabs.map((tab) => {
+      if (tab.id !== id) return tab;
+      const next = { ...tab, ...patch };
+      if (next.pinned && !next.pinnedUrl && next.url) {
+        next.pinnedUrl = next.url;
+      }
+      return next;
+    }),
+  }));
 }
 
 export function setPinned(id: string, pinned: boolean): void {

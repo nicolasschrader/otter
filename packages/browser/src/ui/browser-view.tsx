@@ -98,6 +98,12 @@ export function BrowserPage({ tab, active }: { tab: BrowserTab; active: boolean 
   // The address the page opens at; later ones go through loadURL (a new src
   // attribute would load the page over again).
   const [src, setSrc] = useState(tab.url);
+  const [srcNavSeq, setSrcNavSeq] = useState(tab.pendingNavigation?.seq ?? 0);
+  if (!src && tab.pendingNavigation && tab.pendingNavigation.seq !== srcNavSeq) {
+    setSrc(tab.pendingNavigation.url);
+    setSrcNavSeq(tab.pendingNavigation.seq);
+  }
+  const handledNavSeq = useRef(srcNavSeq);
   const [history, setHistory] = useState({ back: false, forward: false });
   const [failure, setFailure] = useState<string | null>(null);
   const [crashed, setCrashed] = useState(false);
@@ -197,6 +203,14 @@ export function BrowserPage({ tab, active }: { tab: BrowserTab; active: boolean 
     ];
     return () => offs.forEach((off) => off());
   }, [pageId, tab.id]);
+
+  useEffect(() => {
+    const pending = tab.pendingNavigation;
+    if (!pending || pending.seq === srcNavSeq || pending.seq === handledNavSeq.current) return;
+    if (!view || pageId === null) return;
+    handledNavSeq.current = pending.seq;
+    void view.loadURL(pending.url).catch(() => {});
+  }, [tab.pendingNavigation, srcNavSeq, view, pageId]);
 
   const navigate = (url: string) => {
     updateTab(tab.id, { url });
