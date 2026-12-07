@@ -29,7 +29,8 @@ export function HermesSettings({ provider, update, controls }: AgentSettingsProp
   const settings = hermesSettings(provider);
   const { baseUrl, setBaseUrl, apiKey, setApiKey, saving, connect } = useConnectHermes(provider);
   const [changing, setChanging] = useState(false);
-  const footer = `${provider.name}'s server, reached from every device. Chats live on it, so they're the same here, on the Mac and on the web. The key follows your Otter account, sealed.`;
+  const footer =
+    "Chats live on the server, so they're the same on every device. The key syncs encrypted.";
 
   if (hermesConnected(provider) && !changing) {
     const set = (key: string, value: string) => update({ [provider.id]: { [key]: value } });
@@ -116,7 +117,7 @@ function HermesDeliveries({ name, copy }: { name: string; copy: AgentSettingsCon
   return (
     <SettingsSection
       title={`Messages from ${name}`}
-      footer="With Otter's plugin, Otter is one of Hermes's platforms: what it sends here (a scheduled task's result, a message from its send_message tool) shows up at once as a chat, and notifies you. It stays on Hermes: Otter's relay only tells your devices there's something new."
+      footer="What Hermes sends to Otter arrives as a chat and notifies you."
     >
       {signedOut ? (
         <SettingsRow title="Sign in to your Otter account" />

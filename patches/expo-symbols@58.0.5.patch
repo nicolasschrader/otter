@@ -1,0 +1,53 @@
+diff --git a/build/SymbolModule.types.d.ts b/build/SymbolModule.types.d.ts
+index 8bb645db6fa965a2e320eb30c646a2f7cf3443cd..252dfae72b5b9266204c9db2b15f407e33d2ac53 100644
+--- a/build/SymbolModule.types.d.ts
++++ b/build/SymbolModule.types.d.ts
+@@ -54,6 +54,12 @@ export type SymbolViewProps = {
+      * @platform ios
+      */
+     resizeMode?: ContentMode;
++    /**
++     * The point size the symbol is drawn at, as `UIImage.SymbolConfiguration(pointSize:)`; with
++     * `resizeMode` `center`, the symbol keeps it whatever the view's size. Otter's patch.
++     * @platform ios
++     */
++    pointSize?: number;
+     /**
+      * The animation configuration to apply to the symbol.
+      * @platform ios
+diff --git a/ios/SymbolModule.swift b/ios/SymbolModule.swift
+index 056f9ae1bc45b31fb750dcc352a3378b257d982f..1ba00f7c8c6e12a3b46985949b59525f44945948 100644
+--- a/ios/SymbolModule.swift
++++ b/ios/SymbolModule.swift
+@@ -33,6 +33,10 @@ public class SymbolModule: Module {
+         view.palette = color ?? []
+       }
+ 
++      Prop("pointSize") { (view, pointSize: Double?) in
++        view.pointSize = pointSize.map { CGFloat($0) }
++      }
++
+       Prop("resizeMode") { (view, resizeMode: SymbolContentMode?) in
+         view.imageContentMode = resizeMode?.toContentMode() ?? SymbolView.defaultContentMode
+       }
+diff --git a/ios/SymbolView.swift b/ios/SymbolView.swift
+index d3209d17a4a0f91a2b6a18688a93e574a7da7d71..db54509a3fef8d7cf7a49ef4fc46242833b7ed3a 100644
+--- a/ios/SymbolView.swift
++++ b/ios/SymbolView.swift
+@@ -24,6 +24,7 @@ class SymbolView: ExpoView {
+   var imageContentMode: UIView.ContentMode = .scaleToFill
+ #endif
+   var symbolType: SymbolType = .monochrome
++  var pointSize: CGFloat?
+   var tint: UIColor?
+   var animationSpec: AnimationSpec?
+   var palette = [UIColor]()
+@@ -124,7 +125,7 @@ class SymbolView: ExpoView {
+     #if os(tvOS)
+     var config = UIImage.SymbolConfiguration(pointSize: 18.0, weight: weight, scale: scale)
+     #else
+-    var config = UIImage.SymbolConfiguration(pointSize: UIFont.systemFontSize, weight: weight, scale: scale)
++    var config = UIImage.SymbolConfiguration(pointSize: pointSize ?? UIFont.systemFontSize, weight: weight, scale: scale)
+     #endif
+ 
+     switch symbolType {

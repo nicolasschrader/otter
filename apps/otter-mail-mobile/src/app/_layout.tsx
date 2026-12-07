@@ -80,7 +80,7 @@ function MailStack() {
         ...base,
         colors: {
           ...base.colors,
-          primary: theme.colors.primary,
+          primary: theme.colors.foreground,
           background: theme.colors.canvas,
           card: theme.colors.canvas,
           text: theme.colors.foreground,

@@ -22,6 +22,9 @@ import { AgentNotificationDevice, useFollowAgentNotifications } from "../notific
 
 export { ErrorBoundary } from "expo-router";
 
+// A link that opens Settings on launch opens it over the tabs, so closing it has somewhere to go.
+export const unstable_settings = { anchor: "(tabs)" };
+
 const queryClient = new QueryClient();
 
 // What was touched, as breadcrumbs for error reports.
@@ -81,7 +84,7 @@ function App() {
         ...base,
         colors: {
           ...base.colors,
-          primary: theme.colors.primary,
+          primary: theme.colors.foreground,
           background: theme.colors.canvas,
           card: theme.colors.canvas,
           text: theme.colors.foreground,

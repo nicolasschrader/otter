@@ -60,7 +60,7 @@ export function UsageRow() {
   return (
     <SettingsSwitchRow
       icon="chart.bar"
-      title="Share anonymous usage"
+      title="Share usage"
       value={usage === true}
       onValueChange={(value) =>
         void chooseUsage(value, "settings").catch((error: unknown) =>

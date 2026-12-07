@@ -39,7 +39,7 @@ export function ChatSettings() {
     <SettingsPage>
       <Stack.Screen options={{ title: "Chat" }} />
       {choices.length > 0 ? (
-        <SettingsSection footer="The agent a new chat runs on. You can switch in the chat's agent picker.">
+        <SettingsSection>
           <PickerRow
             title="New chats start with"
             value={state?.selected ?? ""}
@@ -48,7 +48,7 @@ export function ChatSettings() {
           />
         </SettingsSection>
       ) : null}
-      <SettingsSection footer="Queue follow-ups while the agent runs or steer the current run. Touch and hold Send to do the opposite for one message.">
+      <SettingsSection footer="Touch and hold Send to do the other for one message.">
         <PickerRow
           title="Follow-up behavior"
           value={followUp}
@@ -73,18 +73,17 @@ function AutoSettle() {
   };
   return (
     <SettingsSection
-      title="Auto-settle"
-      footer={`Chats with no new messages for a while settle on their own, after 1 to ${AUTO_SETTLE_MAX_DAYS} days. Any new message brings a chat back.`}
+      footer={`After 1 to ${AUTO_SETTLE_MAX_DAYS} quiet days. A new message brings a chat back.`}
     >
       <SettingsSwitchRow
-        title="Auto-settle inactive chats"
+        title="Auto-settle quiet chats"
         value={days !== null}
         onValueChange={(on) => setAutoSettleDays(on ? AUTO_SETTLE_DEFAULT_DAYS : null)}
       />
       {days !== null ? (
         <SettingsCell>
           <Text size="base" style={{ flex: 1 }}>
-            Days before auto-settle
+            Days
           </Text>
           <TextInput
             value={typed ?? String(days)}

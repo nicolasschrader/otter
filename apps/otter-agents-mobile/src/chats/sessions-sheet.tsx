@@ -66,7 +66,6 @@ export function SessionsSheet() {
             title="Show all"
             size="lg"
             variant={everywhere ? "glass-prominent" : "glass"}
-            tint={everywhere ? theme.colors.primary : undefined}
             onPress={() => setEverywhere(!everywhere)}
           />
         ) : null

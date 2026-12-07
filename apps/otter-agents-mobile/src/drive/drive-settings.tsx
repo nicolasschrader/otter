@@ -48,7 +48,7 @@ export function DriveSettingsScreen() {
       <SettingsPage>
         <SettingsSection
           title="Drives"
-          footer="Otter Drive is your Otter account's. A drive that's off isn't shown in Drive on this iPhone, can't be uploaded to, and isn't offered to agents."
+          footer="Drives that are off are hidden here and from your agents."
         >
           {drives.isError ? (
             <SettingsButton
@@ -73,7 +73,7 @@ export function DriveSettingsScreen() {
                 key={SHARED}
                 icon={<SharedMark size={20} />}
                 title="Shared with me"
-                description="Documents people shared with you on their own"
+                description="Documents shared with you"
                 value={!hidden.has(SHARED)}
                 onValueChange={(on) => void setShown(SHARED, on)}
               />,

@@ -6,6 +6,9 @@ import { Icon, type IconName } from "./icon.tsx";
 import { Switch } from "./switch.tsx";
 import { Text, type TextProps } from "./text.tsx";
 
+/** How far a row's content sits in from the card's edge: a group's title and footer line up with it, as on the Mac. */
+const INSET = 16;
+
 /** SettingsKit.swift: T3 Code's settings look, titled groups on soft cards. */
 export function SettingsPage({ children, ...props }: ScrollViewProps & { children: ReactNode }) {
   const theme = useTheme();
@@ -43,7 +46,7 @@ export function SettingsSection({
           weight="medium"
           color="mutedForeground"
           accessibilityRole="header"
-          style={{ paddingHorizontal: 8 }}
+          style={{ paddingHorizontal: INSET }}
         >
           {title}
         </Text>
@@ -64,7 +67,7 @@ export function SettingsSection({
         ))}
       </View>
       {footer ? (
-        <View style={{ paddingHorizontal: 8, paddingTop: 1, gap: 6 }}>
+        <View style={{ paddingHorizontal: INSET, paddingTop: 1, gap: 6 }}>
           {typeof footer === "string" ? <SettingsFooterText>{footer}</SettingsFooterText> : footer}
         </View>
       ) : null}
@@ -79,7 +82,9 @@ export function SettingsFooterText(props: Omit<TextProps, "size" | "color">) {
 export function SettingsDivider() {
   const theme = useTheme();
   return (
-    <View style={{ height: 1, marginLeft: 16, backgroundColor: alpha(theme.colors.border, 0.7) }} />
+    <View
+      style={{ height: 1, marginLeft: INSET, backgroundColor: alpha(theme.colors.border, 0.7) }}
+    />
   );
 }
 
@@ -91,7 +96,7 @@ export function SettingsCell({ children }: { children: ReactNode }) {
         flexDirection: "row",
         alignItems: "center",
         gap: 11,
-        paddingHorizontal: 16,
+        paddingHorizontal: INSET,
         minHeight: 50,
       }}
     >
@@ -100,12 +105,19 @@ export function SettingsCell({ children }: { children: ReactNode }) {
   );
 }
 
-function Leading({ icon, tone }: { icon?: IconName | ReactNode; tone?: ColorToken }) {
+/** A row's symbol or avatar, in a column of its own so the titles beside it line up. */
+export function SettingsLeading({
+  icon,
+  tone,
+}: {
+  icon?: IconName | ReactNode;
+  tone?: ColorToken;
+}) {
   if (icon === undefined) return null;
   return (
-    <View style={{ width: 24, alignItems: "center" }}>
+    <View style={{ width: 22, alignItems: "center" }}>
       {typeof icon === "string" ? (
-        <Icon name={icon as IconName} size={19} color={tone ?? "foreground"} />
+        <Icon name={icon as IconName} size={15} color={tone ?? "foreground"} />
       ) : (
         icon
       )}
@@ -144,7 +156,7 @@ export function SettingsRow({
 }: SettingsRowProps) {
   const content = (
     <SettingsCell>
-      <Leading icon={icon} tone={tone} />
+      <SettingsLeading icon={icon} tone={tone} />
       {mark}
       <Text size="base" color={tone ?? "foreground"} numberOfLines={1} style={{ flexShrink: 1 }}>
         {title}
@@ -208,7 +220,7 @@ export function SettingsSwitchRow({
       style={{ opacity: disabled ? 0.4 : 1 }}
     >
       <SettingsCell>
-        <Leading icon={icon} />
+        <SettingsLeading icon={icon} />
         {description ? (
           <View style={{ flex: 1, paddingVertical: 10, gap: 2 }}>
             <Text size="base" numberOfLines={1}>

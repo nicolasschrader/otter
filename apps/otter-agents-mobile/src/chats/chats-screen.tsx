@@ -246,12 +246,7 @@ export function ChatsScreen() {
       />
       {selecting ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button
-            icon="checkmark"
-            variant="prominent"
-            tintColor={theme.colors.primary}
-            onPress={endSelecting}
-          >
+          <Stack.Toolbar.Button icon="checkmark" onPress={endSelecting}>
             Done
           </Stack.Toolbar.Button>
         </Stack.Toolbar>

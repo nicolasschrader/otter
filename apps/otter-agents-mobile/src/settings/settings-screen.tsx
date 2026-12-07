@@ -1,9 +1,9 @@
 import { SettingsIndex } from "@otter/mobile/settings/settings-index";
+import { AgentMark } from "@otter/ui-native/components/agent-mark";
 import { SettingsRow, SettingsSection } from "@otter/ui-native/components/settings";
 import { useTheme } from "@otter/ui-native/theme";
 import { Stack, router } from "expo-router";
 
-import { OtterMark } from "../agents/otter-mark.tsx";
 import { DEV_TOOLS, usageAvailable } from "../core.ts";
 import { DriveSettingsRow } from "../drive/drive-settings.tsx";
 
@@ -25,7 +25,7 @@ export function SettingsScreen() {
           <SettingsRow
             key="agents"
             title="Agents"
-            icon={<OtterMark size={20} color={theme.colors.foreground} />}
+            icon={<AgentMark size={17} color={theme.colors.foreground} />}
             onPress={() => router.push("/settings/agents")}
           />,
           <DriveSettingsRow key="drive" />,

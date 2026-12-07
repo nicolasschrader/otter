@@ -16,11 +16,8 @@ import { PickerRow } from "@otter/ui-native/components/picker-row";
 export function NotificationsSection() {
   const { mode, update } = useAgentNotificationsMode();
   const device = useDeviceNotifications();
-  const footer = device.enabled
-    ? phoneNotificationsDescription(mode)
-    : "Notifications are off for this iPhone.";
   return (
-    <SettingsSection footer={footer}>
+    <SettingsSection footer={device.enabled ? phoneNotificationsDescription(mode) : undefined}>
       <SettingsSwitchRow
         title="Notifications"
         icon="bell.badge"

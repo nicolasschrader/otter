@@ -18,12 +18,11 @@ export type IconProps = {
 };
 
 /**
- * A symbol at a point size is about 1.2 times as tall as the size and as wide as its shape
- * makes it; `SymbolView` fits the symbol into its box, so the box is that tall and wide enough
- * for the widest, and overflows the square frame the layout sees.
+ * The symbol is drawn at `size` points and centered, as SwiftUI draws it, never scaled to a box:
+ * symbols differ in shape (a minus is short, an envelope wide), and fitting each to one box made
+ * most of them too big. It can spill past the square frame the layout sees, as SwiftUI's does.
  */
-const TALL = 1.2;
-const WIDE = 1.8;
+const BOX = 2;
 
 /** An SF Symbol, drawn by the system: decorative, so the control around it carries the label. */
 export function Icon({
@@ -45,8 +44,9 @@ export function Icon({
         name={name}
         weight={weight}
         tintColor={tint ?? theme.colors[color]}
-        resizeMode="scaleAspectFit"
-        style={{ position: "absolute", width: size * WIDE, height: size * TALL }}
+        pointSize={size}
+        resizeMode="center"
+        style={{ position: "absolute", width: size * BOX, height: size * BOX }}
       />
     </View>
   );

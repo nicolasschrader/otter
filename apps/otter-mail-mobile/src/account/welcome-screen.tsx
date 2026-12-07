@@ -164,7 +164,7 @@ function WelcomeButton({
   onPress: () => void;
 }) {
   const theme = useTheme();
-  const color: ColorToken = prominent ? "primaryForeground" : "primary";
+  const color: ColorToken = prominent ? "canvas" : "foreground";
   return (
     <Pressable
       onPress={onPress}
@@ -175,7 +175,7 @@ function WelcomeButton({
     >
       <Glass
         interactive={!disabled}
-        tint={prominent ? theme.colors.primary : undefined}
+        tint={prominent ? theme.colors.foreground : undefined}
         style={{
           minHeight: 50,
           flexDirection: "row",

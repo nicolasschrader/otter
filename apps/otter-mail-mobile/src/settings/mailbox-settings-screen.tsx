@@ -107,10 +107,7 @@ function MailboxSettings({ mailbox, mailboxes }: { mailbox: Mailbox; mailboxes: 
       {alias ? null : (
         <>
           <SignInSection account={account} />
-          <SettingsSection
-            title="Services"
-            footer="Turned off, its mail isn't synced or shown, here and on your other devices."
-          >
+          <SettingsSection title="Services" footer="Off, its mail isn't synced on any device.">
             <ShowSwitch mailbox={mailbox} locked={locked} title="Mail" icon="envelope" />
           </SettingsSection>
           <MailboxNotifications account={account} />
@@ -267,7 +264,7 @@ function RemoveSection({ account }: { account: MailAccount }) {
   const router = useRouter();
   const remove = useRemoveAccount();
   return (
-    <SettingsSection footer="Removes the account and its mail from Otter, on all your devices. Its mail stays with your mail provider.">
+    <SettingsSection footer="Removes it from Otter on all your devices. Your mail stays with your provider.">
       <SettingsButton
         title="Remove account"
         destructive
