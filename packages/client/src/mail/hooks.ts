@@ -656,6 +656,36 @@ export function messageQuery(accountId: string, messageId: string) {
   };
 }
 
+/**
+ * Speculatively fetches a message on hover in the `"prefetch"` lane without occupying
+ * TanStack Query's in-flight slot, so clicking the row before prefetch finishes still
+ * starts an immediate `"opened"` read.
+ */
+export async function prefetchMessage(
+  qc: ReturnType<typeof useQueryClient>,
+  accountId: string,
+  messageId: string,
+): Promise<void> {
+  const key = queryKeys.message(accountId, messageId);
+  const state = qc.getQueryState(key);
+  const fresh =
+    state !== undefined &&
+    state.data !== undefined &&
+    !state.isInvalidated &&
+    Date.now() - state.dataUpdatedAt < STALE_TIME;
+  if (fresh || state?.fetchStatus === "fetching") return;
+  const updatedAt = state?.dataUpdatedAt ?? 0;
+  try {
+    const detail = await mailApi.getMessage(accountId, messageId, { prefetch: true });
+    const current = qc.getQueryState(key);
+    if (!current || (current.dataUpdatedAt === updatedAt && current.fetchStatus !== "fetching")) {
+      qc.setQueryData(key, detail);
+    }
+  } catch {
+    // Hover prefetch is best-effort; opening the row surfaces any real error.
+  }
+}
+
 export function useMessage(accountId: string | null, messageId: string | null) {
   return useQuery<MessageDetail | null>({
     ...messageQuery(accountId ?? "", messageId ?? ""),

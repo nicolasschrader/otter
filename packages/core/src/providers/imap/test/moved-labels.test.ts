@@ -221,6 +221,62 @@ describe("gmail:getCachedLabelIds for moved IMAP messages", () => {
     expect(getCachedLabelIds({ accountId: account, messageId: "m-uncached" })).toBeNull();
   });
 
+  it("records confirmed deletions and broadcasts once even when no cached SQLite row existed", async () => {
+    const { setPlatform } = await import("../../../platform.ts");
+    const files = new Map<string, string>();
+    const broadcasts: { channel: string; params: unknown }[] = [];
+    setPlatform({
+      database: () => database as unknown as SqlDatabase,
+      broadcast: (channel: string, params?: unknown) => broadcasts.push({ channel, params }),
+      onResume: () => () => {},
+      log: () => {},
+      files: {
+        read: async (name: string) => files.get(name) ?? null,
+        write: async (name: string, content: string) => void files.set(name, content),
+        remove: async (name: string) => void files.delete(name),
+      },
+      secrets: {
+        get: async () => null,
+        set: async () => {},
+        delete: async () => {},
+      },
+    } as unknown as Platform);
+
+    const accountStore = await import("../../../services/account-store.ts");
+    const mailStore = await import("../../../services/mail-store.ts");
+    const { registerMailHandlers } = await import("../../../handlers/mail.ts");
+    const { registeredHandlers } = await import("../../../ipc.ts");
+
+    const account = "me@gmail.test";
+    await accountStore.addAccount({ id: account, email: account, name: "Me" });
+
+    // Opening an uncached message that the provider reports as notFound calls deleteMessage with no SQLite row.
+    expect(mailStore.deleteMessage(account, "m-uncached-gone")).toBe(false);
+    expect(mailStore.wasMessageDeleted(account, "m-uncached-gone")).toBe(true);
+    expect(broadcasts).toEqual([
+      {
+        channel: "gmail:messages-deleted",
+        params: { accountId: account, messageIds: ["m-uncached-gone"] },
+      },
+    ]);
+
+    // Repeating deleteMessage for the already-recorded deletion does not re-broadcast.
+    expect(mailStore.deleteMessage(account, "m-uncached-gone")).toBe(false);
+    expect(broadcasts).toHaveLength(1);
+
+    registerMailHandlers();
+    const getCachedLabelIds = registeredHandlers().get("gmail:getCachedLabelIds")!;
+    expect(getCachedLabelIds({ accountId: account, messageId: "m-uncached-gone" })).toEqual([]);
+
+    // Re-syncing the same ID as unread clears the deletion marker and returns live labels.
+    mailStore.upsertMessages(account, [summary("m-uncached-gone", ["INBOX", "UNREAD"])]);
+    expect(mailStore.wasMessageDeleted(account, "m-uncached-gone")).toBe(false);
+    expect(getCachedLabelIds({ accountId: account, messageId: "m-uncached-gone" })).toEqual([
+      "INBOX",
+      "UNREAD",
+    ]);
+  });
+
   it("resolves a queued IMAP read's folder inside withImap after an earlier rename runs", async () => {
     const selectedPaths: string[] = [];
     let currentFolders = [

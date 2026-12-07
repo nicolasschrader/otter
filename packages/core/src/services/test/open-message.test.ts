@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { setPlatform, type Platform } from "../../platform.ts";
-import type { Opened } from "../../providers/provider.ts";
+import type { Lane, Opened } from "../../providers/provider.ts";
 import type { MessageDetail } from "../../types.ts";
 import { openMessage } from "../open-message.ts";
 
+const forgetMessage = vi.hoisted(() => vi.fn());
 const provider = {
   kind: "gmail",
+  background: vi.fn((_lane: Lane, fn: () => Promise<unknown>) => fn()),
   currentMessageId: vi.fn<(accountId: string, id: string) => string>((_accountId, id) => id),
   getMessage: vi.fn<(accountId: string, id: string, opened?: Opened) => Promise<MessageDetail>>(),
   errorKind: (err: unknown) =>
@@ -20,7 +22,7 @@ vi.mock("../mail-store.ts", () => ({
   getMessageDetail: (_accountId: string, id: string) => cached.get(id) ?? null,
   upsertMessageDetail: (_accountId: string, detail: MessageDetail) => cached.set(detail.id, detail),
 }));
-vi.mock("../mail-sync.ts", () => ({ forgetMessage: vi.fn() }));
+vi.mock("../mail-sync.ts", () => ({ forgetMessage }));
 
 const ME = "me@gmail.test";
 const detail = (id: string) => ({ id, bodyText: "Hi" }) as MessageDetail;
@@ -28,6 +30,9 @@ const detail = (id: string) => ({ id, bodyText: "Hi" }) as MessageDetail;
 beforeEach(() => {
   cached.clear();
   logged.length = 0;
+  forgetMessage.mockReset();
+  provider.background.mockReset();
+  provider.background.mockImplementation((_lane: Lane, fn: () => Promise<unknown>) => fn());
   provider.getMessage.mockReset();
   provider.currentMessageId.mockReset();
   provider.currentMessageId.mockImplementation((_accountId, id) => id);
@@ -90,6 +95,55 @@ describe("opening a message", () => {
     });
     expect(await openMessage(ME, "m4")).toBeNull();
     expect(signal?.aborted).toBe(true);
+    expect(forgetMessage).toHaveBeenCalledWith(ME, "m4");
+  });
+
+  it("runs hover prefetches in the prefetch lane without opened priority and does not block an explicit open", async () => {
+    let finishPrefetch!: (d: MessageDetail) => void;
+    let finishOpen!: (d: MessageDetail) => void;
+    provider.getMessage
+      .mockImplementationOnce(
+        () => new Promise<MessageDetail>((resolve) => (finishPrefetch = resolve)),
+      )
+      .mockImplementationOnce(
+        () => new Promise<MessageDetail>((resolve) => (finishOpen = resolve)),
+      );
+
+    // Duplicate prefetches share one background prefetch request with no Opened context.
+    const prefetch1 = openMessage(ME, "m5", { prefetch: true });
+    const prefetch2 = openMessage(ME, "m5", { prefetch: true });
+    expect(provider.background).toHaveBeenCalledTimes(1);
+    expect(provider.background).toHaveBeenCalledWith("prefetch", expect.any(Function));
+    expect(provider.getMessage).toHaveBeenCalledTimes(1);
+    expect(provider.getMessage).toHaveBeenNthCalledWith(1, ME, "m5");
+
+    // An explicit open for the same message starts an "opened" read immediately instead of waiting behind prefetch.
+    const explicit = openMessage(ME, "m5");
+    expect(provider.getMessage).toHaveBeenCalledTimes(2);
+    expect(provider.getMessage).toHaveBeenNthCalledWith(2, ME, "m5", {
+      signal: expect.any(AbortSignal),
+      mark: expect.any(Function),
+    });
+
+    // Explicit open resolves immediately once its high-priority fetch answers, even while prefetch is still pending.
+    finishOpen(detail("m5"));
+    expect(await explicit).toEqual(detail("m5"));
+
+    finishPrefetch(detail("m5"));
+    expect(await Promise.all([prefetch1, prefetch2])).toEqual([detail("m5"), detail("m5")]);
+  });
+
+  it("reuses an in-flight explicit open when a prefetch arrives for the same message", async () => {
+    let finishOpen!: (d: MessageDetail) => void;
+    provider.getMessage.mockReturnValueOnce(new Promise((resolve) => (finishOpen = resolve)));
+
+    const explicit = openMessage(ME, "m6");
+    const prefetch = openMessage(ME, "m6", { prefetch: true });
+    expect(provider.getMessage).toHaveBeenCalledTimes(1);
+    expect(provider.background).not.toHaveBeenCalled();
+
+    finishOpen(detail("m6"));
+    expect(await Promise.all([explicit, prefetch])).toEqual([detail("m6"), detail("m6")]);
   });
 
   it("resolves moved message IDs before cache lookup and in-flight deduplication", async () => {

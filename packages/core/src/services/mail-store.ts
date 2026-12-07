@@ -22,7 +22,9 @@ function recordDeleted(accountId: string, ids: readonly string[]): void {
   if (ids.length === 0) return;
   let set = recentlyDeleted.get(accountId);
   if (!set) recentlyDeleted.set(accountId, (set = new Set()));
+  const added: string[] = [];
   for (const id of ids) {
+    if (!set.has(id)) added.push(id);
     set.delete(id);
     set.add(id);
   }
@@ -31,7 +33,9 @@ function recordDeleted(accountId: string, ids: readonly string[]): void {
     if (oldest === undefined) break;
     set.delete(oldest);
   }
-  platform().broadcast?.("gmail:messages-deleted", { accountId, messageIds: [...ids] });
+  if (added.length > 0) {
+    platform().broadcast?.("gmail:messages-deleted", { accountId, messageIds: added });
+  }
 }
 
 function unmarkDeleted(accountId: string, ids: readonly string[]): void {
@@ -690,7 +694,7 @@ function deleteMessageRow(accountId: string, messageId: string): boolean {
 
 export function deleteMessage(accountId: string, messageId: string): boolean {
   const deleted = deleteMessageRow(accountId, messageId);
-  if (deleted) recordDeleted(accountId, [messageId]);
+  recordDeleted(accountId, [messageId]);
   return deleted;
 }
 

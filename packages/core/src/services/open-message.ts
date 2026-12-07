@@ -14,24 +14,63 @@ const OPEN_TIMEOUT_MS = 30_000;
 const SLOW_MS = 5_000;
 
 const opening = new Map<string, Promise<MessageDetail | null>>();
+const prefetching = new Map<string, Promise<MessageDetail | null>>();
 
 /**
  * A message the user opened: from the cache, else from its mailbox ahead of
  * the other work there. Asked for again on its way, it answers with the same
- * request. null: the mailbox no longer has it.
+ * request. With `prefetch: true` (hover prefetch), runs in the `"prefetch"`
+ * lane without `"opened"` priority so explicit opens jump ahead. null: the
+ * mailbox no longer has it.
  */
-export function openMessage(accountId: string, messageId: string): Promise<MessageDetail | null> {
+export function openMessage(
+  accountId: string,
+  messageId: string,
+  options?: { prefetch?: boolean },
+): Promise<MessageDetail | null> {
   const provider = providerFor(accountId);
   const resolvedId = provider.currentMessageId?.(accountId, messageId) ?? messageId;
   const cached = mailStore.getMessageDetail(accountId, resolvedId);
   if (cached) return Promise.resolve(cached);
   const key = `${accountId}\n${resolvedId}`;
+  if (options?.prefetch) {
+    const activeOpen = opening.get(key);
+    if (activeOpen) return activeOpen;
+    let pending = prefetching.get(key);
+    if (!pending) {
+      pending = downloadPrefetch(provider, accountId, resolvedId).finally(() =>
+        prefetching.delete(key),
+      );
+      prefetching.set(key, pending);
+    }
+    return pending;
+  }
   let pending = opening.get(key);
   if (!pending) {
     pending = download(provider, accountId, resolvedId).finally(() => opening.delete(key));
     opening.set(key, pending);
   }
   return pending;
+}
+
+async function downloadPrefetch(
+  provider: MailProvider,
+  accountId: string,
+  messageId: string,
+): Promise<MessageDetail | null> {
+  try {
+    const detail = await provider.background("prefetch", () =>
+      provider.getMessage(accountId, messageId),
+    );
+    mailStore.upsertMessageDetail(accountId, detail);
+    return detail;
+  } catch (err) {
+    if (provider.errorKind(err) === "notFound") {
+      forgetMessage(accountId, provider.currentMessageId?.(accountId, messageId) ?? messageId);
+      return null;
+    }
+    throw err;
+  }
 }
 
 async function download(

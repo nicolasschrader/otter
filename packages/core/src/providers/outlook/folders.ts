@@ -88,6 +88,7 @@ export function mailboxOf(accountId: string): Mailbox | null {
 
 export function forgetFolders(accountId: string): void {
   mailboxes.delete(accountId);
+  recoverableRetry.delete(accountId);
 }
 
 type ApiFolder = {
@@ -134,6 +135,7 @@ export async function readMailbox(accountId: string, opened?: Opened): Promise<M
   const known = previous?.wellKnown;
   const wellKnown: Mailbox["wellKnown"] = {};
   const init = opened ? { opened } : undefined;
+  let triedRecoverable = false;
   if (known?.inbox) {
     Object.assign(wellKnown, known);
     // A mailbox without an Archive gets one when mail is first archived (by Outlook too).
@@ -159,7 +161,7 @@ export async function readMailbox(accountId: string, opened?: Opened): Promise<M
         return [];
       });
       throwIfAborted(opened?.signal);
-      recoverableRetry.set(accountId, Date.now() + 60 * 60_000);
+      triedRecoverable = true;
       missing.forEach((name, i) => {
         const id = ok(answers[i]) ? (answers[i]!.body as { id?: string }).id : undefined;
         if (id) wellKnown[name] = id;
@@ -237,6 +239,7 @@ export async function readMailbox(accountId: string, opened?: Opened): Promise<M
   const mailbox: Mailbox = { wellKnown, folders, categories };
   mailboxes.set(accountId, mailbox);
   store.setKv(key(accountId), JSON.stringify(mailbox));
+  if (triedRecoverable) recoverableRetry.set(accountId, Date.now() + 60 * 60_000);
   return mailbox;
 }
 

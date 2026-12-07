@@ -771,11 +771,16 @@ export function registerMailHandlers(): void {
 
   handle("gmail:getMessage", async (params: unknown) => {
     const p = params as Record<string, unknown>;
-    console.log("[gmail:getMessage]", { accountId: p?.accountId, messageId: p?.messageId });
+    const prefetch = p?.prefetch === true;
+    console.log("[gmail:getMessage]", {
+      accountId: p?.accountId,
+      messageId: p?.messageId,
+      ...(prefetch ? { prefetch: true } : {}),
+    });
     try {
       const accountId = assertString(p?.accountId, "accountId");
       const messageId = assertString(p?.messageId, "messageId");
-      return await openMessage(accountId, messageId);
+      return await openMessage(accountId, messageId, prefetch ? { prefetch: true } : undefined);
     } catch (err) {
       console.log("[gmail:getMessage] error", { error: String(err) });
       throw err;

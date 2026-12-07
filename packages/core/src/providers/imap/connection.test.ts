@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { setPlatform, type Platform } from "../../platform.ts";
-import { closeImap, withImap } from "./connection.ts";
+import { closeImap, tier, withImap } from "./connection.ts";
 
 const clients: { isOpen: boolean; close: () => void }[] = [];
 let nextConnect:
@@ -82,6 +82,44 @@ describe("an IMAP account's command connection", () => {
     finishFirst();
     await Promise.all([first, opened, ...queued]);
     expect(order).toEqual(["opened", "sync 1", "sync 2"]);
+  });
+
+  it("queues prefetch-lane reads behind opened, user, and sync work", async () => {
+    let current: ReturnType<ReturnType<typeof tier>["get"]>;
+    const origRun = tier().run;
+    const origGet = tier().get;
+    tier().run = (value, fn) => {
+      const prev = current;
+      current = value;
+      try {
+        return fn();
+      } finally {
+        current = prev;
+      }
+    };
+    tier().get = () => current;
+    try {
+      const order: string[] = [];
+      let finishFirst!: () => void;
+      const first = withImap(ME, () => new Promise<void>((done) => (finishFirst = done)));
+      await settle();
+
+      const prefetch = tier().run("prefetch", () =>
+        withImap(ME, async () => void order.push("prefetch")),
+      );
+      const sync = tier().run("sync", () => withImap(ME, async () => void order.push("sync")));
+      const user = withImap(ME, async () => void order.push("user"));
+      const opened = withImap(ME, async () => void order.push("opened"), {
+        opened: { signal: new AbortController().signal, mark: () => {} },
+      });
+
+      finishFirst();
+      await Promise.all([first, prefetch, sync, user, opened]);
+      expect(order).toEqual(["opened", "user", "sync", "prefetch"]);
+    } finally {
+      tier().run = origRun;
+      tier().get = origGet;
+    }
   });
 
   it("starts over on a new connection once the app comes back", async () => {

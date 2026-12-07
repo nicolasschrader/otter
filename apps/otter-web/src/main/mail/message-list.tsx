@@ -52,7 +52,7 @@ import { AgentIcon } from "../agent/agent-icon";
 import { useQueryClient } from "@tanstack/react-query";
 import { mailApi } from "@otter/client/mail/api";
 import {
-  messageQuery,
+  prefetchMessage,
   queryKeys,
   threadQuery,
   useMessages,
@@ -2232,7 +2232,7 @@ function MessageListView({
     open: (m: MessageSummary) => onSelectMessage(m.id, m.accountId ?? accountId),
     prefetch: (m: MessageSummary) => {
       const owner = m.accountId ?? accountId;
-      void qc.prefetchQuery(messageQuery(owner, m.id));
+      void prefetchMessage(qc, owner, m.id);
       void qc.prefetchQuery(threadQuery(owner, m.threadId || m.id, alias));
     },
     deleteForever: (m: MessageSummary) => setConfirmDeleteRows([m]),

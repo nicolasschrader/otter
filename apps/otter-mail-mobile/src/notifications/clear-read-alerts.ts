@@ -46,9 +46,7 @@ function alertedMessage(notification: Notification) {
   return null;
 }
 
-const MAX_TRACKED_DELETIONS = 500;
-
-export async function clearReadAlerts(confirmedDeleted?: ReadonlyMap<string, ReadonlySet<string>>) {
+export async function clearReadAlerts() {
   const shown = await getPresentedNotificationsAsync();
   if (!shown.length) return;
   const accounts = await mailApi.listAccounts();
@@ -61,12 +59,9 @@ export async function clearReadAlerts(confirmedDeleted?: ReadonlyMap<string, Rea
         : entry.id === alerted.accountId,
     );
     if (!account || account.signedOut) continue;
-    if (confirmedDeleted?.get(account.id)?.has(alerted.messageId)) {
-      await dismissNotificationAsync(notification.request.identifier);
-      continue;
-    }
     // From the cache only: downloading bodies here would hold up the one the user opens,
-    // and an uncached message stays in Notification Center until sync caches its labels.
+    // and an uncached message stays in Notification Center until sync caches its labels
+    // (or core confirms its deletion, returning []).
     const labels = await mailApi.getCachedLabelIds(account.id, alerted.messageId);
     if (!labels) continue;
     const stale =
@@ -80,13 +75,12 @@ export async function clearReadAlerts(confirmedDeleted?: ReadonlyMap<string, Rea
  * front or its mail changes: the relay's silent push saying so can be late, or never come.
  */
 export function followReadAlerts(): () => void {
-  const confirmedDeleted = new Map<string, Set<string>>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const soon = () => {
     clearTimeout(timer);
     timer = setTimeout(
       () =>
-        void clearReadAlerts(confirmedDeleted).catch((error: unknown) =>
+        void clearReadAlerts().catch((error: unknown) =>
           console.warn("Couldn't clear read mail's alerts", error),
         ),
       1000,
@@ -97,25 +91,7 @@ export function followReadAlerts(): () => void {
     if (state === "active") soon();
   });
   const offMail = listen("gmail:mail-changed", soon);
-  const offDeleted = listen("gmail:messages-deleted", (payload) => {
-    const data = payload as { accountId?: unknown; messageIds?: unknown } | undefined;
-    if (typeof data?.accountId !== "string" || !Array.isArray(data.messageIds)) return;
-    let ids = confirmedDeleted.get(data.accountId);
-    if (!ids) confirmedDeleted.set(data.accountId, (ids = new Set()));
-    let added = false;
-    for (const id of data.messageIds) {
-      if (typeof id !== "string" || !id) continue;
-      ids.delete(id);
-      ids.add(id);
-      added = true;
-    }
-    while (ids.size > MAX_TRACKED_DELETIONS) {
-      const oldest = ids.values().next().value;
-      if (oldest === undefined) break;
-      ids.delete(oldest);
-    }
-    if (added) soon();
-  });
+  const offDeleted = listen("gmail:messages-deleted", soon);
   const offAccounts = listen("gmail:accounts-changed", soon);
   return () => {
     clearTimeout(timer);

@@ -341,8 +341,15 @@ export const mailApi = {
     ipc("gmail:getCachedLabelIds", { accountId, messageId }),
 
   /** null: the mailbox no longer has it. */
-  getMessage: (accountId: string, messageId: string): Promise<MessageDetail | null> =>
-    ipc("gmail:getMessage", { accountId, messageId }),
+  getMessage: (
+    accountId: string,
+    messageId: string,
+    options?: { prefetch?: boolean },
+  ): Promise<MessageDetail | null> =>
+    ipc(
+      "gmail:getMessage",
+      options?.prefetch ? { accountId, messageId, prefetch: true } : { accountId, messageId },
+    ),
 
   /** Where the conversation opens in its provider's web app; null: it has none. */
   getWebLink: (accountId: string, threadId: string, messageId: string): Promise<string | null> =>
