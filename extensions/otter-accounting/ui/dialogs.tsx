@@ -16,16 +16,18 @@ import {
   SelectValue,
 } from "@otter/ui/components/select";
 import { Switch } from "@otter/ui/components/switch";
+import { Textarea } from "@otter/ui/components/textarea";
 import { toast } from "@otter/ui/components/toast";
 import { ToggleGroup, ToggleGroupItem } from "@otter/ui/components/toggle-group";
 import { cn } from "@otter/ui/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArchiveIcon, ArchiveRestoreIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   accountingApi,
   type Account,
+  type BankApplication,
   type Category,
   type Entry,
   type Feed,
@@ -37,6 +39,7 @@ import {
   useCategories,
   useFeeds,
   useAccountingStatus,
+  useBankApplication,
   useHistory,
   useOverview,
   useProofs,
@@ -811,14 +814,209 @@ const COUNTRIES: Record<string, string> = {
  * Connects a bank, read only: the user picks it, gives consent at the bank itself, and comes
  * back to an account that keeps itself up to date. Otter never sees the bank's sign-in.
  */
-function ConnectBankDialog({
+function ConnectBankDialog(props: {
+  workspace: Workspace;
+  accountId?: string;
+  bank?: Feed["bank"];
+}) {
+  const application = useBankApplication(props.workspace.id);
+  const [changing, setChanging] = useState(false);
+  if (application.data && (application.data.appId === null || changing))
+    return (
+      <BankApplicationDialog
+        workspace={props.workspace}
+        application={application.data}
+        onDone={() => setChanging(false)}
+      />
+    );
+  return (
+    <BankListDialog
+      {...props}
+      ready={Boolean(application.data)}
+      failure={application.error}
+      onApplication={() => setChanging(true)}
+    />
+  );
+}
+
+/**
+ * The workspace's own application with Enable Banking, the licensed service that reaches the
+ * banks. Its owner makes it there (free for their own accounts) and brings its id and key: no
+ * application of Otter's stands in, so the connection is theirs.
+ */
+function BankApplicationDialog({
+  workspace,
+  application,
+  onDone,
+}: {
+  workspace: Workspace;
+  application: BankApplication;
+  onDone: () => void;
+}) {
+  const refresh = useRefresh();
+  const file = useRef<HTMLInputElement>(null);
+  const [appId, setAppId] = useState(application.appId ?? "");
+  const [privateKey, setPrivateKey] = useState("");
+  const [pending, setPending] = useState(false);
+  const owner = workspace.role === "owner";
+  // The dialog closes itself once saved: that goes on to the banks, as leaving a change does.
+  const saved = useRef(false);
+  const leave = () => (application.appId || saved.current ? onDone() : close());
+  const run = async (work: () => Promise<unknown>, done: string, then: () => void) => {
+    setPending(true);
+    try {
+      await work();
+      await refresh(workspace.id);
+      toast.success(done);
+      then();
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      size="large"
+      title="Your Enable Banking application"
+      description="Banks are reached through Enable Banking, a licensed service, as an application that is yours: free for your own accounts, and nobody else's stands in. Otter keeps its key sealed, to sync for you."
+      onOpenChange={(open) => !open && !pending && leave()}
+      confirmLabel={pending ? "Checking…" : "Save"}
+      confirmDisabled={
+        !owner || appId.trim().length < 8 || privateKey.trim().length < 200 || pending
+      }
+      onConfirm={() =>
+        run(
+          () =>
+            accountingApi.setBankApplication(workspace.id, {
+              appId: appId.trim(),
+              privateKey: privateKey.trim(),
+            }),
+          "Your Enable Banking application is set",
+          () => {
+            saved.current = true;
+            onDone();
+          },
+        )
+      }
+      destructiveAction={
+        owner && application.appId
+          ? {
+              label: "Remove",
+              onClick: () =>
+                void run(
+                  () => accountingApi.removeBankApplication(workspace.id),
+                  "Removed. Its bank connections have ended; their entries stay.",
+                  close,
+                ),
+            }
+          : undefined
+      }
+    >
+      {owner ? (
+        <div className="flex flex-col gap-4">
+          <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-body text-muted-foreground">
+            <li>
+              Sign up at{" "}
+              <button
+                type="button"
+                className="text-foreground underline underline-offset-2"
+                onClick={() => openLink("https://enablebanking.com/")}
+              >
+                enablebanking.com
+              </button>{" "}
+              and add an application for production.
+            </li>
+            <li>
+              Give it this redirect URL:
+              <span className="mt-1 flex items-center gap-1.5">
+                <code className="min-w-0 flex-1 rounded-md bg-foreground/[0.06] px-2 py-1 text-xs break-all text-foreground select-all">
+                  {application.redirectUrl}
+                </code>
+                <Button
+                  size="xs"
+                  onClick={() =>
+                    void navigator.clipboard.writeText(application.redirectUrl).then(
+                      () => toast.success("Copied"),
+                      () => toast.error("Couldn't copy it."),
+                    )
+                  }
+                >
+                  Copy
+                </Button>
+              </span>
+            </li>
+            <li>
+              Add your own bank accounts to it there: that is what makes it work without a contract.
+            </li>
+            <li>Bring its application ID and the private key it gave you.</li>
+          </ol>
+          <Field label="Application ID">
+            <Input
+              value={appId}
+              maxLength={100}
+              font="mono"
+              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+              onChange={(e) => setAppId(e.target.value)}
+            />
+          </Field>
+          <Field
+            label="Private key"
+            description={
+              application.appId
+                ? "Kept sealed and never shown again. Paste it only to replace it."
+                : "The .pem file. Kept sealed for this workspace, and never shown again."
+            }
+          >
+            <div className="flex flex-col gap-1.5">
+              <Textarea
+                value={privateKey}
+                spellCheck={false}
+                placeholder="-----BEGIN PRIVATE KEY-----"
+                className="max-h-24 min-h-16 font-mono text-xs"
+                onChange={(e) => setPrivateKey(e.target.value)}
+              />
+              <input
+                ref={file}
+                type="file"
+                accept=".pem,.key,.txt"
+                className="hidden"
+                onChange={(e) => {
+                  void e.target.files?.[0]?.text().then(setPrivateKey);
+                  e.target.value = "";
+                }}
+              />
+              <Button size="xs" className="self-start" onClick={() => file.current?.click()}>
+                Choose the key file…
+              </Button>
+            </div>
+          </Field>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Only the workspace's owner can bring its Enable Banking application.
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+function BankListDialog({
   workspace,
   accountId,
   bank: again,
+  ready,
+  failure,
+  onApplication,
 }: {
   workspace: Workspace;
   accountId?: string;
   bank?: Feed["bank"];
+  /** The workspace's application is known to be there. */
+  ready: boolean;
+  failure: unknown;
+  onApplication: () => void;
 }) {
   const refresh = useRefresh();
   const [country, setCountry] = useState(again?.country ?? "BE");
@@ -828,6 +1026,7 @@ function ConnectBankDialog({
   const banks = useQuery({
     queryKey: ["otter-accounting", "banks", workspace.id, country],
     queryFn: () => accountingApi.banks(workspace.id, country),
+    enabled: ready,
     retry: false,
     staleTime: 10 * 60_000,
   });
@@ -874,6 +1073,9 @@ function ConnectBankDialog({
           : "Read only: Otter sees balances and transactions, and can never move money. You sign in at your bank, not here, and can end the permission at any time."
       }
       onOpenChange={(open) => !open && close()}
+      secondaryAction={
+        waiting ? undefined : { label: "Enable Banking application…", onClick: onApplication }
+      }
     >
       {waiting ? (
         <p className="py-6 text-center text-sm text-muted-foreground">
@@ -907,7 +1109,11 @@ function ConnectBankDialog({
             />
           </div>
           <div className="flex h-72 flex-col overflow-y-auto rounded-lg border border-border/60">
-            {banks.isPending ? (
+            {failure ? (
+              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                {errorText(failure)}
+              </p>
+            ) : banks.isPending ? (
               <p className="py-6 text-center text-sm text-muted-foreground">Loading banks…</p>
             ) : banks.error ? (
               <p className="px-4 py-6 text-center text-sm text-muted-foreground">

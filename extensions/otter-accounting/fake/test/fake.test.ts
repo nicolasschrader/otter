@@ -131,6 +131,15 @@ describe("the made-up Otter Accounting", () => {
     const before = (await accounting.overview(PERSONAL)).accounts.find(
       (a) => a.institution === "N26",
     )!;
+    await expect(accounting.banks(PERSONAL, "DE")).rejects.toThrow(
+      "Enable Banking application first",
+    );
+    expect(
+      await accounting.setBankApplication(PERSONAL, {
+        appId: "made-up-application",
+        privateKey: `-----BEGIN PRIVATE KEY-----${"k".repeat(300)}-----END PRIVATE KEY-----`,
+      }),
+    ).toMatchObject({ appId: "made-up-application" });
     expect((await accounting.banks(PERSONAL, "DE")).map((b) => b.name)).toContain("N26");
     const made = await accounting.connectBank(PERSONAL, { bank: { name: "N26", country: "DE" } });
     expect(made.url).toBeNull();

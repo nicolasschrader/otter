@@ -14,6 +14,7 @@ import {
   type ApiError,
   type ApiSuccess,
   type Bank,
+  type BankApplication,
   type Batch,
   type Category,
   type ConnectBankResponse,
@@ -320,6 +321,13 @@ export async function openProof(workspace: string, id: string, name: string): Pr
   await platform().userFiles.open(name, new Uint8Array(await response.arrayBuffer()));
 }
 
+export const bankApplication = (workspace: string) =>
+  data(read<ApiSuccess<BankApplication>>(within(workspace, "bank")));
+/** The key goes to Accounting, which seals it, and is never read back. */
+export const setBankApplication = (workspace: string, input: unknown) =>
+  data(change<ApiSuccess<BankApplication>>("PUT", within(workspace, "bank"), input));
+export const removeBankApplication = (workspace: string) =>
+  data(change<ApiSuccess<BankApplication>>("DELETE", within(workspace, "bank")));
 export const banks = (workspace: string, country: string) =>
   data(read<ApiSuccess<Bank[]>>(within(workspace, `banks?country=${country}`)));
 export const feeds = (workspace: string) =>

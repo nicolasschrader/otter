@@ -9,7 +9,13 @@ export {
   syncFeed,
   syncFeeds,
 } from "./feeds.ts";
-export type { BankProvider, FeedRequest, RemoteAccount } from "./feeds.ts";
+export type { BankHost, BankProvider, FeedRequest, RemoteAccount } from "./feeds.ts";
 export { LedgerError, fingerprint, openLedger } from "./ledger.ts";
-export type { Changed, FeedAccess, Ledger, LedgerOptions } from "./ledger.ts";
+export type {
+  Changed,
+  FeedAccess,
+  Ledger,
+  LedgerOptions,
+  StoredBankApplication,
+} from "./ledger.ts";
 export type { Sql, SqlRow, SqlValue } from "./sql.ts";

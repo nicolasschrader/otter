@@ -24,6 +24,8 @@ const otterSessions: Record<string, { id: string; name: string; expiresIn: numbe
 };
 
 let runtime: Miniflare;
+/** The key of the Enable Banking application Robin brings. */
+let pem: string;
 
 /** Enable Banking, as this server asks it: what the bank holds, and what was asked of it. */
 const bank = {
@@ -78,6 +80,7 @@ beforeAll(async () => {
   const key = Buffer.from(
     (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer,
   ).toString("base64");
+  pem = `-----BEGIN PRIVATE KEY-----\n${key}\n-----END PRIVATE KEY-----`;
   const bundle = await build({
     entryPoints: ["src/worker.ts"],
     bundle: true,
@@ -100,8 +103,7 @@ beforeAll(async () => {
       bindings: {
         OTTER_AUTH_URL: accounts,
         PUBLIC_URL: origin,
-        ENABLE_BANKING_APP_ID: "app-1",
-        ENABLE_BANKING_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\n${key}\n-----END PRIVATE KEY-----`,
+        SECRETS_KEY: "a-long-random-secret-for-tests",
       },
       outboundService: (request: Request) => {
         if (new URL(request.url).origin === "https://api.enablebanking.com")
@@ -327,6 +329,18 @@ describe("a bank connection", () => {
       })
     ).body.data;
     const at = `${api}/workspaces/${made.id}`;
+    // No application of the server's stands in: the workspace's owner brings their own.
+    expect((await call(robin, "GET", `${at}/banks?country=BE`)).status).toBe(409);
+    expect((await call<{ data: unknown }>(robin, "GET", `${at}/bank`)).body.data).toEqual({
+      appId: null,
+      redirectUrl: `${origin}/api/feeds/callback`,
+    });
+    const brought = await call<{ data: unknown }>(robin, "PUT", `${at}/bank`, {
+      appId: "app-of-robin",
+      privateKey: pem,
+    });
+    expect(brought).toMatchObject({ status: 200, body: { data: { appId: "app-of-robin" } } });
+    expect(JSON.stringify(brought.body)).not.toContain("PRIVATE KEY");
     expect(
       (await call<{ data: { name: string }[] }>(robin, "GET", `${at}/banks?country=BE`)).body.data,
     ).toMatchObject([{ name: "Belfius" }]);

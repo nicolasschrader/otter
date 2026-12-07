@@ -452,6 +452,24 @@ export const bankSchema = z.object({
 });
 export type Bank = z.infer<typeof bankSchema>;
 
+/**
+ * The workspace's own application with Enable Banking, the licensed service bank connections go
+ * through: its owner registers it there and brings its id and key. `redirectUrl` is what they
+ * register with it, so a bank sends them back here.
+ */
+export const bankApplicationSchema = z.object({
+  appId: z.string().nullable(),
+  redirectUrl: z.string().url(),
+});
+export type BankApplication = z.infer<typeof bankApplicationSchema>;
+
+/** `privateKey`: the application's, in PEM. Kept sealed, and never sent back. */
+export const setBankApplicationSchema = z.object({
+  appId: z.string().trim().min(8).max(100),
+  privateKey: z.string().trim().min(200).max(10_000),
+});
+export type SetBankApplication = z.infer<typeof setBankApplicationSchema>;
+
 /** A line the bank shows but hasn't booked: not a fact yet, so not in the ledger. */
 export const pendingLineSchema = z.object({
   bookedOn: daySchema.nullable(),
