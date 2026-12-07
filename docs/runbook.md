@@ -52,6 +52,12 @@ the Google and GitHub settings that go with these URLs. D1 migrations run before
   revert on `main` so the next deploy doesn't bring it back. Migrations don't roll back: fix
   forward.
 
+## Accounting server
+
+Cloudflare Workers Builds deploys `apps/otter-accounting-server` (https://accounting.otterware.app)
+on every push to `main` that touches it, `packages/ledger` or `packages/contracts`. D1 migrations
+run before deployment. Check and roll back as the relay; its README has what it runs on.
+
 ## Mac, Linux and web app
 
 1. Every 6 hours (or on demand with `gh workflow run release.yml`), if `main` has unreleased

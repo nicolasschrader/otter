@@ -72,7 +72,7 @@ when a feature lands or goes.
   Agents**, **Settings → Accounts** (mail accounts and connections like Todoist), **Settings →
   Mail** (Mail features: Sign-in codes, Calendar invites, Translation), **Settings → Drive** and
   **Settings → Accounting**. Otter Accounting is a Lab (`lab: "modules:accounting"`, on dev runs
-  only until its server is deployed) and opt-in (`defaultEnabled: false`): it is in no rail, ⌘K or
+  and nightly builds) and opt-in (`defaultEnabled: false`): it is in no rail, ⌘K or
   agent's tools until both are on. Its `./fake` is its made-up server for `pnpm dev:fake`, which
   the shells install beside core's. A
   workspace (Otter Drive's Drive) is declared in the manifest's
@@ -207,7 +207,7 @@ when a feature lands or goes.
   Otter Accounting's API, a Cloudflare Worker with no pages (Hono): a directory in D1 (sessions,
   workspaces, members) and `@otter/ledger` per workspace, each in its own Durable Object, so a
   workspace's ledger can't reach another's. Its sessions come from Otter Accounts through the
-  relay, as Drive's. Not deployed yet: its README has the first deploy. Money is integer minor
+  relay, as Drive's. Money is integer minor
   units; a ledger migration only adds (each object migrates when it next wakes); never write a
   query that names a workspace: the object is the workspace.
 - `apps/otter-drive-cli`: the `otterdrive` npm package, the CLI for Otter Drive (published via
@@ -240,7 +240,7 @@ when a feature lands or goes.
   says `Fixes <SHORT-ID>` in its commit or PR, so Sentry resolves it with the release.
 - Usage analytics: anonymous and opt-in, to PostHog, only through `@otter/client`'s `track()`
   (docs/analytics.md).
-- Deploys: Cloudflare Workers Builds deploys `apps/otter-server`, `apps/otter-accounts-server`, `apps/otter-drive-server` (D1
+- Deploys: Cloudflare Workers Builds deploys `apps/otter-server`, `apps/otter-accounts-server`, `apps/otter-drive-server`, `apps/otter-accounting-server` (D1
   migrations then deploy) and `apps/website` on pushes to `main` that touch them; the Release
   workflow deploys `apps/otter-web-server/` with each release (below); `.github/workflows/publish-otterdrive-cli.yml`
   publishes `apps/otter-drive-cli` (`otterdrive`) to npm when its version bumps. GitHub Actions

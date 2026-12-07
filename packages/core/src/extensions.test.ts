@@ -122,7 +122,7 @@ describe("activating extensions", () => {
       "otter:modules": JSON.stringify({ books: false }),
     });
     expect(tools()).not.toContain("read_books");
-    // The Lab shows on dev runs only: a release doesn't have it, whatever was chosen.
+    // The Lab is not on stable builds: there it is off, whatever was chosen.
     setPlatform({ releaseTrack: "stable" } as Platform);
     followUiPreferences({ "otter:labs": JSON.stringify({ "modules:accounting": true }) });
     expect(tools()).not.toContain("read_books");
