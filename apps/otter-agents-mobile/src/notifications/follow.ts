@@ -3,6 +3,7 @@ import { useAgentNotificationsMode } from "@otter/client/agents/agent-settings";
 import { useChats } from "@otter/client/agents/chat-store";
 import {
   followTaps,
+  localChat,
   pushPointer,
   pushShows,
   pushedChat,
@@ -82,7 +83,7 @@ export function useFollowAgentNotifications(userId: string | null | undefined) {
       if (!pointer && !chat) return;
       clearLastNotificationResponse();
       if (pointer) taps.tap(id, () => pushedChat(pointer));
-      else if (chat) taps.tap(id, async () => ({ chat: { id: chat } }));
+      else if (chat) taps.tap(id, () => localChat(chat));
     }
     const subscription = addNotificationResponseReceivedListener(tapped);
     const last = getLastNotificationResponse();

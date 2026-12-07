@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   clearedSession,
   followTaps,
+  localChat,
   noticeShows,
   pointerChat,
   pushPointer,
@@ -88,7 +89,17 @@ describe("a tapped push", () => {
       return { ok: true };
     });
     expect(await pushedChat(pointer)).toEqual({ chat: made });
-    expect(invoke).toHaveBeenCalledWith("agent:delivered", { sessionKey: pointer.sessionKey });
+    expect(invoke).toHaveBeenCalledWith("agent:delivered", {
+      sessionKey: pointer.sessionKey,
+      kind: pointer.kind,
+    });
+  });
+
+  it("waits for chat store ready and returns missing for a deleted local chat", async () => {
+    useChats.setState({ ready: false, conversations: [] });
+    const pending = localChat("deleted-chat");
+    useChats.setState({ ready: true, conversations: [{ id: "other" } as Conversation] });
+    expect(await pending).toEqual({ failure: "missing" });
   });
 
   it("opens one already here without asking", async () => {

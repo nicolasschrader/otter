@@ -69,11 +69,35 @@ export async function pushedChat(pointer: PushPointer): Promise<PushedChat> {
     });
     const timer = setTimeout(() => done({ failure: "timeout" }), PUSHED_CHAT_WAIT_MS);
     Promise.resolve()
-      .then(() => agentApi.delivered(sessionKey))
+      .then(() => agentApi.delivered(sessionKey, pointer.kind))
       .catch((error: unknown) => {
         const chat = find();
         done(chat ? { chat } : { failure: "failed", error });
       });
+  });
+}
+
+/** The chat a local notification names, once the store has loaded; `missing` if it was deleted. */
+export async function localChat(id: string): Promise<PushedChat> {
+  const check = (): PushedChat | null => {
+    const state = useChats.getState();
+    const chat = state.conversations.find((c) => c.id === id);
+    if (chat) return { chat };
+    return state.ready ? { failure: "missing" } : null;
+  };
+  const immediate = check();
+  if (immediate) return immediate;
+  return new Promise<PushedChat>((resolve) => {
+    const done = (result: PushedChat) => {
+      clearTimeout(timer);
+      off();
+      resolve(result);
+    };
+    const off = useChats.subscribe(() => {
+      const result = check();
+      if (result) done(result);
+    });
+    const timer = setTimeout(() => done({ failure: "timeout" }), PUSHED_CHAT_WAIT_MS);
   });
 }
 

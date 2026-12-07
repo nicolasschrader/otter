@@ -2017,7 +2017,7 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
    * Otter session, so they start a chat. True once what was delivered has had time to be written:
    * then the session's last run starts the chat even when nothing in it is new, and the pointer goes.
    */
-  const pointed = new Map<string, boolean>();
+  const pointed = new Map<string, { settled: boolean; kind?: string }>();
 
   function catchUpNow(): void {
     if (!watching) return;
@@ -2084,13 +2084,17 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         runs = agentRunsSince(rows, since, active);
         // A chat read for the first time catches up on what was delivered to it while it was missed.
         for (const id of deliveredSince(rows, backlog)) if (!runs.includes(id)) runs.push(id);
-        // A push was tapped for this session: its chat starts from its last run, however old, or
-        // started by a message from another device.
-        const last =
-          watched === undefined && runs.length === 0 && delivered.get(key)
-            ? lastShownRun(rows)
-            : undefined;
-        if (last) runs.push(last);
+        const pointer = delivered.get(key);
+        // A push was tapped for this session: for Finished taps include the latest completed run
+        // even if an earlier delivery is already present; otherwise fall back to its last run once
+        // the delayed pass has given a new delivery time to land.
+        if (watched === undefined && pointer?.kind) {
+          const last =
+            pointer.kind === "finished" || (runs.length === 0 && pointer.settled)
+              ? lastShownRun(rows)
+              : undefined;
+          if (last && !runs.includes(last)) runs.push(last);
+        }
         lastRun.set(
           key,
           rows.findLast((m) => runOf(m) !== undefined && !isDelivery(m)),
@@ -2114,7 +2118,8 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       }
     }
     for (const key of caught) fresh.delete(key);
-    for (const [key, settled] of delivered) if (settled || started.has(key)) pointed.delete(key);
+    for (const [key, entry] of delivered)
+      if (entry.settled || started.has(key)) pointed.delete(key);
   }
 
   /** The gateway's session timestamp when this device last read it, so an unchanged one isn't read again. */
@@ -2799,10 +2804,15 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       else void ensureWatching();
     },
 
-    delivered(_settings, sessionKey) {
+    delivered(_settings, sessionKey, kind) {
       const catchUp = (settled: boolean) => {
-        if (sessionKey?.startsWith("agent:") && !watching?.sessions.has(sessionKey))
-          pointed.set(sessionKey, settled || pointed.get(sessionKey) === true);
+        if (sessionKey?.startsWith("agent:") && !watching?.sessions.has(sessionKey)) {
+          const prev = pointed.get(sessionKey);
+          pointed.set(sessionKey, {
+            settled: settled || prev?.settled === true,
+            kind: kind ?? prev?.kind,
+          });
+        }
         catchUpNow();
       };
       catchUp(false);

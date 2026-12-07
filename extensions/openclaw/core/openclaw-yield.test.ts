@@ -1141,7 +1141,11 @@ describe("what an agent delivers to Otter", () => {
         ([method, params]) => method === "chat.history" && params.sessionKey === key,
       ).length;
 
-    async function point(history: () => unknown, listed: object[] = others) {
+    async function point(
+      history: () => unknown,
+      listed: object[] = others,
+      kind: string | null = "message",
+    ) {
       gateway((method, params) => {
         if (method === "sessions.list") return { sessions: listed.map((s) => ({ ...s })) };
         if (method === "agents.list")
@@ -1158,7 +1162,7 @@ describe("what an agent delivers to Otter", () => {
         expect(fixture.request).toHaveBeenCalledWith("sessions.list", { limit: 200 }),
       );
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      openclaw.delivered!(settings, key);
+      openclaw.delivered!(settings, key, kind ?? undefined);
       return started;
     }
 
@@ -1220,6 +1224,45 @@ describe("what an agent delivers to Otter", () => {
           { sessionId: key, requestId: "run:req-1", chat: { title: "Watch the checks" } },
         ]),
       );
+    });
+
+    it("loads the latest completed run on a Finished tap even when an earlier delivery exists", async () => {
+      const started = await point(
+        () => ({
+          messages: [
+            delivered("d-earlier", "Earlier automation summary.", now - 60_000),
+            { ...sent, __openclaw: { idempotencyKey: "req-finished:user" } },
+            row("req-finished", [{ type: "text", text: "Finished reply from desktop." }], {
+              recordTimestampMs: now - 1000,
+            }),
+          ],
+        }),
+        [...others, { key, lastActivityAt: now, displayName: "Desktop chat" }],
+        "finished",
+      );
+      await vi.waitFor(() =>
+        expect(started.map((r) => r.requestId)).toEqual([
+          "run:delivery:d-earlier",
+          "run:req-finished",
+        ]),
+      );
+    });
+
+    it("does not run historical-run fallback for ordinary relay deliveries without a tap kind", async () => {
+      const old = now - 3 * 24 * 60 * 60 * 1000;
+      const started = await point(
+        () => ({
+          messages: [
+            sent,
+            row("req-old", [{ type: "text", text: "Old history." }], { recordTimestampMs: old }),
+          ],
+        }),
+        [...others, { key, lastActivityAt: old, displayName: "Old chat" }],
+        null,
+      );
+      await vi.waitFor(() => expect(reads()).toBe(1));
+      await vi.advanceTimersByTimeAsync(3010);
+      expect(started).toEqual([]);
     });
 
     it("is let go once the delayed read can't find it, without holding up the others", async () => {

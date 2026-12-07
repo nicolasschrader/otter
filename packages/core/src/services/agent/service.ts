@@ -618,11 +618,11 @@ export async function watchSessions(id: AgentId, sessions: WatchedSession[]): Pr
 }
 
 /** An agent's gateway delivered something to Otter: the agents that watch catch up on it. */
-export async function agentDelivered(sessionKey?: string): Promise<void> {
+export async function agentDelivered(sessionKey?: string, kind?: string): Promise<void> {
   for (const { entry, type } of await runnable()) {
     const provider = instance(entry, type);
     const settings = settingsOf(type, entry);
-    if (provider.delivered && settings.enabled) provider.delivered(settings, sessionKey);
+    if (provider.delivered && settings.enabled) provider.delivered(settings, sessionKey, kind);
   }
 }
 

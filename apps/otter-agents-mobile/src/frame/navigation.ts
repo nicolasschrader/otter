@@ -67,6 +67,8 @@ export function onChatReopened(listener: (id: string) => void): () => void {
 export function openChat(id: string, { morph = false }: { morph?: boolean } = {}): void {
   const { route } = front();
   closeSheets();
+  // A guarded sheet (like a dirty Scheduled editor) can prevent POP; don't navigate behind it.
+  if (front().sheets.length > 0) return;
   const shown = route?.name === CHAT ? (route.params as { id?: string } | undefined)?.id : null;
   if (shown === id) {
     for (const listener of reopened) listener(id);

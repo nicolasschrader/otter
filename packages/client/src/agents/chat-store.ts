@@ -528,16 +528,36 @@ async function loadChats(): Promise<void> {
     for (const c of s.conversations) {
       if (!listed.has(c.id) && (!known.has(c.id) || s.runs[c.id])) conversations.push(c);
     }
-    const unseen = new Set([...s.unseen].filter((id) => conversations.some((c) => c.id === id)));
-    conversations.sort((a, b) => b.updatedAt - a.updatedAt);
-    let activeId = s.activeId;
-    if (!conversations.some((c) => c.id === activeId)) {
+    // Reconcile a derived chat (created by tap catch-up) once the original chat for the same
+    // session arrives from sync, so the list never keeps both.
+    const originals = new Map<string, string>();
+    for (const c of conversations) {
+      if (c.sessionId && c.id !== deliveredChatId(c.provider, c.sessionId)) {
+        originals.set(`${c.provider}:${c.sessionId}`, c.id);
+      }
+    }
+    const replaced = new Map<string, string>();
+    const deduped = conversations.filter((c) => {
+      if (!c.sessionId || c.id !== deliveredChatId(c.provider, c.sessionId)) return true;
+      const original = originals.get(`${c.provider}:${c.sessionId}`);
+      if (!original) return true;
+      replaced.set(c.id, original);
+      return false;
+    });
+    for (const dupId of replaced.keys()) {
+      if (coreIds.delete(dupId)) void chatsApi.delete(dupId).catch(() => {});
+    }
+    const unseen = new Set([...s.unseen].filter((id) => deduped.some((c) => c.id === id)));
+    deduped.sort((a, b) => b.updatedAt - a.updatedAt);
+    let activeId = replaced.get(s.activeId) ?? s.activeId;
+    if (!deduped.some((c) => c.id === activeId)) {
       const blank =
-        conversations.find((c) => isBlank(c) && !hasDraft(s.drafts, c.id)) ?? newConversation();
-      if (!conversations.includes(blank)) conversations.unshift(blank);
+        deduped.find((c) => isBlank(c) && !hasDraft(s.drafts, c.id)) ?? newConversation();
+      if (!deduped.includes(blank)) deduped.unshift(blank);
       activeId = blank.id;
     }
-    return { conversations, device, ready: true, activeId, unseen };
+    const watched = s.watched ? (replaced.get(s.watched) ?? s.watched) : s.watched;
+    return { conversations: deduped, device, ready: true, activeId, watched, unseen };
   });
 }
 

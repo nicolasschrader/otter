@@ -288,8 +288,8 @@ export const agentApi = {
   ): Promise<{ ok: boolean }> => ipc("agent:watch", { provider, sessions }),
 
   /** A push was tapped for a session with no chat here yet: the agents catch up on it, making its chat. */
-  delivered: (sessionKey: string): Promise<{ ok: boolean }> =>
-    ipc("agent:delivered", { sessionKey }),
+  delivered: (sessionKey: string, kind?: AgentNoticeKind): Promise<{ ok: boolean }> =>
+    ipc("agent:delivered", kind ? { sessionKey, kind } : { sessionKey }),
 
   stageAttachments: (
     items: { name: string; mime: string; bytes: Uint8Array }[],
