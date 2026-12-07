@@ -235,6 +235,42 @@ describe("taps on notifications", () => {
     return { open, failed, taps: followTaps({ open, failed }) };
   };
 
+  it("give up on an earlier tap's chat waiting to open when a newer tap comes, or they stop", async () => {
+    const waits: { resolve: (opened: boolean) => void }[] = [];
+    const open = vi.fn(() => new Promise<boolean>((resolve) => waits.push({ resolve })));
+    const cancelOpen = vi.fn(() => waits.splice(0).forEach((w) => w.resolve(false)));
+    const taps = followTaps({ open, failed: vi.fn(), cancelOpen });
+    taps.tap("n-1", async () => ({ chat: { id: "a" } }));
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith("a"));
+    taps.tap("n-2", () => new Promise(() => {}));
+    expect(cancelOpen).toHaveBeenCalledTimes(1);
+
+    const other = followTaps({ open, failed: vi.fn(), cancelOpen });
+    other.tap("n-3", async () => ({ chat: { id: "c" } }));
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith("c"));
+    other.stop();
+    expect(cancelOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("catch an open that fails, say so, and let the same tap try again", async () => {
+    // Vitest fails the run on an unhandled rejection.
+    const error = new Error("navigation broke");
+    const open = vi.fn<(id: string) => Promise<boolean>>().mockRejectedValueOnce(error);
+    open.mockResolvedValue(true);
+    const failed = vi.fn<(failure: unknown, retry: () => void) => void>();
+    const cancelOpen = vi.fn();
+    const taps = followTaps({ open, failed, cancelOpen });
+    taps.tap("n-1", async () => ({ chat: { id: "a" } }));
+    await vi.waitFor(() =>
+      expect(failed).toHaveBeenCalledWith({ failure: "failed", error }, expect.any(Function)),
+    );
+    expect(cancelOpen).toHaveBeenCalledTimes(1);
+
+    taps.tap("n-1", async () => ({ chat: { id: "a" } }));
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
   it("open the latest tap's chat, never an earlier one that comes later", async () => {
     const { open, failed, taps } = follow();
     const first = later<{ chat: { id: string } }>();

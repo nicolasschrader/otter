@@ -2080,20 +2080,23 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
       const read = g.client.request<{
         sessionId?: string;
         messages?: Record<string, unknown>[];
+        sessionInfo?: { activeRunIds?: string[] };
       }>("chat.history", { sessionKey: key, limit: startOnly ? 1 : 200 });
       // A session pointed at that the gateway doesn't have (yet) leaves the others to be read.
       const history = watched === undefined ? await read.catch(() => null) : await read;
       if (!history) continue;
       const rows = history.messages ?? [];
+      // A session read by its key, past the list's first page, says what runs in it here.
+      const going = [...new Set([...active, ...(history.sessionInfo?.activeRunIds ?? [])])];
       readAt.set(key, activity);
       const at = cursorOf(history.sessionId, rows);
       if (watched !== undefined && at && at !== cursor) watching?.read?.(key, at);
       if (startOnly) continue;
       let runs: string[];
       if (cursor !== undefined)
-        runs = newRuns(lastRun, key, rows, rowsAfter(rows, cursor, history.sessionId), active);
+        runs = newRuns(lastRun, key, rows, rowsAfter(rows, cursor, history.sessionId), going);
       else {
-        runs = agentRunsSince(rows, since, active);
+        runs = agentRunsSince(rows, since, going);
         // A chat read for the first time catches up on what was delivered to it while it was missed.
         for (const id of deliveredSince(rows, backlog)) if (!runs.includes(id)) runs.push(id);
         const pointer = delivered.get(key);
@@ -2103,12 +2106,18 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         if (watched === undefined && pointer?.kind) {
           const last =
             pointer.kind === "finished"
-              ? (lastShownRun(rows, { deliveries: false, active }) ??
-                lastShownRun(rows, { active }))
+              ? (lastShownRun(rows, { deliveries: false, active: going }) ??
+                lastShownRun(rows, { active: going }))
               : runs.length === 0 && pointer.settled
-                ? lastShownRun(rows, { active })
+                ? lastShownRun(rows, { active: going })
                 : undefined;
           if (last && !runs.includes(last)) runs.push(last);
+          // The chat follows one run at a time: what finished first, not behind a run still going.
+          if (pointer.kind === "finished")
+            runs = [
+              ...runs.filter((id) => !going.includes(id)),
+              ...runs.filter((id) => going.includes(id)),
+            ];
         }
         lastRun.set(
           key,

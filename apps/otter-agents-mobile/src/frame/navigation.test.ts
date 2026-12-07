@@ -134,6 +134,38 @@ describe("opening a chat from behind sheets", () => {
     });
   });
 
+  it("doesn't open a tap's chat behind a sheet once a newer tap comes", async () => {
+    nav.root = { key: "root", index: 1, routes: [tabs(chatsStack()), { name: "settings" }] };
+    nav.held.add("root");
+    const taps = followTaps({ open: openChat, failed: vi.fn(), cancelOpen: cancelPendingOpen });
+    taps.tap("push-A", async () => ({ chat: { id: "A2" } }));
+    await flush();
+    taps.tap("push-B", () => new Promise(() => {}));
+
+    nav.held.clear();
+    nav.dispatch({ type: "POP", payload: { count: 1 }, target: "root" });
+    nav.commit();
+    await flush();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it("doesn't open a tap's chat behind a sheet once taps stop being followed", async () => {
+    nav.root = { key: "root", index: 1, routes: [tabs(chatsStack()), { name: "settings" }] };
+    nav.held.add("root");
+    const taps = followTaps({ open: openChat, failed: vi.fn(), cancelOpen: cancelPendingOpen });
+    taps.tap("push-A", async () => ({ chat: { id: "A2" } }));
+    await flush();
+    taps.stop();
+
+    nav.held.clear();
+    nav.dispatch({ type: "POP", payload: { count: 1 }, target: "root" });
+    nav.commit();
+    await flush();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
   it("opens at once with nothing in front", () => {
     nav.root = { key: "root", routes: [tabs(chatsStack())] };
     expect(openChat("B")).toBe(true);

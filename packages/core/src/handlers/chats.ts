@@ -29,5 +29,9 @@ export function registerChatHandlers(): void {
     return chats.searchChats(typeof query === "string" ? query : "");
   });
   handle("chats:save", (params: unknown) => chats.saveChat(save(params)));
+  handle("chats:adopt", (params: unknown) => {
+    const p = params as Params;
+    return chats.adoptChat(str(p?.from, "from"), str(p?.into, "into"));
+  });
   handle("chats:delete", (params: unknown) => chats.deleteChat(str((params as Params)?.id, "id")));
 }

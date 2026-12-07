@@ -144,38 +144,52 @@ export function tapId(identifier: string, date: number, metadata?: unknown): str
  * Follows taps on notifications, by `tapId`: each opens its chat once it's found, unless another
  * tap came meanwhile. One opened isn't opened again (an app a tap launched hears it twice); one
  * that failed says so, and can be tried or tapped again. `open` may wait (for sheets to close),
- * and says whether the chat opened.
+ * and says whether the chat opened; `cancelOpen` gives up that wait, when a newer tap comes or
+ * taps stop being followed.
  */
 export function followTaps({
   open,
   failed,
+  cancelOpen,
 }: {
   open: (chatId: string) => boolean | void | Promise<boolean>;
   failed: (failure: PushFailure, retry: () => void) => void;
+  cancelOpen?: () => void;
 }) {
   let pending: string | undefined;
   let opened: string | undefined;
+  let opening: string | undefined;
   let stopped = false;
   function tap(id: string, chat: () => Promise<{ chat: { id: string } } | PushFailure>): void {
     if (stopped || id === opened || id === pending) return;
+    if (opening !== undefined) cancelOpen?.();
     pending = id;
+    const retry = () => tap(id, chat);
     void chat()
       .catch((error: unknown): PushFailure => ({ failure: "failed", error }))
       .then(async (result) => {
         if (stopped || pending !== id) return;
         if (!("chat" in result)) {
           pending = undefined;
-          return failed(result, () => tap(id, chat));
+          return failed(result, retry);
         }
-        const shown = await open(result.chat.id);
-        if (pending === id) pending = undefined;
-        if (shown !== false) opened = id;
+        opening = id;
+        try {
+          if ((await open(result.chat.id)) !== false && !stopped) opened = id;
+        } catch (error) {
+          cancelOpen?.();
+          if (!stopped) failed({ failure: "failed", error }, retry);
+        } finally {
+          if (opening === id) opening = undefined;
+          if (pending === id) pending = undefined;
+        }
       });
   }
   return {
     tap,
     stop() {
       stopped = true;
+      if (opening !== undefined) cancelOpen?.();
     },
   };
 }

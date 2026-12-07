@@ -145,6 +145,49 @@ export async function saveChat({ chat, turnIds, turns, settled }: ChatSave): Pro
   );
 }
 
+/** The run a turn is of: an agent's own run (`a-run:<id>`) and the reply that started it (`a-<id>`) are one. */
+const runOf = (turn: ChatTurn) =>
+  turn.role === "assistant" ? turn.id.replace(/^a-/, "").replace(/^run:/, "") : null;
+
+/**
+ * Moves a chat made for a session that had none here (a derived chat) into that session's chat
+ * (`into`): what `from` holds that `into` doesn't (by turn, or by the run an agent's turn is of)
+ * goes after `into`'s turns, then `from` goes, in one write, so neither is lost if it fails.
+ * Read and written in one go, it keeps whatever `into` has by then. Null when `from` is gone.
+ */
+export async function adoptChat(fromId: string, intoId: string): Promise<Chat | null> {
+  if (!getOtterUser()) throw new Error("Not signed in.");
+  const into = entry<ChatRecord>(chatKey(intoId));
+  if (!into) throw new Error(`No chat ${intoId} to move ${fromId} into.`);
+  const from = entry<ChatRecord>(chatKey(fromId));
+  const kept = turnsOf(intoId);
+  if (!from) return { ...into, turns: kept };
+  const ids = new Set(kept.map((t) => t.id));
+  const runs = new Set(kept.map(runOf).filter((run) => run !== null));
+  const added = turnsOf(fromId).filter((turn) => {
+    const run = runOf(turn);
+    if (ids.has(turn.id) || (run !== null && runs.has(run))) return false;
+    ids.add(turn.id);
+    if (run !== null) runs.add(run);
+    return true;
+  });
+  const updatedAt = Math.max(into.updatedAt, from.updatedAt);
+  const turns = [...kept, ...added];
+  await mutate(
+    [
+      ...(updatedAt !== into.updatedAt
+        ? [{ op: "chat.set" as const, chat: { id: intoId, updatedAt } }]
+        : []),
+      ...(added.length > 0
+        ? [{ op: "turns" as const, chat: intoId, put: added, order: turns.map((t) => t.id) }]
+        : []),
+      { op: "chat.delete" as const, id: fromId },
+    ],
+    100,
+  );
+  return { ...into, updatedAt, turns };
+}
+
 export async function deleteChat(id: string): Promise<void> {
   if (!getOtterUser()) return;
   await mutate([{ op: "chat.delete", id }], 0);

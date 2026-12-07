@@ -1283,8 +1283,29 @@ describe("what an agent delivers to Otter", () => {
         ],
         "finished",
       );
+      // The finished reply comes first: the chat follows one run at a time.
       await vi.waitFor(() =>
-        expect(started.map((r) => r.requestId).sort()).toEqual(["run:req-finished", "run:wake-1"]),
+        expect(started.map((r) => r.requestId)).toEqual(["run:req-finished", "run:wake-1"]),
+      );
+    });
+
+    it("loads the finished reply, not the wake still going, for a session past the list's first page", async () => {
+      const started = await point(
+        () => ({
+          messages: [
+            { ...sent, __openclaw: { idempotencyKey: "req-finished:user" } },
+            row("req-finished", [{ type: "text", text: "Finished reply." }], {
+              recordTimestampMs: now - 60_000,
+            }),
+            row("wake-1", [{ type: "text", text: "Still working on it" }]),
+          ],
+          sessionInfo: { activeRunIds: ["wake-1"] },
+        }),
+        others,
+        "finished",
+      );
+      await vi.waitFor(() =>
+        expect(started.map((r) => r.requestId)).toEqual(["run:req-finished", "run:wake-1"]),
       );
     });
 

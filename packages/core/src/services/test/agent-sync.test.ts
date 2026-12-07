@@ -563,4 +563,83 @@ describe("agent sync", () => {
     // No agent of that kind: it waits for one.
     expect((await web.chats.getChat("gone"))?.provider).toBe("codex");
   });
+
+  describe("a derived chat moved into its session's chat", () => {
+    const session = { sessionId: "s1", sessionOwned: true };
+    const original = (turns: ChatTurn[], patch: Partial<Chat> = {}) =>
+      chat("original", { ...session, turns, ...patch });
+    const derived = (turns: ChatTurn[], patch: Partial<Chat> = {}) =>
+      chat("derived", { ...session, title: "Delivered", turns, ...patch });
+
+    it("keeps what only the derived chat has, its agent's own runs too, once", async () => {
+      const mac = await device();
+      await save(mac, original([{ id: "u-1", role: "user", text: "Find a venue" }]));
+      await save(
+        mac,
+        derived(
+          [
+            {
+              id: "a-run:r0",
+              role: "assistant",
+              text: "Your 9am digest",
+              delivered: { kind: "automation" },
+            },
+            { id: "a-run:1", role: "assistant", text: "Two options" },
+            { id: "u-2", role: "user", text: "The first" },
+            { id: "a-2", role: "assistant", text: "Booked" },
+          ],
+          { updatedAt: 50 },
+        ),
+      );
+      await save(
+        mac,
+        original([
+          { id: "u-1", role: "user", text: "Find a venue" },
+          { id: "a-1", role: "assistant", text: "Two options" },
+        ]),
+        [{ id: "a-1", role: "assistant", text: "Two options" }],
+      );
+
+      const into = await mac.chats.adoptChat("derived", "original");
+
+      const ids = ["u-1", "a-1", "a-run:r0", "u-2", "a-2"];
+      expect(into?.turns.map((t) => t.id)).toEqual(ids);
+      expect(into?.updatedAt).toBe(50);
+      expect((await mac.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual(ids);
+      expect(await mac.chats.getChat("derived")).toBeNull();
+      await mac.sync.syncAgentData();
+      const web = await device();
+      await web.sync.syncAgentData();
+      expect((await web.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual(ids);
+      expect(await web.chats.getChat("derived")).toBeNull();
+    });
+
+    it("keeps a turn the original got from another device just before", async () => {
+      const mac = await device();
+      const web = await device();
+      await save(mac, original([{ id: "u-1", role: "user", text: "Find a venue" }]));
+      await save(mac, derived([{ id: "a-run:r0", role: "assistant", text: "Digest" }]));
+      await mac.sync.syncAgentData();
+      await web.sync.syncAgentData();
+      const said = { id: "u-web", role: "user", text: "From the web" } as const;
+      await save(web, original([{ id: "u-1", role: "user", text: "Find a venue" }, said]), [said]);
+      await web.sync.syncAgentData();
+      await mac.sync.syncAgentData();
+
+      await mac.chats.adoptChat("derived", "original");
+      await mac.sync.syncAgentData();
+      await web.sync.syncAgentData();
+
+      const ids = ["u-1", "u-web", "a-run:r0"];
+      expect((await mac.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual(ids);
+      expect((await web.chats.getChat("original"))?.turns.map((t) => t.id)).toEqual(ids);
+    });
+
+    it("deletes nothing when there's no chat to move it into", async () => {
+      const mac = await device();
+      await save(mac, derived([{ id: "a-run:r0", role: "assistant", text: "Digest" }]));
+      await expect(mac.chats.adoptChat("derived", "original")).rejects.toThrow();
+      expect((await mac.chats.getChat("derived"))?.turns.map((t) => t.id)).toEqual(["a-run:r0"]);
+    });
+  });
 });

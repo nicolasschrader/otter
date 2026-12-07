@@ -24,7 +24,7 @@ import { useRootNavigationState } from "expo-router";
 import { useEffect } from "react";
 
 import { FAKE } from "../core.ts";
-import { openChat } from "../frame/navigation.ts";
+import { cancelPendingOpen, openChat } from "../frame/navigation.ts";
 import { deviceNotificationsEnabled, followDeviceRegistration } from "./device.ts";
 import { followNotificationFaces } from "./faces.ts";
 import { notificationsNative } from "./native.ts";
@@ -74,7 +74,7 @@ export function useFollowAgentNotifications(userId: string | null | undefined) {
 
   useEffect(() => {
     if (userId === undefined || !navigationKey) return;
-    const taps = followTaps({ open: openChat, failed: tapFailed });
+    const taps = followTaps({ open: openChat, failed: tapFailed, cancelOpen: cancelPendingOpen });
     function tapped(response: NotificationResponse) {
       if (!userId || response.actionIdentifier !== DEFAULT_ACTION_IDENTIFIER) return;
       const { notification } = response;

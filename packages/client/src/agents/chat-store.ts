@@ -385,6 +385,7 @@ const chatsApi = {
   search: (query: string) => ipc<ChatMessageMatch[]>("chats:search", { query }),
   save: (save: ChatSave) => ipc<void>("chats:save", save),
   delete: (id: string) => ipc<void>("chats:delete", { id }),
+  adopt: (from: string, into: string) => ipc<Chat | null>("chats:adopt", { from, into }),
 };
 
 export const searchChatMessages = chatsApi.search;
@@ -539,32 +540,30 @@ async function loadChats(): Promise<void> {
         originals.set(`${c.provider}:${c.sessionId}`, c.id);
       }
     }
-    const replaced = new Map<string, string>();
     heldDerived.clear();
     for (const c of conversations) {
       if (!c.sessionId || c.id !== deliveredChatId(c.provider, c.sessionId)) continue;
       const original = originals.get(`${c.provider}:${c.sessionId}`);
       if (!original) continue;
       if (derivedBusy(s, c)) heldDerived.add(c.id);
-      else if (!c.loaded || sentTurns(c).length > 0) void adoptDerived(c.id, original);
-      else replaced.set(c.id, original);
+      else adoptSoon.set(c.id, original);
     }
-    const dropped = dropDerived(s, conversations, replaced);
-    const unseen = new Set(
-      [...s.unseen].filter((id) => dropped.conversations.some((c) => c.id === id)),
-    );
-    dropped.conversations.sort((a, b) => b.updatedAt - a.updatedAt);
-    let { activeId } = dropped;
-    if (!dropped.conversations.some((c) => c.id === activeId)) {
+    const unseen = new Set([...s.unseen].filter((id) => conversations.some((c) => c.id === id)));
+    conversations.sort((a, b) => b.updatedAt - a.updatedAt);
+    let activeId = s.activeId;
+    if (!conversations.some((c) => c.id === activeId)) {
       const blank =
-        dropped.conversations.find((c) => isBlank(c) && !hasDraft(s.drafts, c.id)) ??
-        newConversation();
-      if (!dropped.conversations.includes(blank)) dropped.conversations.unshift(blank);
+        conversations.find((c) => isBlank(c) && !hasDraft(s.drafts, c.id)) ?? newConversation();
+      if (!conversations.includes(blank)) conversations.unshift(blank);
       activeId = blank.id;
     }
-    return { ...dropped, device, ready: true, activeId, unseen };
+    return { conversations, device, ready: true, activeId, unseen };
   });
+  for (const [id, original] of adoptSoon) void adoptDerived(id, original);
+  adoptSoon.clear();
 }
+
+const adoptSoon = new Map<string, string>();
 
 /** Derived chats kept beside their original while they're busy: looked at again once they aren't. */
 const heldDerived = new Set<string>();
@@ -581,57 +580,54 @@ function derivedBusy(s: ChatsState, c: Conversation): boolean {
   );
 }
 
-/** What was said in a derived chat itself, and what answered it: from its first message on. */
-function sentTurns(c: Conversation): ChatTurn[] {
-  const first = c.turns.findIndex((t) => t.role === "user" && (t.id.startsWith("u-") || t.spoken));
-  return first === -1 ? [] : c.turns.slice(first);
-}
-
-/** Drops derived chats for their originals: in the list, the active and watched chat, and core. */
-function dropDerived(s: ChatsState, conversations: Conversation[], replaced: Map<string, string>) {
-  for (const id of replaced.keys())
-    if (coreIds.delete(id)) void chatsApi.delete(id).catch(() => {});
-  if (replaced.size === 0)
-    return { conversations, activeId: s.activeId, watched: s.watched, replacedIds: s.replacedIds };
-  return {
-    conversations: conversations.filter((c) => !replaced.has(c.id)),
-    activeId: replaced.get(s.activeId) ?? s.activeId,
-    watched: s.watched ? (replaced.get(s.watched) ?? s.watched) : s.watched,
-    replacedIds: { ...s.replacedIds, ...Object.fromEntries(replaced) },
-  };
-}
-
 /**
- * Moves what was said in a derived chat onto its original, saved there before the derived chat
- * is deleted: never deleted while that isn't saved.
+ * Moves a derived chat into its original, in core: saved there before the derived chat is
+ * deleted, and neither changed here until it is. One that fails stays, to try again.
  */
 async function adoptDerived(id: string, originalId: string): Promise<void> {
   if (adopting.has(id)) return;
   adopting.add(id);
   try {
-    await Promise.all([loadChat(originalId), loadChat(id)]);
-    const derived = get().conversations.find((c) => c.id === id);
-    const original = get().conversations.find((c) => c.id === originalId);
-    if (!derived || !original?.loaded || derivedBusy(get(), derived)) return;
-    const have = new Set(original.turns.map((t) => t.id));
-    const sent = sentTurns(derived).filter((t) => !have.has(t.id));
-    if (sent.length > 0) {
-      patchConversation(originalId, (c) => ({
-        ...c,
-        turns: [...c.turns, ...sent],
-        updatedAt: Math.max(c.updatedAt, derived.updatedAt),
-      }));
-      clearTimeout(saveTimers.get(originalId));
-      saveChat(originalId);
-      await Promise.all(saves);
-      if (unsaved.has(originalId)) return;
+    if (saveTimers.has(id) || unsaved.has(id)) {
+      clearTimeout(saveTimers.get(id));
+      saveChat(id);
     }
-    const now = get().conversations.find((c) => c.id === id);
-    if (!now || derivedBusy(get(), now)) return;
+    await Promise.all(saves);
+    const derived = get().conversations.find((c) => c.id === id);
+    if (!derived || unsaved.has(id) || saveTimers.has(id) || derivedBusy(get(), derived)) return;
+    const into = await chatsApi.adopt(id, originalId);
+    if (!into) return;
+    coreIds.delete(id);
     set((s) => {
-      const dropped = dropDerived(s, s.conversations, new Map([[id, originalId]]));
-      return { ...dropped, unseen: new Set([...s.unseen].filter((u) => u !== id)) };
+      const draft = s.drafts[id];
+      return {
+        conversations: s.conversations.flatMap((c) => {
+          if (c.id === id) return s.runs[id] ? [c] : [];
+          if (c.id !== originalId || !c.loaded) return [c];
+          const have = new Set(c.turns.map((t) => t.id));
+          const added = into.turns.filter((t) => !have.has(t.id));
+          if (added.length === 0 && c.updatedAt >= into.updatedAt) return [c];
+          for (const turn of added) stored.set(turn, originalId);
+          // Core has these already: not a change of this window's to save.
+          const next = {
+            ...c,
+            turns: [...c.turns, ...added],
+            updatedAt: Math.max(c.updatedAt, into.updatedAt),
+          };
+          fromCore.add(next);
+          return [next];
+        }),
+        activeId: s.activeId === id ? originalId : s.activeId,
+        watched: s.watched === id ? originalId : s.watched,
+        replacedIds: { ...s.replacedIds, [id]: originalId },
+        unseen: new Set([...s.unseen].filter((u) => u !== id)),
+        ...(draft && !hasDraft(s.drafts, originalId)
+          ? { drafts: { ...s.drafts, [originalId]: draft } }
+          : {}),
+      };
     });
+  } catch (error) {
+    console.log("[AgentChat:adopt] failed", { error: String(error) });
   } finally {
     adopting.delete(id);
   }

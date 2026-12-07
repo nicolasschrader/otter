@@ -165,12 +165,13 @@ describe("a delivery", () => {
     const brokk = (await service.addAgent("hermes")).id;
     const rata = (await service.addAgent("hermes")).id;
     await service.updateProviderSettings({ [rata]: { enabled: false } });
-    await service.agentDelivered("agent:main:otter:plan");
+    await service.agentDelivered("agent:main:otter:plan", "finished");
     const provider = async (id: string) =>
       (await service.agentProvider(id)) as unknown as (typeof made)[number];
     expect((await provider(brokk)).delivered).toHaveBeenCalledWith(
       expect.anything(),
       "agent:main:otter:plan",
+      "finished",
     );
     expect((await provider(rata)).delivered).not.toHaveBeenCalled();
   });

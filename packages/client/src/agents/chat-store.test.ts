@@ -917,22 +917,30 @@ describe("the chat store, as the phone uses it", () => {
       return vi.advanceTimersByTimeAsync(200);
     }
 
+    /** Core moves the derived chat into the original, with these turns. */
+    function adopts(turns: unknown[]) {
+      core.answers["chats:adopt"] = ({ into }) => ({ ...original("s"), id: into, turns });
+    }
+
     it("stays while its run goes on, and gives way once it ends", async () => {
+      adopts([]);
       const id = derive("s-run", "r1");
       await settle();
       expect(store.useChats.getState().runs[id]).toBeDefined();
 
       await sync([original("s-run")]);
       expect(chat(id)).toBeDefined();
-      expect(core.calls("chats:delete")).toEqual([]);
+      expect(core.calls("chats:adopt")).toEqual([]);
 
       event({ requestId: "r1", type: "done", responseId: null });
       await vi.advanceTimersByTimeAsync(200);
+      expect(core.calls("chats:adopt")).toEqual([{ from: id, into: "original" }]);
       expect(chat(id)).toBeUndefined();
       expect(store.useChats.getState().replacedIds[id]).toBe("original");
+      expect(core.calls("chats:delete")).toEqual([]);
     });
 
-    it("keeps a draft, then moves what was said in it onto the original before deleting it", async () => {
+    it("keeps a draft, then has core move it into the original once saved", async () => {
       const id = derive("s-sent", "r1");
       await settle();
       event({ requestId: "r1", type: "text", id: "x", text: "Done." });
@@ -942,44 +950,66 @@ describe("the chat store, as the phone uses it", () => {
       const request = store.useChats.getState().runs[id].requestId;
       event({ requestId: request, type: "done", responseId: null });
       store.setDraft(id, "And then");
-      await vi.advanceTimersByTimeAsync(1500);
       const derived = { ...chat(id), turns: undefined } as unknown as ChatListing;
       const kept = chat(id).turns;
+      const synced = { id: "u-web", role: "user", text: "From the web" };
+      adopts([synced, ...kept]);
 
-      await sync([original("s-sent"), derived], { [id]: kept });
+      await sync([original("s-sent"), derived], { [id]: kept, original: [] });
       expect(chat(id)).toBeDefined();
-      expect(core.calls("chats:delete")).toEqual([]);
+      expect(core.calls("chats:adopt")).toEqual([]);
+      await store.loadChat("original");
 
       store.setDraft(id, "");
       await vi.advanceTimersByTimeAsync(200);
       expect(chat(id)).toBeUndefined();
-      expect(chat("original").turns.map((t) => t.id)).toEqual([`u-${request}`, `a-${request}`]);
       const saved = core.invoke.mock.calls.findIndex(
-        ([channel, params]) => channel === "chats:save" && (params as any).chat.id === "original",
+        ([channel, params]) => channel === "chats:save" && (params as any).chat.id === id,
       );
-      const deleted = core.invoke.mock.calls.findIndex(
-        ([channel, params]) => channel === "chats:delete" && (params as any).id === id,
-      );
+      const adopted = core.invoke.mock.calls.findIndex(([channel]) => channel === "chats:adopt");
       expect(saved).toBeGreaterThan(-1);
-      expect(deleted).toBeGreaterThan(saved);
-      expect(store.useChats.getState().replacedIds[id]).toBe("original");
+      expect(adopted).toBeGreaterThan(saved);
+      // What core had on the original by then (another device's turn) comes along.
+      expect(chat("original").turns.map((t) => t.id)).toEqual(["u-web", ...kept.map((t) => t.id)]);
+      expect(core.calls("chats:delete")).toEqual([]);
     });
 
-    it("isn't deleted when what was said in it couldn't be saved on the original", async () => {
+    it("hands an agent's own delivery, with nothing said in it, to core too", async () => {
+      const id = derive("s-delivery", "run:d1");
+      await settle();
+      event({ requestId: "run:d1", type: "text", id: "x", text: "Your digest" });
+      event({ requestId: "run:d1", type: "done", responseId: null });
+      await vi.advanceTimersByTimeAsync(1500);
+      const derived = { ...chat(id), turns: undefined } as unknown as ChatListing;
+      adopts(chat(id).turns);
+
+      await sync([original("s-delivery"), derived], { [id]: chat(id).turns });
+      expect(core.calls("chats:adopt")).toEqual([{ from: id, into: "original" }]);
+      expect(chat(id)).toBeUndefined();
+    });
+
+    it("stays, with nothing changed, while core can't move it, and tries again", async () => {
+      // Vitest fails the run on an unhandled rejection.
       const id = derive("s-fail", "r1");
       await settle();
       event({ requestId: "r1", type: "done", responseId: null });
-      send(id, "Follow up");
-      await settle();
-      const request = store.useChats.getState().runs[id].requestId;
-      event({ requestId: request, type: "done", responseId: null });
       await vi.advanceTimersByTimeAsync(1500);
       const derived = { ...chat(id), turns: undefined } as unknown as ChatListing;
-      core.answers["chats:save"] = () => {
+      core.answers["chats:adopt"] = () => {
         throw new Error("offline");
       };
       await sync([original("s-fail"), derived], { [id]: chat(id).turns });
+      expect(core.calls("chats:adopt")).toHaveLength(1);
       expect(chat(id)).toBeDefined();
+
+      await sync([original("s-fail"), derived], { [id]: chat(id).turns });
+      expect(core.calls("chats:adopt")).toHaveLength(2);
+      expect(chat(id)).toBeDefined();
+      expect(store.useChats.getState().replacedIds[id]).toBeUndefined();
+
+      adopts([]);
+      await sync([original("s-fail"), derived], { [id]: chat(id).turns });
+      expect(chat(id)).toBeUndefined();
       expect(core.calls("chats:delete")).toEqual([]);
     });
   });
