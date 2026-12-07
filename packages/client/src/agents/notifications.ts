@@ -110,7 +110,7 @@ export function followTaps({
   open,
   failed,
 }: {
-  open: (chatId: string) => void;
+  open: (chatId: string) => boolean | void;
   failed: (failure: PushFailure, retry: () => void) => void;
 }) {
   let pending: string | undefined;
@@ -125,8 +125,7 @@ export function followTaps({
         if (stopped || pending !== id) return;
         pending = undefined;
         if ("chat" in result) {
-          opened = id;
-          open(result.chat.id);
+          if (open(result.chat.id) !== false) opened = id;
         } else failed(result, () => tap(id, chat));
       });
   }

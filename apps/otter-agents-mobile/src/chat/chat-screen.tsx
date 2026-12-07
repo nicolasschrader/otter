@@ -152,11 +152,13 @@ const atBottom = ({
 export function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const chat = useChats((s) => s.conversations.find((c) => c.id === id));
+  const redirect = useChats((s) => s.replacedIds[id]);
   const ready = useChats((s) => s.ready);
   const exists = chat !== undefined;
   useEffect(() => {
-    if (ready && !exists) leaveChat();
-  }, [ready, exists]);
+    if (redirect) router.replace({ pathname: "/agents/[id]", params: { id: redirect } });
+    else if (ready && !exists) leaveChat();
+  }, [ready, exists, redirect]);
   useFocusEffect(
     useCallback(() => {
       watchChat(id);

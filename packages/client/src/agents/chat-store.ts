@@ -108,6 +108,8 @@ export type ChatsState = {
   found: { turnId: string; query: string } | null;
   /** Failed answers (by turn id) that sending their message again could fix. */
   retries: Record<string, Outgoing>;
+  /** Derived chat IDs superseded by the synced original chat for the same session. */
+  replacedIds: Record<string, string>;
 };
 
 const ACTIVE_KEY = "gmail:chat-active";
@@ -372,6 +374,7 @@ export const useChats = create<ChatsState>(() => ({
   citations: {},
   found: null,
   retries: {},
+  replacedIds: {},
 }));
 
 const { getState: get, setState: set } = useChats;
@@ -557,7 +560,9 @@ async function loadChats(): Promise<void> {
       activeId = blank.id;
     }
     const watched = s.watched ? (replaced.get(s.watched) ?? s.watched) : s.watched;
-    return { conversations: deduped, device, ready: true, activeId, watched, unseen };
+    const replacedIds =
+      replaced.size > 0 ? { ...s.replacedIds, ...Object.fromEntries(replaced) } : s.replacedIds;
+    return { conversations: deduped, device, ready: true, activeId, watched, unseen, replacedIds };
   });
 }
 

@@ -64,19 +64,20 @@ export function onChatReopened(listener: (id: string) => void): () => void {
  * Opens a chat in the Chats tab, over its list, from wherever you are: in place of the chat on
  * screen, or, when it's that chat, at its end.
  */
-export function openChat(id: string, { morph = false }: { morph?: boolean } = {}): void {
+export function openChat(id: string, { morph = false }: { morph?: boolean } = {}): boolean {
   const { route } = front();
   closeSheets();
   // A guarded sheet (like a dirty Scheduled editor) can prevent POP; don't navigate behind it.
-  if (front().sheets.length > 0) return;
+  if (front().sheets.length > 0) return false;
   const shown = route?.name === CHAT ? (route.params as { id?: string } | undefined)?.id : null;
   if (shown === id) {
     for (const listener of reopened) listener(id);
-    return;
+    return true;
   }
   const params = morph ? { id, focusComposer: "manual", entrance: "ask" } : { id };
   if (shown) router.replace({ pathname: "/agents/[id]", params });
   else router.navigate({ pathname: "/agents/[id]", params });
+  return true;
 }
 
 /** New chat with the selected agent, or agent setup when there isn't one yet. */

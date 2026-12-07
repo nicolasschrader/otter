@@ -1226,15 +1226,16 @@ describe("what an agent delivers to Otter", () => {
       );
     });
 
-    it("loads the latest completed run on a Finished tap even when an earlier delivery exists", async () => {
+    it("loads the latest completed run on a Finished tap even when earlier or later deliveries exist", async () => {
       const started = await point(
         () => ({
           messages: [
             delivered("d-earlier", "Earlier automation summary.", now - 60_000),
             { ...sent, __openclaw: { idempotencyKey: "req-finished:user" } },
             row("req-finished", [{ type: "text", text: "Finished reply from desktop." }], {
-              recordTimestampMs: now - 1000,
+              recordTimestampMs: now - 2000,
             }),
+            delivered("d-later", "Later automation ping.", now - 1000),
           ],
         }),
         [...others, { key, lastActivityAt: now, displayName: "Desktop chat" }],
@@ -1242,6 +1243,7 @@ describe("what an agent delivers to Otter", () => {
       );
       await vi.waitFor(() =>
         expect(started.map((r) => r.requestId)).toEqual([
+          "run:delivery:d-later",
           "run:delivery:d-earlier",
           "run:req-finished",
         ]),

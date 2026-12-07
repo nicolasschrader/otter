@@ -102,6 +102,19 @@ describe("a tapped push", () => {
     expect(await pending).toEqual({ failure: "missing" });
   });
 
+  it("does not latch opened when open returns false (e.g. guarded sheet refused dismissal)", async () => {
+    let blocked = true;
+    const open = vi.fn(() => !blocked);
+    const failed = vi.fn();
+    const taps = followTaps({ open, failed });
+    taps.tap("n-dirty", async () => ({ chat: { id: "c-target" } }));
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    blocked = false;
+    taps.tap("n-dirty", async () => ({ chat: { id: "c-target" } }));
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    expect(failed).not.toHaveBeenCalled();
+  });
+
   it("opens one already here without asking", async () => {
     const here = { id: "c", sessionId: pointer.sessionKey } as Conversation;
     const invoke = bridge(async () => ({ ok: true }));

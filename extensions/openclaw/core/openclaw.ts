@@ -709,9 +709,16 @@ function deliveredSince(rows: Record<string, unknown>[], since: number): string[
   });
 }
 
-/** The last run, or delivery, that shows something. */
-export function lastShownRun(rows: Record<string, unknown>[]): string | undefined {
-  const chain = runChains(rows).findLast((c) => transcript(c).some((m) => m.role === "assistant"));
+/** The last run, or delivery (when `includeDeliveries` is true), that shows something. */
+export function lastShownRun(
+  rows: Record<string, unknown>[],
+  includeDeliveries = true,
+): string | undefined {
+  const chain = runChains(rows).findLast(
+    (c) =>
+      (includeDeliveries || !c.every(isDelivery)) &&
+      transcript(c).some((m) => m.role === "assistant"),
+  );
   return chain?.map(runOf).find((id): id is string => typeof id === "string");
 }
 
@@ -2090,9 +2097,11 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         // the delayed pass has given a new delivery time to land.
         if (watched === undefined && pointer?.kind) {
           const last =
-            pointer.kind === "finished" || (runs.length === 0 && pointer.settled)
-              ? lastShownRun(rows)
-              : undefined;
+            pointer.kind === "finished"
+              ? (lastShownRun(rows, false) ?? lastShownRun(rows))
+              : runs.length === 0 && pointer.settled
+                ? lastShownRun(rows)
+                : undefined;
           if (last && !runs.includes(last)) runs.push(last);
         }
         lastRun.set(
