@@ -10,7 +10,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import { getAccountDisplayName } from "@otter/client/mail/account-style";
 import { senderLabel } from "@otter/client/mail/address";
 import { workspaceOf } from "./extensions/workspaces";
-import { CALENDAR_SPACE, CHATS_SPACE } from "@otter/client/places";
+import { CALENDAR_SPACE, CHATS_SPACE, THREADS_SPACE } from "@otter/client/places";
+import { ALL_PRESET, presetOf } from "@otter/client/mail/triage";
+import { threadPresets } from "./threads/presets";
 import { isViewSpaceId } from "./mail/spaces";
 import { SCHEDULED_TASKS } from "./agent/agent-scheduled";
 import { SEARCH_MAILBOX } from "@otter/client/mail/gmail-query";
@@ -41,6 +43,7 @@ export type RecentIcon =
   | "compose"
   | "chat"
   | "calendar"
+  | "threads"
   | `workspace:${string}`;
 
 export type RecentPlace = Readonly<{
@@ -180,6 +183,13 @@ export function useRecordRecentlyViewed({
       context: "Calendar",
       title: "Calendar",
       icon: "calendar",
+    };
+  } else if (mailbox === THREADS_SPACE) {
+    place = {
+      href,
+      context: "Threads",
+      title: (presetOf(label, threadPresets()) ?? ALL_PRESET).name,
+      icon: "threads",
     };
   } else if (mailbox === CHATS_SPACE) {
     if (chat) {

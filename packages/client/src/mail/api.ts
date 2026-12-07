@@ -42,11 +42,14 @@ export type SearchMessagesParams = {
 
 export type ListCombinedMessagesParams = {
   rules: ViewRule[];
+  /** Only mail from this time on (epoch ms). */
+  since?: number;
   pageToken?: string;
   maxResults?: number;
 };
 
-export type CombinedCounts = { total: number; unread: number };
+/** `total` and `unread` count messages; `threads`, the conversations they're in. */
+export type CombinedCounts = { total: number; unread: number; threads: number };
 
 export type MailSearchResult = {
   messages: MessageSummary[];
@@ -251,7 +254,7 @@ export const mailApi = {
   searchMessages: (params: SearchMessagesParams): Promise<ListMessagesResult> =>
     ipc("gmail:searchMessages", params),
 
-  countCombinedMessages: (params: { rules: ViewRule[] }): Promise<CombinedCounts> =>
+  countCombinedMessages: (params: { rules: ViewRule[]; since?: number }): Promise<CombinedCounts> =>
     ipc("gmail:countCombinedMessages", params),
 
   /** null: the mailbox no longer has it. */

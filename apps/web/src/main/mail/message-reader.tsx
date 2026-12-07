@@ -187,6 +187,27 @@ export type DownloadAttachment = (
   mimeType: string,
 ) => void;
 
+export function useDownloadAttachment(accountId: string): DownloadAttachment {
+  const getAttachment = useGetAttachment();
+  return (messageId, attachmentId, filename, mimeType) => {
+    console.log("[MessageReader:downloadAttachment]", { messageId, filename });
+    void (async () => {
+      try {
+        const result = await getAttachment.mutateAsync({
+          accountId,
+          messageId,
+          attachmentId,
+          filename,
+          mimeType,
+        });
+        if (result.saved) toast.success(`Saved ${filename}`);
+      } catch {
+        toast.error("Could not download attachment");
+      }
+    })();
+  };
+}
+
 // The frame is sized to its content, so a template's `html { height: 100% }` (sizing the content
 // to the frame) would keep the frame from ever shrinking.
 const messageBodyPrelude = (fontSize: number) => `<style>
@@ -1361,6 +1382,7 @@ export function ExpandedRow({
   onQuoteText,
   onComposeTo,
   onSearchSender,
+  markReadOnView = true,
 }: {
   accountId: string;
   summary: MessageSummary;
@@ -1370,6 +1392,8 @@ export function ExpandedRow({
   onQuoteText?: (text: string) => void;
   onComposeTo?: (email: string) => void;
   onSearchSender?: (email: string) => void;
+  /** Off where reading isn't deciding: the Threads tab, whose Skip leaves mail unread. */
+  markReadOnView?: boolean;
 }) {
   const detailQuery = useMessage(accountId, summary.id);
   const modifyMessage = useModifyMessage();
@@ -1384,7 +1408,7 @@ export function ExpandedRow({
   // resetting this timer on any incidental re-render (e.g. a window-focus
   // refetch) and could push marking read past the window closing.
   useEffect(() => {
-    if (markedRead.current || !summary.unread) return;
+    if (!markReadOnView || markedRead.current || !summary.unread) return;
     const timer = setTimeout(() => {
       markedRead.current = true;
       console.log("[MessageReader:markRead]", { messageId: summary.id });
@@ -1395,7 +1419,7 @@ export function ExpandedRow({
       });
     }, markReadDelayMs);
     return () => clearTimeout(timer);
-  }, [summary.unread, summary.id, accountId, markReadDelayMs, modifyMessageRef]);
+  }, [summary.unread, summary.id, accountId, markReadDelayMs, modifyMessageRef, markReadOnView]);
 
   const detail = detailQuery.data;
   const inlineImages = useMemo(
@@ -2142,7 +2166,7 @@ export function MessageReader({
   const untrashThread = useUntrashThread();
   const untrashMessage = useUntrashMessage();
   const deleteForever = useDeleteThreadsForever();
-  const getAttachment = useGetAttachment();
+  const handleDownloadAttachment = useDownloadAttachment(accountId);
 
   const message = messageQuery.data;
   const threadId = message?.threadId || null;
@@ -2403,32 +2427,6 @@ export function MessageReader({
   const handleForward = () => {
     console.log("[MessageReader:forward]", { messageId });
     setInline("forward");
-  };
-
-  const handleDownloadAttachment: DownloadAttachment = (
-    attachmentMessageId,
-    attachmentId,
-    filename,
-    mimeType,
-  ) => {
-    console.log("[MessageReader:downloadAttachment]", {
-      messageId: attachmentMessageId,
-      filename,
-    });
-    void (async () => {
-      try {
-        const result = await getAttachment.mutateAsync({
-          accountId,
-          messageId: attachmentMessageId,
-          attachmentId,
-          filename,
-          mimeType,
-        });
-        if (result.saved) toast.success(`Saved ${filename}`);
-      } catch {
-        toast.error("Could not download attachment");
-      }
-    })();
   };
 
   const handleOpenSummaryFile = (fileMessageId: string, attachment: MessageAttachment) => {

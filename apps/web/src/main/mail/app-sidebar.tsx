@@ -13,7 +13,13 @@ import { AccountPicture } from "./account-picture";
 import { MailboxFolders, SearchRow, type SidebarSearch } from "./accounts-sidebar";
 import { AddMailboxMenu } from "./add-mailbox";
 import { AgentIcon } from "../agent/agent-icon";
-import { type NavGlyphProps, OtterCalendarIcon, OtterMailIcon } from "./app-icons";
+import {
+  type NavGlyphProps,
+  OtterCalendarIcon,
+  OtterMailIcon,
+  OtterThreadsIcon,
+} from "./app-icons";
+import { ThreadsSidebar } from "../threads/threads-sidebar";
 import { AgentSidebar } from "../agent/agent-sidebar";
 import { useChats } from "@otter/client/agents/chat-store";
 import { useAddAccount, useViewUnreadCounts } from "@otter/client/mail/hooks";
@@ -32,6 +38,7 @@ import {
   SidebarBadge,
 } from "@otter/ui/components/sidebar";
 import { VIEW_LIST, type AppMode } from "./spaces";
+import { THREADS_SPACE } from "@otter/client/places";
 import { SignInCards, SyncButton } from "./sync-health";
 import { toast } from "@otter/ui/components/toast";
 import { useInboxUnread, useMailboxOptions, type MailboxOption } from "./top-bar";
@@ -123,6 +130,12 @@ function AppSidebarView({
         />
       ) : mode === "calendar" ? (
         <CalendarSidebar accounts={accounts} mode={labelId as CalendarMode} />
+      ) : mode === "threads" ? (
+        <ThreadsSidebar
+          accounts={accounts}
+          presetId={labelId}
+          onSelect={(id) => onGo(THREADS_SPACE, id)}
+        />
       ) : mode === "agent" ? (
         <AgentSidebar chatId={labelId} onSelect={onSelectChat} onNewChat={onNewChat} />
       ) : (
@@ -200,27 +213,21 @@ function ModePicker({
   );
   const workspaces = useWorkspaces();
   const [order, setOrder] = useState(loadModeOrder);
-  const modes: {
-    mode: AppMode;
+  type ModeEntry = {
     label: string;
     Icon: ComponentType<Pick<NavGlyphProps, "selected" | "className">>;
     dot: boolean | "attention";
-  }[] = [
-    { mode: "mail", label: "Mail", Icon: OtterMailIcon, dot: unread },
-    {
-      mode: "calendar",
-      label: "Calendar",
-      Icon: OtterCalendarIcon,
-      dot: false,
-    },
-    ...workspaces.map((w) => ({
-      mode: `workspace:${w.id}` as const,
-      label: w.title,
-      Icon: w.Icon,
-      dot: false,
-    })),
-    { mode: "agent", label: "Agent", Icon: AgentIcon, dot: agentDot },
-  ];
+  };
+  const builtIn: Record<string, ModeEntry> = {
+    threads: { label: "Threads", Icon: OtterThreadsIcon, dot: false },
+    mail: { label: "Mail", Icon: OtterMailIcon, dot: unread },
+    calendar: { label: "Calendar", Icon: OtterCalendarIcon, dot: false },
+    agent: { label: "Agent", Icon: AgentIcon, dot: agentDot },
+  };
+  const modes = defaultModes(workspaces).map((mode): ModeEntry & { mode: AppMode } => {
+    const w = workspaces.find((w) => `workspace:${w.id}` === mode);
+    return { mode, ...(w ? { label: w.title, Icon: w.Icon, dot: false } : builtIn[mode]!) };
+  });
   const sorted = orderModes(modes, order);
   const move = (id: string, target: string, after: boolean) => {
     const shown = sorted.map((m) => m.mode as string).filter((m) => m !== id);
@@ -274,6 +281,16 @@ function saveList(key: string, list: string[]): void {
 }
 
 export const loadModeOrder = () => loadList(MODE_ORDER_KEY);
+
+/** The mode switcher before it's reordered: Threads first. A saved order from before Threads
+    keeps its modes where they were (and their ⌥ digits); Threads follows them. */
+export const defaultModes = (workspaces: readonly { id: string }[]): AppMode[] => [
+  "threads",
+  "mail",
+  "calendar",
+  ...workspaces.map((w) => `workspace:${w.id}` as const),
+  "agent",
+];
 
 /** The mode switcher's order: modes not yet ordered (new ones) keep their place after the ordered ones. */
 export function orderModes<T extends { mode: string }>(modes: T[], order: string[]): T[] {

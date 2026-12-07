@@ -31,7 +31,7 @@ import { mailApi } from "@otter/client/mail/api";
 import { queryKeys, useAllAccountLabels } from "@otter/client/mail/hooks";
 import { allWorkspaces } from "../extensions/workspaces";
 import { useRecentlyViewed, type RecentIcon } from "../recently-viewed";
-import { OtterCalendarIcon } from "./app-icons";
+import { OtterCalendarIcon, OtterThreadsIcon } from "./app-icons";
 import type { MailAccount, MailLabel } from "@otter/client/mail/types";
 import type { MailboxTab } from "../mailboxes";
 import type { KeybindingCommand } from "../keybindings/commands";
@@ -76,6 +76,7 @@ const RECENT_ICONS: Record<
   compose: SquarePenIcon,
   chat: AgentIcon,
   calendar: OtterCalendarIcon,
+  threads: OtterThreadsIcon,
 };
 
 function RecentlyViewedMenu() {

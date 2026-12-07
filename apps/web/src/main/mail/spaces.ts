@@ -1,4 +1,5 @@
-import { CALENDAR_SPACE, CHATS_SPACE } from "@otter/client/places";
+import { CALENDAR_SPACE, CHATS_SPACE, THREADS_SPACE } from "@otter/client/places";
+import { ALL_PRESET } from "@otter/client/mail/triage";
 import { workspaceOf } from "../extensions/workspaces";
 import type { AliasMailboxEntry } from "@otter/client/mail/alias-mailboxes";
 import type { MailAccount, MailView } from "@otter/client/mail/types";
@@ -15,6 +16,7 @@ export type Space =
   | { kind: "view"; id: string; view: MailView }
   | { kind: "chats"; id: typeof CHATS_SPACE }
   | { kind: "calendar"; id: typeof CALENDAR_SPACE }
+  | { kind: "threads"; id: typeof THREADS_SPACE }
   | { kind: "workspace"; id: string; workspace: string };
 
 export function spaceOf(
@@ -27,6 +29,7 @@ export function spaceOf(
 ): Space | null {
   if (id === CHATS_SPACE) return { kind: "chats", id };
   if (id === CALENDAR_SPACE) return { kind: "calendar", id };
+  if (id === THREADS_SPACE) return { kind: "threads", id };
   const workspace = workspaceOf(id);
   if (workspace) return { kind: "workspace", id, workspace: workspace.id };
   if (isViewSpaceId(id)) {
@@ -42,16 +45,18 @@ export function spaceOf(
 export function firstLabelOf(spaceId: string): string {
   if (spaceId === CHATS_SPACE) return NEW_CHAT;
   if (spaceId === CALENDAR_SPACE) return "week";
+  if (spaceId === THREADS_SPACE) return ALL_PRESET.id;
   const workspace = workspaceOf(spaceId);
   if (workspace) return workspace.home;
   if (isViewSpaceId(spaceId)) return VIEW_LIST;
   return "INBOX";
 }
 
-export type AppMode = "mail" | "calendar" | "agent" | `workspace:${string}`;
+export type AppMode = "mail" | "threads" | "calendar" | "agent" | `workspace:${string}`;
 
 export function modeOf(spaceId: string | null): AppMode {
   if (spaceId === CALENDAR_SPACE) return "calendar";
+  if (spaceId === THREADS_SPACE) return "threads";
   if (spaceId === CHATS_SPACE) return "agent";
   const workspace = workspaceOf(spaceId);
   return workspace ? `workspace:${workspace.id}` : "mail";

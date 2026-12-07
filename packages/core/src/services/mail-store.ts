@@ -1471,9 +1471,12 @@ export function getLabelUnread(accountId: string, labelId: string): number {
 const HAS_LABEL =
   "EXISTS (SELECT 1 FROM message_labels ml WHERE ml.accountId = m.accountId AND ml.messageId = m.id AND ml.labelId = ?)";
 
-function rulesWhere(rules: ViewRule[]): { clause: string; params: string[] } {
+function rulesWhere(
+  rules: ViewRule[],
+  since?: number,
+): { clause: string; params: (string | number)[] } {
   const parts: string[] = [];
-  const params: string[] = [];
+  const params: (string | number)[] = [];
   for (const rule of rules) {
     const sub: string[] = ["m.accountId = ?"];
     params.push(rule.accountId);
@@ -1491,6 +1494,10 @@ function rulesWhere(rules: ViewRule[]): { clause: string; params: string[] } {
       );
       params.push(...rule.noneOf);
     }
+    if (since !== undefined) {
+      sub.push("m.date >= ?");
+      params.push(since);
+    }
     parts.push(`(${sub.join(" AND ")})`);
   }
   return { clause: parts.join(" OR "), params };
@@ -1505,10 +1512,11 @@ export function getCombinedThreadsByRules(
   rules: ViewRule[],
   offset: number,
   limit: number,
+  since?: number,
 ): { messages: MessageSummary[]; hasMore: boolean } {
   if (rules.length === 0) return { messages: [], hasMore: false };
   const d = getDb();
-  const { clause, params } = rulesWhere(rules);
+  const { clause, params } = rulesWhere(rules, since);
   const listed = !rules.some((r) => r.allOf.includes("SPAM") || r.allOf.includes("TRASH"));
 
   const rows = d
@@ -1532,10 +1540,14 @@ export function getCombinedThreadsByRules(
   return { messages: rows.slice(0, limit).map(rowToThreadSummary), hasMore };
 }
 
-export function countCombinedByRules(rules: ViewRule[]): { total: number; unread: number } {
-  if (rules.length === 0) return { total: 0, unread: 0 };
+/** `total` and `unread` count messages; `threads`, the conversations they're in. */
+export function countCombinedByRules(
+  rules: ViewRule[],
+  since?: number,
+): { total: number; unread: number; threads: number } {
+  if (rules.length === 0) return { total: 0, unread: 0, threads: 0 };
   const d = getDb();
-  const { clause, params } = rulesWhere(rules);
+  const { clause, params } = rulesWhere(rules, since);
 
   const row = d
     .prepare(`
@@ -1543,13 +1555,14 @@ export function countCombinedByRules(rules: ViewRule[]): { total: number; unread
              COALESCE(SUM(CASE WHEN EXISTS (
                SELECT 1 FROM message_labels ml
                 WHERE ml.accountId = m.accountId AND ml.messageId = m.id AND ml.labelId = 'UNREAD'
-             ) THEN 1 ELSE 0 END), 0) AS unread
+             ) THEN 1 ELSE 0 END), 0) AS unread,
+             COUNT(DISTINCT m.accountId || ':' || m.threadId) AS threads
         FROM messages m
        WHERE ${clause}
     `)
-    .get(...params) as { total: number; unread: number } | undefined;
+    .get(...params) as { total: number; unread: number; threads: number } | undefined;
 
-  return { total: row?.total ?? 0, unread: row?.unread ?? 0 };
+  return { total: row?.total ?? 0, unread: row?.unread ?? 0, threads: row?.threads ?? 0 };
 }
 
 function toFtsMatch(query: string): string | null {

@@ -85,6 +85,13 @@ export const KEYBINDING_COMMANDS = [
   "message.label",
   "message.move",
   "message.translate",
+  "threads.next",
+  "threads.previous",
+  "threads.markRead",
+  "threads.skip",
+  "threads.archive",
+  "threads.open",
+  "threads.toggleLayout",
 ] as const;
 
 export const LABEL_MOVE_PREFIX = "label.move:";
@@ -125,6 +132,7 @@ export const WHEN_VARIABLES = [
   "messageOpen",
   "agentOpen",
   "agentPickerOpen",
+  "threadsOpen",
   "true",
   "false",
 ] as const;
@@ -132,6 +140,7 @@ export const WHEN_VARIABLES = [
 const OUTSIDE_FIELDS = "!editableFocus && !dialogOpen";
 export const IN_MAIL = "!editableFocus && !dialogOpen && !settingsOpen && !workspaceOpen";
 const ON_MESSAGE = `${IN_MAIL} && messageOpen`;
+const IN_THREADS = "!editableFocus && !dialogOpen && !settingsOpen && threadsOpen";
 
 export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+k", command: "commandPalette.toggle" },
@@ -209,6 +218,14 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "l", command: "message.label", when: IN_MAIL },
   { key: "v", command: "message.move", when: IN_MAIL },
   { key: "t", command: "message.translate", when: ON_MESSAGE },
+  { key: "j", command: "threads.next", when: IN_THREADS },
+  { key: "k", command: "threads.previous", when: IN_THREADS },
+  { key: "m", command: "threads.markRead", when: IN_THREADS },
+  { key: "shift+i", command: "threads.markRead", when: IN_THREADS },
+  { key: "s", command: "threads.skip", when: IN_THREADS },
+  { key: "e", command: "threads.archive", when: IN_THREADS },
+  { key: "enter", command: "threads.open", when: IN_THREADS },
+  { key: "v", command: "threads.toggleLayout", when: IN_THREADS },
 ];
 
 function titleCaseSegment(segment: string): string {

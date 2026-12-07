@@ -10,7 +10,8 @@ import { hasPendingLabelWrites } from "../services/pending-label-writes.ts";
 // so scrolling keeps going. Budgeted to stay well under the renderer's 5s IPC
 // timeout; the renderer simply asks again for the rest.
 
-type LiveCursor = { pageToken?: string; exhausted: boolean };
+/** `oldest`: the date of the oldest message on the last page fetched, newest mail coming first. */
+type LiveCursor = { pageToken?: string; exhausted: boolean; oldest?: number };
 const liveCursors = new Map<string, LiveCursor>();
 // Total list reply stays under ~3.5s (unread check ≤1s + fills ≤2.5s) — the
 // renderer's IPC timeout is 5s, and a timed-out first page never renders.
@@ -19,10 +20,14 @@ const LIVE_PAGE_SIZE = 50;
 
 const liveKey = (accountId: string, labelId: string | null) => `${accountId}:${labelId ?? "*"}`;
 
-function needsLive(accountId: string, labelId: string | null): boolean {
+/** With `since`, a label's live pages are done once one reached past it. Not the cache's oldest
+    mail: unread reconciling caches mail of any age, ahead of the pages. */
+function needsLive(accountId: string, labelId: string | null, since?: number): boolean {
   if (mailStore.getSyncState(accountId).fullSyncDone) return false;
   if (!isSignedIn(accountId) || !findProvider(accountId)?.listIds) return false;
-  return !(liveCursors.get(liveKey(accountId, labelId))?.exhausted ?? false);
+  const cursor = liveCursors.get(liveKey(accountId, labelId));
+  if (cursor?.exhausted) return false;
+  return since === undefined || cursor?.oldest === undefined || cursor.oldest >= since;
 }
 
 const inflightFills = new Map<string, Promise<void>>();
@@ -58,7 +63,12 @@ async function fillOnce(accountId: string, labelId: string | null): Promise<void
   const fresh = mailStore.filterUnknownIds(accountId, page.ids);
   if (fresh.length > 0)
     mailStore.upsertMessages(accountId, await provider.getSummaries(accountId, fresh));
-  liveCursors.set(key, { pageToken: page.nextPageToken, exhausted: !page.nextPageToken });
+  const dates = mailStore.getMessageDates(accountId, page.ids).map((m) => m.date);
+  liveCursors.set(key, {
+    pageToken: page.nextPageToken,
+    exhausted: !page.nextPageToken,
+    oldest: dates.length > 0 ? Math.min(...dates) : cursor.oldest,
+  });
   console.log("[gmail:livePage]", { labelId, listed: page.ids.length, fetched: fresh.length });
 }
 
@@ -66,10 +76,11 @@ export async function pageWithLiveFill(
   sources: { accountId: string; labelId: string | null }[],
   maxResults: number,
   read: () => { messages: MessageSummary[]; hasMore: boolean },
+  since?: number,
 ): Promise<{ messages: MessageSummary[]; more: boolean }> {
   const started = Date.now();
   let page = read();
-  const pending = () => sources.filter((src) => needsLive(src.accountId, src.labelId));
+  const pending = () => sources.filter((src) => needsLive(src.accountId, src.labelId, since));
   while (!page.hasMore && page.messages.length < maxResults && pending().length > 0) {
     const left = LIVE_BUDGET_MS - (Date.now() - started);
     if (left <= 0) break;

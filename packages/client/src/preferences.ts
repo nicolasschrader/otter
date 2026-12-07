@@ -34,6 +34,9 @@ const SYNCED_KEYS = [
   "calendar:meetings-by-default",
   "calendar:default-calendar",
   "calendar:colors",
+  // The Threads tab's saved filters and layout; which filter is open is the address, not synced.
+  "threads:presets",
+  "threads:layout",
   "browser:solve-captchas",
 ] as const;
 

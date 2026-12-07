@@ -661,10 +661,12 @@ export function registerMailHandlers(): void {
     const p = params as Record<string, unknown>;
     console.log("[gmail:listCombinedMessages]", {
       ruleCount: Array.isArray(p?.rules) ? p.rules.length : 0,
+      since: p?.since,
       pageToken: p?.pageToken,
     });
     try {
       const rules = parseRules(p?.rules);
+      const since = asNumber(p?.since);
       const pageToken = asString(p?.pageToken);
       const maxResults = asNumber(p?.maxResults) ?? LOCAL_PAGE_SIZE;
       const offset = pageToken ? Number.parseInt(pageToken, 10) || 0 : 0;
@@ -672,8 +674,11 @@ export function registerMailHandlers(): void {
       void mailSync.syncAllAccounts();
 
       const sources = rules.map((r) => ({ accountId: r.accountId, labelId: r.allOf[0] ?? null }));
-      const page = await pageWithLiveFill(sources, maxResults, () =>
-        mailStore.getCombinedThreadsByRules(rules, offset, maxResults),
+      const page = await pageWithLiveFill(
+        sources,
+        maxResults,
+        () => mailStore.getCombinedThreadsByRules(rules, offset, maxResults, since),
+        since,
       );
       return {
         messages: page.messages,
@@ -688,7 +693,7 @@ export function registerMailHandlers(): void {
   handle("gmail:countCombinedMessages", async (params: unknown) => {
     const p = params as Record<string, unknown>;
     try {
-      return mailStore.countCombinedByRules(parseRules(p?.rules));
+      return mailStore.countCombinedByRules(parseRules(p?.rules), asNumber(p?.since));
     } catch (err) {
       console.log("[gmail:countCombinedMessages] error", { error: String(err) });
       throw err;

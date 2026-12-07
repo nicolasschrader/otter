@@ -1,7 +1,8 @@
 import { useHandlers, useLatest } from "@otter/client/use-latest";
 import { ExtensionDialogs } from "./extensions/slots";
 import { useWorkspaces, workspaceOf } from "./extensions/workspaces";
-import { CALENDAR_SPACE, CHATS_SPACE, workspaceSpace } from "@otter/client/places";
+import { CALENDAR_SPACE, CHATS_SPACE, THREADS_SPACE, workspaceSpace } from "@otter/client/places";
+import { ALL_PRESET, presetOf } from "@otter/client/mail/triage";
 import type { WorkspaceLocation } from "./extensions/types";
 import {
   useLayoutEffect,
@@ -22,7 +23,10 @@ import { EmptyState } from "@otter/ui/components/empty-state";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast, type ToastId } from "@otter/ui/components/toast";
 import { setDraftOpener } from "./mail/undo-send";
-import { AppSidebar, loadModeOrder, orderModes } from "./mail/app-sidebar";
+import { AppSidebar, defaultModes, loadModeOrder, orderModes } from "./mail/app-sidebar";
+import { ThreadsView } from "./threads/threads-view";
+import { useThreadPresets } from "./threads/presets";
+import { PresetEditor } from "./threads/preset-editor";
 import { SidebarPeekCard, useSidebarPeek } from "./mail/sidebar-peek";
 import { ViewEditorDialog } from "./mail/view-editor";
 import { MessageList } from "./mail/message-list";
@@ -35,7 +39,7 @@ import {
   closePageRef,
   type FullView,
 } from "./browser/browser-panel";
-import { OtterCalendarIcon, OtterMailIcon } from "./mail/app-icons";
+import { OtterCalendarIcon, OtterMailIcon, OtterThreadsIcon } from "./mail/app-icons";
 import { PageHost } from "@otter/browser/ui/page-host";
 import { AgentCorner } from "./agent/agent-corner";
 import { ChatWindow } from "./agent/chat-window";
@@ -96,6 +100,7 @@ import {
 import { useCalendarChanges } from "./calendar/api";
 import {
   beginUndoGroup,
+  registersUndo,
   onUndoableAction,
   quietParams,
   registerRedo,
@@ -586,10 +591,12 @@ function MailHome() {
   const aliasSpace = space?.kind === "alias" ? space.alias : null;
   const isChats = space?.kind === "chats";
   const isCalendar = space?.kind === "calendar";
+  const isThreads = space?.kind === "threads";
+  const threadPresets = useThreadPresets();
   const workspace = space?.kind === "workspace" ? workspaceOf(space.id) : undefined;
   // Turning one off re-reads where we are (spaceOf drops it).
   const workspaces = useWorkspaces();
-  const ownsMain = isChats || isCalendar || workspace !== undefined;
+  const ownsMain = isChats || isCalendar || isThreads || workspace !== undefined;
   const mailLayoutSetting = useMailLayout();
   const viewSpace = space?.kind === "view" ? space.view : null;
   const spansMailboxes = spanning(space);
@@ -881,11 +888,14 @@ function MailHome() {
   }, [agentPages, openBrowserRef]);
   const mailBeforeChats = useRef<MailLoc | null>(null);
   const lastCalendarMode = useRef<string>("week");
+  // The filter Threads was last on, on this computer: the address says which is open.
+  const lastThreadsPreset = useRef<string>(ALL_PRESET.id);
   const lastInWorkspace = useRef(new Map<string, WorkspaceLocation>());
   useEffect(() => {
     if (mailLoc && !ownsMain) mailBeforeChats.current = mailLoc;
     if (isCalendar && CALENDAR_MODES.some((m) => m.mode === selectedLabelId))
       lastCalendarMode.current = selectedLabelId;
+    if (isThreads) lastThreadsPreset.current = selectedLabelId;
     if (workspace)
       lastInWorkspace.current.set(workspace.id, {
         location: selectedLabelId,
@@ -937,6 +947,16 @@ function MailHome() {
       go({
         mailbox: CALENDAR_SPACE,
         label: lastCalendarMode.current,
+        messageId: null,
+        account: null,
+        focusId: null,
+      });
+    } else if (next === "threads") {
+      go({
+        mailbox: THREADS_SPACE,
+        label: presetOf(lastThreadsPreset.current, threadPresets)
+          ? lastThreadsPreset.current
+          : ALL_PRESET.id,
         messageId: null,
         account: null,
         focusId: null,
@@ -1026,7 +1046,7 @@ function MailHome() {
         action.run();
         return Promise.resolve();
       case "batch":
-        if (!quiet) beginUndoGroup(action.actions.length);
+        if (!quiet) beginUndoGroup(action.actions.filter(registersUndo).length);
         return Promise.all(action.actions.map((a) => runAction(a, quiet)));
     }
   };
@@ -1112,6 +1132,7 @@ function MailHome() {
   useKeybindingDispatcher();
   useKeybindingContext("settingsOpen", settingsRoute !== null);
   useKeybindingContext("workspaceOpen", ownsMain && !settingsRoute);
+  useKeybindingContext("threadsOpen", isThreads && !settingsRoute && !composeOpen);
   useKeybindingContext("agentOpen", !settingsRoute && (isChats || chatWindowOpen));
   useKeybindingContext("messageOpen", selectedMessageId !== null);
   const goTo = (labelId: string | ((account: MailAccount) => string)) => {
@@ -1125,12 +1146,7 @@ function MailHome() {
     });
   };
   const jumpToMode = (index: number) => {
-    const modes: { mode: AppMode }[] = [
-      { mode: "mail" },
-      { mode: "calendar" },
-      ...workspaces.map((w) => ({ mode: `workspace:${w.id}` as const })),
-      { mode: "agent" },
-    ];
+    const modes = defaultModes(workspaces).map((mode) => ({ mode }));
     const target = orderModes(modes, loadModeOrder())[index];
     if (!target) return false;
     switchMode(target.mode);
@@ -1278,6 +1294,11 @@ function MailHome() {
         correctForEffect.current({ label: "week" });
       return;
     }
+    if (isThreads) {
+      if (!presetOf(selectedLabelId, threadPresets))
+        correctForEffect.current({ label: ALL_PRESET.id });
+      return;
+    }
     if (viewSpace) {
       if (selectedLabelId !== VIEW_LIST) correctForEffect.current({ label: VIEW_LIST });
       return;
@@ -1292,6 +1313,8 @@ function MailHome() {
     effectiveAccountId,
     isChats,
     isCalendar,
+    isThreads,
+    threadPresets,
     workspace,
     viewSpace,
     correctForEffect,
@@ -1660,9 +1683,11 @@ function MailHome() {
     ? {
         home: isCalendar
           ? { title: "Calendar", icon: <OtterCalendarIcon className="size-4" /> }
-          : workspace
-            ? { title: workspace.title, icon: <workspace.Icon className="size-4" /> }
-            : { title: "Mail", icon: <OtterMailIcon className="size-4" /> },
+          : isThreads
+            ? { title: "Threads", icon: <OtterThreadsIcon className="size-4" /> }
+            : workspace
+              ? { title: workspace.title, icon: <workspace.Icon className="size-4" /> }
+              : { title: "Mail", icon: <OtterMailIcon className="size-4" /> },
         homeShown,
         onShowHome: () => setHomeAt(revealed),
         onShowPage: () => setHomeAt(null),
@@ -1977,6 +2002,14 @@ function MailHome() {
                           titleLeading={sidebarOpen ? null : titlebarInset}
                           titleTrailing={titleTrailing}
                         />
+                      ) : isThreads ? (
+                        <ThreadsView
+                          presetId={selectedLabelId}
+                          accounts={accounts}
+                          titleLeading={sidebarOpen ? null : titlebarInset}
+                          titleTrailing={titleTrailing}
+                          onOpenMessage={(owner, messageId) => openMessage(owner, messageId)}
+                        />
                       ) : isCalendar ? (
                         <CalendarView
                           mode={selectedLabelId as CalendarMode}
@@ -2163,6 +2196,10 @@ function MailHome() {
       ) : null}
 
       <ExtensionDialogs />
+      <PresetEditor
+        accounts={accounts}
+        onSaved={(id) => go({ mailbox: THREADS_SPACE, label: id, messageId: null })}
+      />
       <ViewEditorDialog
         key={viewEditor ?? "closed"}
         open={viewEditor !== null}

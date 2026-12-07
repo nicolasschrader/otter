@@ -4,15 +4,18 @@ export const CHATS_SPACE = "__chats__";
 
 export const CALENDAR_SPACE = "__calendar__";
 
+export const THREADS_SPACE = "__threads__";
+
 /**
  * Each mode is the first segment: /mail/<mailbox>/<label>, /agents/<chat>, /calendar/<day>,
- * /<workspace>/<location> (/drive/…). Before Otter, mailboxes had no /mail prefix and Agents was
+ * /threads/<filter>, /<workspace>/<location> (/drive/…). Before Otter, mailboxes had no /mail prefix and Agents was
  * /chats: those addresses (old tabs, links, bookmarks) redirect.
  */
 const SPACE_SEGMENTS: Record<string, string> = {
   agents: CHATS_SPACE,
   chats: CHATS_SPACE,
   calendar: CALENDAR_SPACE,
+  threads: THREADS_SPACE,
 };
 export const isSpaceId = (id: string) => /^__[a-z0-9-]+__$/.test(id);
 /** An extension's workspace's space: `/drive` is `__drive__`. */

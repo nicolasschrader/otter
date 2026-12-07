@@ -64,3 +64,15 @@ export const OtterMailIcon = (props: NavGlyphProps) => (
 export const OtterCalendarIcon = (props: NavGlyphProps) => (
   <NavGlyph solid={CALENDAR} outline={CALENDAR_UNSELECTED} {...props} />
 );
+
+const THREADS =
+  "M281 204H743A45 45 0 0 1 743 294H281A45 45 0 0 1 281 204Z M246 330H778A90 90 0 0 1 868 420V730A90 90 0 0 1 778 820H246A90 90 0 0 1 156 730V420A90 90 0 0 1 246 330Z";
+
+const THREADS_UNSELECTED = [
+  "M281 220H743A29 29 0 0 1 743 278H281A29 29 0 0 1 281 220Z",
+  "M246 330H778A90 90 0 0 1 868 420V730A90 90 0 0 1 778 820H246A90 90 0 0 1 156 730V420A90 90 0 0 1 246 330Z M264 388H760A50 50 0 0 1 810 438V712A50 50 0 0 1 760 762H264A50 50 0 0 1 214 712V438A50 50 0 0 1 264 388Z",
+];
+
+export const OtterThreadsIcon = (props: NavGlyphProps) => (
+  <NavGlyph solid={THREADS} outline={THREADS_UNSELECTED} {...props} />
+);

@@ -62,8 +62,8 @@ import { requestProblemReport } from "../support/report-problem";
 import { isBlank, useChats } from "@otter/client/agents/chat-store";
 import { ViewMark } from "./view-icon";
 import { useWorkspaces } from "../extensions/workspaces";
-import { CALENDAR_SPACE, workspaceSpace } from "@otter/client/places";
-import { OtterCalendarIcon } from "./app-icons";
+import { CALENDAR_SPACE, THREADS_SPACE, workspaceSpace } from "@otter/client/places";
+import { OtterCalendarIcon, OtterThreadsIcon } from "./app-icons";
 import { features } from "../features";
 import { shortcutText } from "../keybindings/keys";
 import { MenuShortcut } from "@otter/ui/components/dropdown-menu";
@@ -318,6 +318,13 @@ export function CommandPalette({
         run: onCompose,
       },
       { id: "sync", icon: <RotateCwIcon className={ICON} />, title: "Sync now", run: onSync },
+      {
+        id: "threads",
+        icon: <OtterThreadsIcon className={ICON} />,
+        title: "Open threads",
+        keywords: "unread triage inbox zero feed focus",
+        run: () => onSelectAccount(THREADS_SPACE),
+      },
       {
         id: "calendar",
         icon: <OtterCalendarIcon className={ICON} />,

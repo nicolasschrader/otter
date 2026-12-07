@@ -226,3 +226,24 @@ it("lists threads cached before they were indexed", async () => {
   });
   expect(store.getThreadsPage("me", "INBOX", 0, 10).messages.map((m) => m.id)).toEqual(["b", "a"]);
 });
+
+it("lists and counts a combined view's threads since a date", () => {
+  store.upsertMessages("me", [
+    row("fresh", "mixed", 900, ["INBOX", "UNREAD"]),
+    row("stale", "mixed", 50, ["INBOX", "UNREAD"]),
+    row("old-unread", "old", 60, ["INBOX", "UNREAD"]),
+    row("read", "read", 950, ["INBOX"]),
+  ]);
+  store.upsertMessages("work", [row("work-new", "work", 800, ["INBOX", "UNREAD"])]);
+  const rules = [
+    { accountId: "me", allOf: ["INBOX", "UNREAD"], noneOf: [] },
+    { accountId: "work", allOf: ["INBOX", "UNREAD"], noneOf: [] },
+  ];
+  const threads = (since?: number) =>
+    store.getCombinedThreadsByRules(rules, 0, 10, since).messages.map((m) => m.threadId);
+
+  expect(threads()).toEqual(["mixed", "work", "old"]);
+  expect(threads(500)).toEqual(["mixed", "work"]);
+  expect(store.countCombinedByRules(rules, 500)).toEqual({ total: 2, unread: 2, threads: 2 });
+  expect(store.countCombinedByRules(rules)).toEqual({ total: 4, unread: 4, threads: 3 });
+});

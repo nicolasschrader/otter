@@ -143,10 +143,15 @@ export const queryKeys = {
     alias
       ? (["gmail:thread", accountId, threadId, alias] as const)
       : (["gmail:thread", accountId, threadId] as const),
-  combinedMessages: (viewId: string, rules: ViewRule[]) =>
-    ["gmail:combinedMessages", viewId, rules] as const,
-  combinedCounts: (viewId: string, rules: ViewRule[]) =>
-    ["gmail:combinedCounts", viewId, rules] as const,
+  // The rules stay at [2]: useModifyThread reads them there.
+  combinedMessages: (viewId: string, rules: ViewRule[], since?: number) =>
+    since === undefined
+      ? (["gmail:combinedMessages", viewId, rules] as const)
+      : (["gmail:combinedMessages", viewId, rules, since] as const),
+  combinedCounts: (viewId: string, rules: ViewRule[], since?: number) =>
+    since === undefined
+      ? (["gmail:combinedCounts", viewId, rules] as const)
+      : (["gmail:combinedCounts", viewId, rules, since] as const),
 };
 
 export function useAccounts() {
@@ -467,7 +472,12 @@ export function useMailSearch(q: string, accountIds: string[], enabled = true) {
   });
 }
 
-export function useCombinedMessages(rules: ViewRule[], viewId: string, enabled = true) {
+export function useCombinedMessages(
+  rules: ViewRule[],
+  viewId: string,
+  enabled = true,
+  since?: number,
+) {
   return useInfiniteQuery<
     ListMessagesResult,
     Error,
@@ -475,15 +485,17 @@ export function useCombinedMessages(rules: ViewRule[], viewId: string, enabled =
     ReturnType<typeof queryKeys.combinedMessages>,
     string | undefined
   >({
-    queryKey: queryKeys.combinedMessages(viewId, rules),
+    queryKey: queryKeys.combinedMessages(viewId, rules, since),
     queryFn: ({ pageParam }) => {
       console.log("[hooks:useCombinedMessages] fetching", {
         viewId,
         ruleCount: rules.length,
+        since,
         pageToken: pageParam,
       });
       return mailApi.listCombinedMessages({
         rules,
+        since,
         pageToken: pageParam,
         maxResults: 50,
       });
@@ -495,10 +507,15 @@ export function useCombinedMessages(rules: ViewRule[], viewId: string, enabled =
   });
 }
 
-export function useCombinedCounts(rules: ViewRule[], viewId: string, enabled = true) {
+export function useCombinedCounts(
+  rules: ViewRule[],
+  viewId: string,
+  enabled = true,
+  since?: number,
+) {
   return useQuery({
-    queryKey: queryKeys.combinedCounts(viewId, rules),
-    queryFn: () => mailApi.countCombinedMessages({ rules }),
+    queryKey: queryKeys.combinedCounts(viewId, rules, since),
+    queryFn: () => mailApi.countCombinedMessages({ rules, since }),
     enabled: enabled && rules.length > 0,
     staleTime: STALE_TIME,
   });

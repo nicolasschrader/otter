@@ -9,7 +9,10 @@ export type UndoAction =
   /** Only as redos: trashing again what an undo brought back. */
   | { kind: "trashThread"; params: { accountId: string; threadId: string } }
   | { kind: "trashMessage"; params: { accountId: string; messageId: string } }
-  | { kind: "callback"; run: () => void }
+  /** `redo` does the action again, its undo included: a batch holding one redoes as just that
+      (the Threads tab's queue moves with the mail, which plain inverses can't say). `touches`
+      names what it changes, so a newer action there retires it like any other. */
+  | { kind: "callback"; run: () => void; redo?: () => void; touches?: string[] }
   | { kind: "batch"; actions: UndoAction[] };
 
 export type ActionSummary = {
@@ -71,7 +74,7 @@ function targets(action: UndoAction): string[] {
     case "trashMessage":
       return [`${action.params.accountId}/message/${action.params.messageId}`];
     case "callback":
-      return [];
+      return action.touches ?? [];
     case "batch":
       return action.actions.flatMap(targets);
   }
@@ -119,8 +122,10 @@ function inverse(action: UndoAction): UndoAction | null {
     case "trashMessage":
       return { kind: "untrashMessage", params: action.params };
     case "callback":
-      return null;
+      return action.redo ? { kind: "callback", run: action.redo, touches: action.touches } : null;
     case "batch": {
+      const owner = action.actions.find((a) => a.kind === "callback" && a.redo);
+      if (owner) return inverse(owner);
       const actions = action.actions.map(inverse).filter((a) => a !== null);
       return actions.length > 0 ? { kind: "batch", actions } : null;
     }
@@ -197,6 +202,15 @@ export function isPureMarkRead(addLabelIds?: string[], removeLabelIds?: string[]
     removeLabelIds?.length === 1 &&
     removeLabelIds[0] === "UNREAD"
   );
+}
+
+/** Whether running `action` again (a redo) registers an undo of its own: a group waiting on it
+    waits for nothing otherwise (a plain mark-read registers none). */
+export function registersUndo(action: UndoAction): boolean {
+  if (action.kind === "callback") return false;
+  if (action.kind === "modifyMessage" || action.kind === "modifyThread")
+    return !isPureMarkRead(action.params.addLabelIds, action.params.removeLabelIds);
+  return true;
 }
 
 // Mutations run by an undo re-register (so z toggles) but don't announce
