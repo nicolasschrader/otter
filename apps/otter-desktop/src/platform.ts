@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import type { AsyncContext, Platform, SqlDatabase } from "@otter/core";
+import { releaseChannel } from "@otter/shared/release-channel";
 
 import { appInfo } from "./backend-protocol.ts";
 import { logger } from "./logger.ts";
@@ -102,6 +103,7 @@ export function desktopPlatform(): Platform {
     kind: "desktop",
     supportDiagnostics: desktopSupportDiagnostics,
     appVersion: appInfo().version,
+    releaseTrack: appInfo().packaged ? releaseChannel(appInfo().version) : "dev",
     errorReports: appInfo().errorReports,
     log: (level, scope, message, data) => logger[level](scope, message, data),
 

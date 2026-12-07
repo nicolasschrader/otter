@@ -38,6 +38,7 @@
     "name": "Codex",
     "description": "Runs Codex, installed on this computer.",
     "category": "agent",
+    "kind": "agent",
     "dataUse": "Runs Codex on this computer. Your messages, and the mail and calendar data its tools read, go to OpenAI.",
     "platforms": [
       "mac",

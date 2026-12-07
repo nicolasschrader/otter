@@ -73,6 +73,7 @@ export function phonePlatform(options: {
   return {
     kind: "mobile",
     appVersion: Constants.expoConfig?.version ?? "0.0.0",
+    releaseTrack: __DEV__ ? "dev" : "stable",
     errorReports: options.errorReports,
     log: (level, scope, message, data) => {
       console[level === "debug" ? "log" : level](`[${scope}] ${message}`, data ?? "");

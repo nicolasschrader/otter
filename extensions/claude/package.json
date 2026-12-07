@@ -39,6 +39,7 @@
     "name": "Claude",
     "description": "Runs Claude Code, installed on this computer.",
     "category": "agent",
+    "kind": "agent",
     "dataUse": "Runs Claude Code on this computer. Your messages, and the mail and calendar data its tools read, go to Anthropic.",
     "platforms": [
       "mac",

@@ -32,6 +32,7 @@
     "name": "Calendar invites",
     "description": "Shows an invitation's event and answers it: Yes, Maybe or No.",
     "category": "mail",
+    "kind": "feature",
     "dataUse": "Reads the invitation in the open message. Your answer goes to Google Calendar, or by email to the organizer."
   }
 }

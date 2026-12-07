@@ -122,6 +122,7 @@ export async function webPlatform(page: Page): Promise<Platform> {
     kind: "web",
     supportDiagnostics: async () => ({ environment: navigator.userAgent }),
     appVersion: __APP_VERSION__,
+    releaseTrack: import.meta.env.DEV ? "dev" : "stable",
     errorReports: sendsErrorReports,
     log: (level, scope, message, data) => {
       console[level === "debug" ? "log" : level](`[${scope}] ${message}`, data ?? "");

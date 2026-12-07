@@ -7,11 +7,11 @@ like Otter Code (our fork of T3 Code): a pnpm monorepo built with Vite+ (`vp`); 
 ships through GitHub Releases with auto-update.
 
 In product copy (the app, the README, otterware.app) the words are: **modules** (Mail,
-Calendar, Drive, Tasks; Code soon), **plugins** (what `extensions/` are: features, UI and agent
-tools for a module, bringing its connectors), **connectors** (Gmail, Outlook, IMAP, Google
-Calendar, Todoist, Otter Drive, an OpenClaw gateway, Hermes, varys), the user's **agents** over all of
-it, and **Scheduled** for what agents run on a schedule. Never "Otter Mail" for this app (the
-iPhone app keeps that name), "products", or "automations".
+Calendar, Drive, Browser, Agents; Tasks and Code soon), **connections** (the services you sign in
+to: Gmail, Outlook, IMAP, Google Calendar, Todoist, Otter Drive, an OpenClaw gateway, Hermes,
+varys), **Labs** (beta and alpha toggles and selects in Settings → Labs), the user's **agents**
+over all of it, and **Scheduled** for what agents run on a schedule. Never "Otter Mail" for this
+app (the iPhone app keeps that name), "plugins" in UI copy, "products", or "automations".
 
 What each app supports (Mac, Linux, web, iPhone; Gmail vs IMAP vs Outlook): `docs/features.md`. Keep it current
 when a feature lands or goes.
@@ -48,8 +48,9 @@ when a feature lands or goes.
   (`src/main/router.tsx`, TanStack Router): in the hash in the desktop app, real paths on the web
   (`/mail/you@gmail.com/INBOX/<id>`, `/agents/<id>`, `/calendar/week`, `/settings/appearance`; `@otter/client`'s `places.ts`;
   addresses from before the rename, without `/mail` or with `/chats`, redirect).
-  `src/main/browser/` places the browser (`@otter/browser`'s screens) in this app: the panel
-  of tabs beside the mail, its Settings page, and the host its screens ask (`browser-host.ts`).
+  `src/main/browser/` places the browser (`@otter/browser`'s screens) in this app: both a full
+  desktop rail module (pinned tabs, open tabs sidebar, start screen) and a side-panel companion for
+  links from Mail and Chat, plus its Settings page and the host its screens ask (`browser-host.ts`).
   The agents' UI is `src/main/agent/`: the chats (`@otter/client`'s `agents/chat-store.ts`, synced through core), shown in the
   small window over the mail (⌘E, `chat-window.tsx`) or the AI workspace, the Chats space
   (`/agents/<id>`, `chat-workspace.tsx`), with what each chat used and made as tabs.
@@ -57,17 +58,19 @@ when a feature lands or goes.
   tab for every open tab (`backend.ts`), and the bridge that stands in for the preload. What only the desktop app has is off in `desktopBridge.features`.
   What the computer is called in copy (Mac / computer) is
   `src/main/os-names.ts`; shortcuts in copy go through `shortcutText("mod+k")` (⌘K, Ctrl+K).
-- `extensions/`: the built-in extensions, a package each (VS Code's model; contracts'
-  `src/extensions.ts`): Sign-in codes, Calendar invites, Translation, Todoist, Otter Drive, and
-  the agents (`hermes`, `openclaw`, `varys`, `claude`, `codex`). Each
-  `package.json` carries its manifest (`otter`); its halves are `./core` (`activate(context)`:
-  handlers, an agent; core's `src/extensions.ts`), `./ui` (what it contributes to the screens'
-  slots: cards, actions, commands, settings, an agent's form, a workspace; `apps/otter-web/src/main/extensions`;
-  Settings lists them by manifest `category` in Agents, Accounts (what you sign in to: the
-  mail accounts, then Todoist), Mail (its plugins), Drive (its settings on the page) and
-  Integrations (hidden while empty), each with a
-  page) and
-  `./desktop` (Claude, Codex). A workspace (Otter Drive's Drive) is declared in the manifest's
+- `extensions/`: an internal package boundary for built-in capabilities, a package each (VS Code's
+  model; contracts' `src/extensions.ts`): Sign-in codes, Calendar invites, Translation, Todoist,
+  Otter Drive, and the agents (`hermes`, `openclaw`, `varys`, `claude`, `codex`). Each
+  `package.json` carries its manifest (`otter`), with `kind` (`"module" | "agent" | "connection" |
+"feature"`), optional `defaultEnabled`, `lab`, and `entitlement`, plus `category` and `platforms`.
+  Its halves are `./core` (`activate(context)`: handlers, an agent; core's `src/extensions.ts`),
+  `./ui` (what it contributes to the screens' slots: cards, actions, commands, settings, an agent's
+  form, a workspace; `apps/otter-web/src/main/extensions`) and `./desktop` (Claude, Codex).
+  Settings surfaces them by role rather than as "Plugins": **Settings → Modules** (rail modules,
+  including opt-in modules), **Settings → Labs** (beta/alpha toggles and selects), **Settings →
+  Agents**, **Settings → Accounts** (mail accounts and connections like Todoist), **Settings →
+  Mail** (Mail features: Sign-in codes, Calendar invites, Translation), and **Settings → Drive**. A
+  workspace (Otter Drive's Drive) is declared in the manifest's
   `contributes.workspaces` (VS Code's view containers: known without running it) and drawn by the
   `./ui` half: a mode beside Mail, Calendar and Agent at `/<id>/<location>/<item>`, with its own
   sidebar and main area (`extensions/workspaces.ts`). The manifest's `platforms` (mac, linux, web, ios; absent: all) says where one runs, and each
@@ -109,8 +112,9 @@ when a feature lands or goes.
   what a file previews as (`file-preview.ts`); the mail calls (`mail/api.ts`, `mailApi`), their
   TanStack Query hooks (`mail/hooks.ts`) and the mail logic screens share (addresses, reply and
   forward, search operators, undo, labels, rows and dates, draft autosave); the Otter account
-  (`otter-account.ts`: `otterApi`, `useOtterAccount`) and the preferences that follow it
-  (`preferences.ts`); and the app's paths (`places.ts`). The
+  (`otter-account.ts`: `otterApi`, `useOtterAccount`), the preferences that follow it
+  (`preferences.ts`), Lab flags (`@otter/client/flags`), rail modules (`@otter/client/modules`), and
+  the app's paths (`places.ts`). The
   desktop shell's own calls (windows, Settings, the default mail app) stay in the web app
   (`src/main/app-api.ts`). No DOM and no React Native: what it needs of the app
   (storage, focus, notices) it asks of the host each app sets at startup (`src/host.ts`; the
@@ -145,8 +149,9 @@ when a feature lands or goes.
   `StyleSheet` (no Tailwind on native). Lint keeps the DOM and `@otter/ui` out of all three.
 - `packages/contracts`: types and Zod schemas shared across the workspace, including
   `DesktopBridge` (the `window.desktopBridge` API the preload exposes), the relay's API
-  (`src/relay.ts`), Otter Drive's public API schemas, types and constants (`src/drive.ts`,
-  `@otter/contracts/drive`), and shared identity contracts (`src/identity.ts`).
+  (`src/relay.ts`), Lab flags (`@otter/contracts/flags`), rail module manifests and resolution
+  (`@otter/contracts/modules`), Otter Drive's public API schemas, types and constants
+  (`src/drive.ts`, `@otter/contracts/drive`), and shared identity contracts (`src/identity.ts`).
 - `packages/ui` (`@otter/ui`): the design system, shadcn-style on Base UI (Radix is gone, and
   lint refuses it): the tokens (`src/styles/tokens.css`), the Tailwind theme and shared CSS
   (`globals.css`, which the app's `styles.css` imports first), and every component a screen is
