@@ -332,9 +332,9 @@ export function openStore(sql: Sql, options: LedgerOptions = {}) {
   }
 
   function applyImport(id: string, state: ImportState | null): void {
-    // Its lines came into the ledger again since it was made (added later, or by an import brought
-    // back later): bringing it back would count them twice. A twin the ledger held before it
-    // was made is another line, and doesn't stand in its way.
+    // Its lines came into the ledger again since it was made: added later, or by an older import
+    // that was undone when this one was made and has been brought back. Bringing it back would
+    // count them twice. A twin the ledger held when it was made is another line, and no obstacle.
     if (
       state &&
       sql.all(
@@ -342,11 +342,12 @@ export function openStore(sql: Sql, options: LedgerOptions = {}) {
            ON other.account_id = mine.account_id AND other.voided = 0
            AND (other.fingerprint = mine.fingerprint OR other.external_id = mine.external_id)
          WHERE mine.import_id = ? AND mine.voided = 1
-           AND (other.seq > mine.seq OR EXISTS (
-             SELECT 1 FROM ledger_changes back
-             WHERE back.kind = 'import' AND back.target = other.import_id AND back.after IS NOT NULL
-               AND back.seq > (SELECT MIN(made.seq) FROM ledger_changes made
-                               WHERE made.kind = 'import' AND made.target = mine.import_id)))
+           AND (other.seq > mine.seq OR (other.import_id IS NOT NULL AND (
+             SELECT was.after FROM ledger_changes was
+             WHERE was.kind = 'import' AND was.target = other.import_id
+               AND was.seq < (SELECT MIN(made.seq) FROM ledger_changes made
+                              WHERE made.kind = 'import' AND made.target = mine.import_id)
+             ORDER BY was.seq DESC LIMIT 1) IS NULL))
          LIMIT 1`,
         id,
       )[0]

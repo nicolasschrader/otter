@@ -221,27 +221,28 @@ export async function completeConsent(
       );
     return id;
   });
-  for (const [i, remote] of consent.accounts.entries()) {
-    const account =
-      theirs[i] ??
-      ledger.createAccount(actor, {
-        name: remote.name ?? bank.name,
-        kind: remote.kind,
-        currency: remote.currency,
-        institution: bank.name,
-        number: remote.iban,
-        openingMinor: 0,
-      }).data.id;
-    const feed = ledger.saveFeed({
-      accountId: account,
+  // Every account and feed is made before the first sync waits on the bank: another consent
+  // completing meanwhile finds them, and makes none of them twice.
+  const feeds = consent.accounts.map((remote, i) =>
+    ledger.saveFeed({
+      accountId:
+        theirs[i] ??
+        ledger.createAccount(actor, {
+          name: remote.name ?? bank.name,
+          kind: remote.kind,
+          currency: remote.currency,
+          institution: bank.name,
+          number: remote.iban,
+          openingMinor: 0,
+        }).data.id,
       bank,
       session: consent.session,
       remote: remote.uid,
       remoteHash: remote.hash,
       validUntil: consent.validUntil,
-    });
-    await syncFeed(ledger, provider, actor, feed.id, now);
-  }
+    }),
+  );
+  for (const feed of feeds) await syncFeed(ledger, provider, actor, feed.id, now);
   return ledger.feeds();
 }
 

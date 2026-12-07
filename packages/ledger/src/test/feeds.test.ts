@@ -37,6 +37,8 @@ function scriptedBank(redirects = false) {
     refuses: false,
     /** The application can't be used: its provider can't be made. */
     down: false,
+    /** Called as the bank is asked for an account's lines. */
+    whenAsked: null as (() => void) | null,
     /** The consent also covers a savings account. */
     savingsToo: false,
   };
@@ -74,6 +76,7 @@ function scriptedBank(redirects = false) {
       ],
     }),
     lines: async ({ from, first }) => {
+      bank.whenAsked?.();
       bank.asked.push({ from, first });
       if (bank.failure) throw bank.failure;
       return { booked: bank.booked.filter((l) => l.bookedOn >= from), pending: bank.pending };
@@ -244,13 +247,17 @@ describe("connecting a bank", () => {
   });
 
   it("ends a consent that feeds two accounts with the last of them", async () => {
-    const { bank, call } = setup();
+    const { bank, call, ledger } = setup();
     bank.savingsToo = true;
+    // Both accounts are connected before the bank is first waited on.
+    const connected: number[] = [];
+    bank.whenAsked = () => void connected.push(ledger.feeds().length);
     const done = await call<ConnectBankResponse>("POST", ["feeds"], {
       bank: { name: "N26", country: "DE" },
     });
     const [main, savings] = done.body.data.feeds;
     expect(done.body.data.feeds).toHaveLength(2);
+    expect(connected).toEqual([2, 2]);
     await call<Feed[]>("DELETE", ["feeds", main!.id]);
     expect(bank.ended).toEqual([]);
     const left = await call<Feed[]>("DELETE", ["feeds", savings!.id]);

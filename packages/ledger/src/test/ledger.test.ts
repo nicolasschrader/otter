@@ -196,6 +196,15 @@ describe("a statement imported again", () => {
     const undone = ledger.undo(robin, whole.batch!);
     ledger.undo(robin, undone.batch!);
     expect(list(ledger).data).toHaveLength(2);
+
+    // Also when the first import was undone and brought back in between: it was there when the
+    // second was made, so the second's coffee is still another one.
+    const first = ledger.history(10).find((b) => b.summary.includes("morning.csv"))!.batch;
+    const again = ledger.undo(robin, ledger.history(1)[0]!.batch);
+    const firstUndone = ledger.undo(robin, first);
+    ledger.undo(robin, firstUndone.batch!);
+    ledger.undo(robin, again.batch!);
+    expect(list(ledger).data).toHaveLength(2);
   });
 
   it("gives a line held from a CSV the bank's id, so the bank's later wording adds no second", () => {
