@@ -138,7 +138,7 @@ export function createNotificationTapController(deps: NotificationTapDeps) {
       initialClaimedId = null;
       return false;
     }
-    initialClaimedId = input.fromInitial ? input.id : null;
+    if (input.fromInitial) initialClaimedId = input.id;
 
     // Clear before async work so an effect re-run mid-await cannot replay this tap.
     deps.clearLastResponse();

@@ -148,6 +148,7 @@ function Conversation({
   );
   const messages = result.data ?? [];
   const latest = messages.at(-1);
+  const effectiveThread = latest?.threadId || thread;
   const hasNotifiedMessage = !message || messages.some((entry) => entry.id === message);
   const replyTo = messages.findLast((entry) => !entry.labelIds.includes("DRAFT"));
   const verification = useVerificationCode(account?.id, replyTo);
@@ -200,10 +201,11 @@ function Conversation({
     markedRead.current = true;
     if (hasNotifiedMessage && message) markedMessage.current = message;
     if (result.data.some((entry) => entry.unread)) {
-      modify({ accountId: account.id, threadId: thread, removeLabelIds: ["UNREAD"] });
+      modify({ accountId: account.id, threadId: effectiveThread, removeLabelIds: ["UNREAD"] });
     }
   }, [
     account,
+    effectiveThread,
     fromNotification,
     hasNotifiedMessage,
     hasThread,
@@ -211,7 +213,6 @@ function Conversation({
     modify,
     result.data,
     result.isFetching,
-    thread,
     waitingForSync,
   ]);
 

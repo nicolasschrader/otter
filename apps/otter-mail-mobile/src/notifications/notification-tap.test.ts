@@ -676,4 +676,37 @@ describe("createNotificationTapController", () => {
       tap: "2",
     });
   });
+
+  it("ignores a delayed cold-start duplicate of A even after tap B runs", async () => {
+    const h = makeHarness();
+    const inputA = {
+      id: "cold-A",
+      isDefaultAction: true,
+      push: {
+        userId: "user-1",
+        email: "alice@gmail.test",
+        thread: "tA",
+        message: "mA",
+        enriched: true,
+      },
+      local: null,
+    };
+    expect(await h.controller.handle({ ...inputA, fromInitial: true })).toBe(true);
+    expect(
+      await h.controller.handle({
+        id: "tap-B",
+        isDefaultAction: true,
+        push: {
+          userId: "user-1",
+          email: "alice@gmail.test",
+          thread: "tB",
+          message: "mB",
+          enriched: true,
+        },
+        local: null,
+      }),
+    ).toBe(true);
+    expect(await h.controller.handle({ ...inputA, fromInitial: false })).toBe(false);
+    expect(h.opened.at(-1)).toMatchObject({ thread: "tB", message: "mB" });
+  });
 });

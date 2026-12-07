@@ -588,9 +588,11 @@ export function threadQuery(
 ) {
   const baseKey = queryKeys.thread(accountId, threadId, alias);
   return {
-    queryKey: options?.messageId
-      ? [...baseKey, options.messageId, ...(options.fullThread ? ["full"] : [])]
-      : baseKey,
+    queryKey: options?.hydrate
+      ? [...baseKey, "hydrate", options.messageId ?? "", ...(options.fullThread ? ["full"] : [])]
+      : options?.messageId
+        ? [...baseKey, options.messageId]
+        : baseKey,
     queryFn: () => mailApi.getThread(accountId, threadId, alias, options),
     staleTime: STALE_TIME,
     gcTime: 2 * 60 * 1000,

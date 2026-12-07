@@ -883,7 +883,12 @@ export function registerMailHandlers(): void {
         (cached.length === 0 ||
           (messageId !== undefined && !cached.some((m) => m.id === messageId)) ||
           (fullThread && Boolean(provider?.getThread)));
-      if (!needsHydrate || !provider) return cached;
+      if (!needsHydrate || !provider) {
+        if (hydrate && fullThread && provider && !provider.getThread) {
+          mailSync.syncAccount(accountId, { force: true, trigger: "push" });
+        }
+        return cached;
+      }
 
       const counted = mailStore.getSyncState(accountId).fullSyncDone;
       if (provider.getThread) {
@@ -930,8 +935,9 @@ export function registerMailHandlers(): void {
         mailStore.upsertMessageDetail(accountId, detail, { counted });
         updateDockBadge();
         mailSync.syncAccount(accountId, { force: true, trigger: "push" });
-        const hydrated = readCached();
-        return hydrated.length > 0 ? hydrated : readCached(detail.threadId || detail.id);
+        const targetThread = detail.threadId || detail.id;
+        const resolved = targetThread !== threadId ? readCached(targetThread) : readCached();
+        return resolved.length > 0 ? resolved : readCached();
       }
 
       mailSync.syncAccount(accountId, { force: true, trigger: "push" });
