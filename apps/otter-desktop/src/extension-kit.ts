@@ -2,7 +2,6 @@ export { logger } from "./logger.ts";
 export { AGENT_INSTRUCTIONS } from "./services/agent/instructions.ts";
 export {
   agentWorkspace,
-  attachmentPath,
   attachmentsDir,
   readAgentFile,
   withAttachmentPaths,

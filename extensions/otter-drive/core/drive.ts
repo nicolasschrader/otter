@@ -39,6 +39,7 @@ import {
   toBase64,
   utf8Decode,
   utf8Encode,
+  UserError,
 } from "@otter/core/extension-kit";
 
 import type {
@@ -905,7 +906,7 @@ async function publishFile(
   file: LocalFile,
   meta: { title: string; description: string },
 ): Promise<DriveArtifact> {
-  if (file.bytes.length > MAX_UPLOAD) throw new Error(`${file.path} is over 100 MB.`);
+  if (file.bytes.length > MAX_UPLOAD) throw new UserError(`${file.path} is over 100 MB.`);
   const title = meta.title.trim().slice(0, 200) || file.path;
   const label = "Saved from Otter";
   const created = await request<ApiSuccess<{ id: string }>>(
@@ -950,7 +951,7 @@ async function uploadVersion(
   /** Carries this version's other files forward (a site, edited at its entry). */
   baseVersion?: number,
 ): Promise<DriveArtifact> {
-  if (file.bytes.length > MAX_UPLOAD) throw new Error(`${file.path} is over 100 MB.`);
+  if (file.bytes.length > MAX_UPLOAD) throw new UserError(`${file.path} is over 100 MB.`);
   const sha256 = await sha256Hex(file.bytes);
   const upload = await request<ApiSuccess<UploadSession>>(
     `${API}/artifacts/${ref(id)}/uploads`,
@@ -1203,7 +1204,7 @@ export async function patchWorkbook(
   });
   for (const sheet of sheets) {
     const ws = book.Sheets[sheet.name];
-    if (!ws) throw new Error(`The sheet “${sheet.name}” isn't in the workbook any more.`);
+    if (!ws) throw new UserError(`The sheet “${sheet.name}” isn't in the workbook any more.`);
     const shown = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: "", raw: false });
     sheet.rows.forEach((row, r) =>
       row.forEach((value, c) => {

@@ -10,6 +10,7 @@
  */
 
 import { fromBase64, toBase64, utf8Encode, sha256Hex } from "../../bytes.ts";
+import { UserError } from "../../logger.ts";
 import * as store from "../../services/mail-store.ts";
 import { splitAddressList } from "../../services/outgoing.ts";
 import type { ComposeAttachment } from "../../types.ts";
@@ -171,7 +172,10 @@ async function attach(
         body: chunk.slice(),
       });
       if (!response.ok) {
-        throw new Error(`Couldn't upload ${attachment.name} to Outlook (${response.status}).`);
+        throw new UserError(
+          `Couldn't upload ${attachment.name} to Outlook (${response.status}).`,
+          `Couldn't upload an attachment to Outlook (${response.status}).`,
+        );
       }
     }
   }

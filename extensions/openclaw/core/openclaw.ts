@@ -2284,23 +2284,14 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         );
       }
 
-      let attachments: unknown[];
-      try {
-        attachments = await Promise.all(
-          (input.attachments ?? []).map(async (a) => ({
-            type: a.kind,
-            mimeType: a.mime,
-            fileName: a.name,
-            content: toBase64(await readAttachment(a)),
-          })),
-        );
-      } catch (error) {
-        return emit({
-          requestId,
-          type: "error",
-          message: `agent_error: ${error instanceof Error ? error.message : String(error)}`,
-        });
-      }
+      const attachments = await Promise.all(
+        (input.attachments ?? []).map(async (a) => ({
+          type: a.kind,
+          mimeType: a.mime,
+          fileName: a.name,
+          content: toBase64(await readAttachment(a)),
+        })),
+      );
 
       const turn = newTurn(requestId, sessionKey, g, emit);
       const send = {
@@ -2314,7 +2305,7 @@ export function createOpenClaw({ id, secrets, recheck }: AgentContext): OpenClaw
         return emit({
           requestId,
           type: "error",
-          message: "agent_error: Those files are too large for OpenClaw: about 18 MB per message.",
+          message: "refused: Those files are too large for OpenClaw: about 18 MB per message.",
         });
       await follow(turn, settings, async (going) => {
         let sent: { runId?: string } | undefined;

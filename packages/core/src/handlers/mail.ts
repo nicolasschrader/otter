@@ -21,6 +21,7 @@ import { ALIAS_PICTURES_MAX, isMailboxPicture } from "@otter/contracts/relay";
 import { fromBase64 } from "../bytes.ts";
 import { SignInCancelledError } from "../google.ts";
 import { broadcast, handle, registeredHandlers } from "../ipc.ts";
+import { UserError } from "../logger.ts";
 import { platform } from "../platform.ts";
 import { capabilitiesOf, findProvider, isSignedIn, providerFor } from "../providers/index.ts";
 import { DraftChanged, SendUncertain } from "../providers/provider.ts";
@@ -359,6 +360,18 @@ function copiesOf(accountId: string, messageId: string, sameFolder: boolean): st
   return providerKindOf(accountId) === "imap"
     ? mailStore.getCopies(accountId, messageId, sameFolder)
     : [messageId];
+}
+
+/** Why the OS couldn't open a file names its path: the user sees it, reports don't. */
+async function openUserFile(name: string, bytes: Uint8Array): Promise<void> {
+  try {
+    await platform().userFiles.open(name, bytes);
+  } catch (error) {
+    throw new UserError(
+      error instanceof Error ? error.message : String(error),
+      "Couldn't open an attachment.",
+    );
+  }
 }
 
 export function registerMailHandlers(): void {
@@ -1445,7 +1458,7 @@ export function registerMailHandlers(): void {
       const filename = assertString(p?.filename, "filename");
       return await runAsTask(asString(p?.taskId), async () => {
         const bytes = await getAttachmentBytes(accountId, messageId, attachmentId);
-        await platform().userFiles.open(filename, bytes);
+        await openUserFile(filename, bytes);
         return { ok: true };
       });
     } catch (err) {
@@ -1460,7 +1473,7 @@ export function registerMailHandlers(): void {
     try {
       const name = assertString(p?.name, "name");
       const base64 = assertString(p?.base64, "base64");
-      await platform().userFiles.open(name, fromBase64(base64));
+      await openUserFile(name, fromBase64(base64));
       return { ok: true };
     } catch (err) {
       console.log("[gmail:openComposeAttachment] error", { error: String(err) });

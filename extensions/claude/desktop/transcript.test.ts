@@ -15,7 +15,6 @@ vi.mock("@otter/otter-desktop/extension-kit", () => ({
   MCP_SERVER_NAME: "otter",
   agentWorkspace: async () => "/workspace",
   attachmentsDir: async () => "/attachments",
-  attachmentPath: (a: { path: string }) => a.path,
   ensureShellPath: async () => {},
   logger: { info: vi.fn() },
   readAgentFile: vi.fn(),

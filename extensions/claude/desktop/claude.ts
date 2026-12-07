@@ -15,12 +15,10 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 const loadClaudeSdk = () => import("@anthropic-ai/claude-agent-sdk");
-import fs from "node:fs/promises";
 import {
   AGENT_INSTRUCTIONS,
   MCP_SERVER_NAME,
   agentWorkspace,
-  attachmentPath,
   attachmentsDir,
   ensureShellPath,
   logger,
@@ -29,7 +27,13 @@ import {
   withAttachmentPaths,
   type ToolAccess,
 } from "@otter/otter-desktop/extension-kit";
-import { TOOL_OUTPUT_CHARS, claudeStep, TextStream } from "@otter/core/extension-kit";
+import {
+  TOOL_OUTPUT_CHARS,
+  claudeStep,
+  readAttachment,
+  TextStream,
+  toBase64,
+} from "@otter/core/extension-kit";
 import type {
   AgentType,
   ApprovalDecision,
@@ -730,6 +734,22 @@ export function createClaude(): ChatProvider<ClaudeSettings> {
 
     async sendTurn(turn, settings, emit) {
       const { requestId } = turn;
+      // T3 Code: images as base64 blocks, then the text with every
+      // attachment's path (Claude reads documents itself). Text last so a
+      // /skill command still expands.
+      const attached = turn.attachments ?? [];
+      const images = await Promise.all(
+        attached
+          .filter((a) => a.kind === "image" && CLAUDE_IMAGE_TYPES.has(a.mime))
+          .map(async (a) => ({
+            type: "image" as const,
+            source: {
+              type: "base64" as const,
+              media_type: a.mime,
+              data: toBase64(await readAttachment(a)),
+            },
+          })),
+      );
       let session: Session;
       try {
         session = await openSession(sessions, settings, turn.sessionId);
@@ -767,23 +787,6 @@ export function createClaude(): ChatProvider<ClaudeSettings> {
       const text = turn.skill
         ? `/${turn.skill.name}${turn.input ? ` ${turn.input}` : ""}`
         : turn.input;
-      // T3 Code: images as base64 blocks, then the text with every
-      // attachment's path (Claude reads documents itself). Text last so a
-      // /skill command still expands.
-      const attached = turn.attachments ?? [];
-      const images = await Promise.all(
-        attached
-          .filter((a) => a.kind === "image" && CLAUDE_IMAGE_TYPES.has(a.mime))
-          .map(async (a) => ({
-            type: "image" as const,
-            source: {
-              type: "base64" as const,
-              media_type: a.mime,
-              data: (await fs.readFile(attachmentPath(a))).toString("base64"),
-            },
-          })),
-      );
-
       session.prompts.push({
         type: "user",
         parent_tool_use_id: null,

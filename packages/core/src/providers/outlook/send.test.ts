@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { toBase64 } from "../../bytes.ts";
+import { UserError } from "../../logger.ts";
 import { GraphError } from "./graph.ts";
 import { cancelScheduledSend, scheduleSend, send } from "./send.ts";
 
@@ -96,5 +98,33 @@ describe("Outlook scheduled sends", () => {
     });
     await expect(scheduleSend(ME, mail, SEND_AT, "d1")).rejects.toThrow("Offline");
     expect(calls().some(([, path]) => String(path).endsWith("/permanentDelete"))).toBe(false);
+  });
+});
+
+describe("an attachment Outlook won't take", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("names the file for the user, and only the status for a report", async () => {
+    graph.mockImplementation(async (_account: string, path: string, init?: { method?: string }) => {
+      if (path.endsWith("/createUploadSession")) return { uploadUrl: "https://upload.test/s1" };
+      return init?.method === "POST" && path === "/me/messages" ? { id: "m1" } : {};
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 413 })),
+    );
+    const bytes = new Uint8Array(4 * 1024 * 1024);
+    const attachment = {
+      name: "Synthetic-Tax-Return-2026.pdf",
+      mimeType: "application/pdf",
+      size: bytes.length,
+      base64: toBase64(bytes),
+    };
+    const error = await send(ME, { ...mail, attachments: [attachment] }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UserError);
+    expect((error as UserError).message).toBe(
+      "Couldn't upload Synthetic-Tax-Return-2026.pdf to Outlook (413).",
+    );
+    expect((error as UserError).reported).toBe("Couldn't upload an attachment to Outlook (413).");
   });
 });

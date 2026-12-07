@@ -39,6 +39,27 @@ describe("scrubText", () => {
     ["Authorization: Bearer ya29.a0AfB_byC-xyz", "Authorization: Bearer [redacted]"],
     ["refresh 1//0gLm1abcdefghijklmnopqrstuvwxyz failed", "refresh [token] failed"],
     ["id_token eyJhbGciOi.eyJzdWIiOi.c2ln", "id_token [token]"],
+    [
+      `$deltatoken=${"LztZwWjo5IivWBhyxw5rAKHwh0ETc4lMv2wd7Ndg1Z"}.Ab-C_9`,
+      "$deltatoken=[redacted]",
+    ],
+    [
+      `/me/messages?$skiptoken=${"x".repeat(20)}&$top=50`,
+      "/me/messages?$skiptoken=[redacted]&$top=50",
+    ],
+    [`next ${"A".repeat(48)}.tail-part_2`, "next [redacted]"],
+    [
+      "read /u/.otter/userdata/assistant-attachments/1a2b3c4d-Synthetic Tax Return (2026).pdf",
+      "read /u/.otter/userdata/assistant-attachments/[file]",
+    ],
+    [
+      "ENOENT: no such file or directory, open '/Users/jane/Downloads/Confidential-Board-Deck.xlsx'",
+      "ENOENT: no such file or directory, open '[path]'",
+    ],
+    [
+      "EACCES: permission denied, rename '/tmp/a/Synthetic-Tax-Return-2026.pdf' -> '/tmp/b/Synthetic-Tax-Return-2026.pdf'",
+      "EACCES: permission denied, rename '[path]'",
+    ],
   ])("%s", (input, expected) => {
     expect(scrubText(input)).toBe(expected);
   });
@@ -91,6 +112,39 @@ describe("scrubEvent", () => {
         ],
       },
       breadcrumbs: [{ category: "fetch", data: { url: "https://x.test/a" } }],
+    });
+  });
+});
+
+describe("scrubEvent with the user's files in it", () => {
+  it("leaves them out of the title, causes, contexts and breadcrumbs", () => {
+    const path = "/u/.otter/userdata/assistant-attachments/1a2b3c4d-Synthetic-Tax-Return-2026.pdf";
+    const event = scrubEvent({
+      type: undefined,
+      exception: {
+        values: [
+          { type: "Error", value: `ENOENT: no such file or directory, open '${path}'` },
+          { type: "Error", value: `Couldn't read ${path}` },
+        ],
+      },
+      contexts: { log: { message: `read ${path}` } },
+      breadcrumbs: [
+        { category: "agent", message: `staged ${path}` },
+        {
+          category: "fetch",
+          data: {
+            url: "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta",
+            "http.query": `$deltatoken=${"Q".repeat(60)}.tail-of_token`,
+          },
+        },
+      ],
+    } as ErrorEvent);
+    expect(JSON.stringify(event)).not.toMatch(/Synthetic|tail-of_token|QQQQ/);
+    expect(event.exception?.values?.[0]?.value).toBe(
+      "ENOENT: no such file or directory, open '[path]'",
+    );
+    expect(event.breadcrumbs?.[1]?.data).toEqual({
+      url: "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta",
     });
   });
 });

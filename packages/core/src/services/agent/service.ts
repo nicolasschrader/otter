@@ -23,7 +23,7 @@ import type {
 } from "@otter/contracts/scheduled";
 import { registeredAgents } from "../../extensions.ts";
 import { broadcast } from "../../ipc.ts";
-import { logger } from "../../logger.ts";
+import { logger, UserError } from "../../logger.ts";
 import { platform } from "../../platform.ts";
 import { fetchImageAsDataUrl } from "../avatar-store.ts";
 import { getSettings } from "../settings-store.ts";
@@ -465,6 +465,7 @@ function emit(event: ChatEvent): void {
 /** How a turn ends that's the user's doing, or theirs to fix in Settings: not a failure of ours. */
 const USERS_TO_SETTLE = new Set([
   "cancelled",
+  "refused",
   "provider_disabled",
   "not_configured",
   "not_installed",
@@ -474,7 +475,9 @@ const USERS_TO_SETTLE = new Set([
 ]);
 const OFFLINE = new Set(["unreachable", "detached"]);
 
-function reportTurnError(kind: string, code: string): void {
+/** Reports a turn's error by its code alone: the text after it (`agent_error: …`) can name the user's files. */
+function reportTurnError(kind: string, error: string): void {
+  const code = /^[a-z][a-z0-9_]*(?=$|: )/.exec(error)?.[0] ?? "agent_error";
   if (USERS_TO_SETTLE.has(code)) return logger.info("agent", "turn ended", { kind, code });
   const message = OFFLINE.has(code)
     ? "Couldn't connect to an agent for a turn"
@@ -515,11 +518,16 @@ function runTurn(
             if (endsWhenSettled && open) close();
           },
           (error: unknown) => {
-            logger.failure("agent", "An agent's turn crashed", error, {
-              agent: kind,
-              phase: "turn",
-            });
-            emit({ requestId, type: "error", message: crashed });
+            if (error instanceof UserError) {
+              reportTurnError(kind, "refused");
+              emit({ requestId, type: "error", message: `refused: ${error.message}` });
+            } else {
+              logger.failure("agent", "An agent's turn crashed", error, {
+                agent: kind,
+                phase: "turn",
+              });
+              emit({ requestId, type: "error", message: crashed });
+            }
             close();
           },
         );

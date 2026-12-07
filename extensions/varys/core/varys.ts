@@ -10,6 +10,7 @@ import {
   getOtterUser,
   logger,
   readAttachment,
+  UserError,
   type AgentContext,
   type AgentType,
   type ChatAttachment,
@@ -212,6 +213,7 @@ export function createVarys(agent: AgentContext): VarysProvider {
             })
           : await varys.threads.send(threadId, message);
       } catch (error) {
+        if (error instanceof UserError) throw error;
         const message = error instanceof Error ? error.message : String(error);
         return emit({ requestId, type: "error", message: failed({ message }) });
       }

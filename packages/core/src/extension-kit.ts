@@ -33,7 +33,7 @@ export { fromBase64, sha256Hex, toBase64, utf8Decode, utf8Encode } from "./bytes
 export { readJson, writeJson } from "./json-file.ts";
 export { runAsTask } from "./handlers/ipc-budget.ts";
 export { broadcast, handle, registeredHandlers } from "./ipc.ts";
-export { logger } from "./logger.ts";
+export { logger, UserError } from "./logger.ts";
 export { platform, setPlatform } from "./platform.ts";
 export type { LanguageDetection, Platform, TranslationResult } from "./platform.ts";
 export { providerFor } from "./providers/index.ts";

@@ -735,6 +735,12 @@ export function createCodex(): ChatProvider<CodexSettings> {
 
     async sendTurn(turn: SendTurnInput, settings: CodexSettings, emit: Emit) {
       const { requestId } = turn;
+      const attached = turn.attachments ?? [];
+      const images = await Promise.all(
+        attached
+          .filter((a) => a.kind === "image")
+          .map(async (image) => ({ type: "image", url: await dataUrl(image) })),
+      );
       let session: Session;
       try {
         session = await openSession(sessions, settings, turn.sessionId);
@@ -773,12 +779,12 @@ export function createCodex(): ChatProvider<CodexSettings> {
           name: turn.skill.name,
           path: turn.skill.path,
         });
-      const attached = turn.attachments ?? [];
       const base =
         turn.input || (attached.length ? "" : `Use the ${turn.skill?.name ?? ""} skill.`);
-      input.push({ type: "text", text: withAttachmentPaths(base, attached), text_elements: [] });
-      for (const image of attached.filter((a) => a.kind === "image"))
-        input.push({ type: "image", url: await dataUrl(image) });
+      input.push(
+        { type: "text", text: withAttachmentPaths(base, attached), text_elements: [] },
+        ...images,
+      );
       try {
         const started = await session.server.request<{ turn: { id: string } }>(
           "turn/start",

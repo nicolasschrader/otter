@@ -13,6 +13,7 @@ import {
   TextStream,
   hermesStep,
   TOOL_OUTPUT_CHARS,
+  UserError,
 } from "@otter/core/extension-kit";
 import type {
   AgentContext,
@@ -83,14 +84,14 @@ const TEXT_TYPES = /^(text\/|application\/(json|xml)|message\/rfc822)/;
 async function hermesContent(input: string, attachments: ChatAttachment[]): Promise<unknown[]> {
   const unsupported = attachments.filter((a) => a.kind === "file" && !TEXT_TYPES.test(a.mime));
   if (unsupported.length > 0) {
-    throw new Error(
+    throw new UserError(
       `Hermes can't read ${unsupported.map((a) => a.name).join(", ")}: its API takes images and text files only. Try Codex or Claude for PDFs and Office documents.`,
     );
   }
   const images = attachments.filter((a) => a.kind === "image");
   const imageBytes = images.reduce((sum, a) => sum + a.size, 0);
   if (imageBytes > HERMES_IMAGE_BUDGET) {
-    throw new Error("Those images are too large for Hermes together (7 MB max per message).");
+    throw new UserError("Those images are too large for Hermes together (7 MB max per message).");
   }
   let text = input;
   for (const doc of attachments.filter((a) => a.kind === "file")) {
@@ -98,7 +99,7 @@ async function hermesContent(input: string, attachments: ChatAttachment[]): Prom
     text += `\n\n--- ${doc.name} ---\n${body}`;
   }
   if (new TextEncoder().encode(text).byteLength > HERMES_TEXT_BUDGET) {
-    throw new Error("The attached text is too long for Hermes (about 60 KB per message).");
+    throw new UserError("The attached text is too long for Hermes (about 60 KB per message).");
   }
   return [
     { type: "text", text: text || "See the attached image." },
@@ -488,18 +489,9 @@ function createHermes(agent: AgentContext): HermesProvider {
 
       // Attachments ride as content parts: images inline, text documents as text. Hermes' API
       // refuses other documents (PDF, Office).
-      let message: string | unknown[] = input;
-      if (turn.attachments?.length) {
-        try {
-          message = await hermesContent(input, turn.attachments);
-        } catch (error) {
-          return emit({
-            requestId,
-            type: "error",
-            message: `agent_error: ${error instanceof Error ? error.message : String(error)}`,
-          });
-        }
-      }
+      const message = turn.attachments?.length
+        ? await hermesContent(input, turn.attachments)
+        : input;
       const modelFields = turnModelFields(settings);
 
       let sessionId = turn.sessionId;
