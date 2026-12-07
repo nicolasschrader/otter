@@ -10,7 +10,7 @@ import { addCitation } from "@otter/client/agents/chat-cite";
 import { findTurns } from "@otter/client/agents/chat-find";
 import { isChatFileLink } from "@otter/client/agents/chat-links";
 import { agentNameOf, isDetached } from "@otter/client/agents/chat-list";
-import { layoutReplies } from "@otter/client/agents/chat-runs";
+import { layoutReplies, type ReplyLayout } from "@otter/client/agents/chat-runs";
 import { useTalk } from "@otter/client/agents/talk";
 import {
   canReconnect,
@@ -228,27 +228,47 @@ function Chat({ chat }: { chat: Conversation }) {
         : "working"
     : null;
 
+  const [expandedFolds, setExpandedFolds] = useState<Set<string>>(() => new Set());
+  const toggleFold = useCallback((foldId: string) => {
+    setExpandedFolds((prev) => {
+      const next = new Set(prev);
+      if (next.has(foldId)) next.delete(foldId);
+      else next.add(foldId);
+      return next;
+    });
+  }, []);
+
   const turns = useMemo(() => callTurns(chat.turns), [chat.turns]);
   const streaming = Boolean(run);
   const waiting = Boolean(run?.waiting);
-  const items = useMemo(
-    () =>
-      transcriptItems(turns, {
-        streaming,
-        asking,
-        waiting,
-        detached,
-        retryable,
-      }),
-    [turns, streaming, waiting, asking, detached, retryable],
+  const layouts = useMemo(
+    () => layoutReplies(turns, { streaming, asking, waiting }),
+    [turns, streaming, asking, waiting],
   );
-
   const matches = useMemo(
     () => (finding && query.trim() ? findTurns(turns, query) : []),
     [finding, turns, query],
   );
   const foundIndex = found ? turns.findIndex((turn) => turn.id === found.turnId) : -1;
   const foundId = foundIndex >= 0 ? found?.turnId : undefined;
+  const expanded = useMemo(() => {
+    if (!foundId) return expandedFolds;
+    const next = new Set(expandedFolds);
+    next.add(foundId);
+    const foldedUnder = layouts.get(foundId)?.foldedUnder;
+    if (foldedUnder) next.add(foldedUnder);
+    return next;
+  }, [expandedFolds, foundId, layouts]);
+  const items = useMemo(
+    () =>
+      transcriptItems(turns, layouts, {
+        streaming,
+        detached,
+        retryable,
+        expanded,
+      }),
+    [turns, layouts, streaming, detached, retryable, expanded],
+  );
   const { covered } = keyboard;
   const scrollToTurn = useCallback(
     (index: number, animated: boolean) => {
@@ -394,18 +414,24 @@ function Chat({ chat }: { chat: Conversation }) {
   const speakingId =
     inCall && lastTurn?.role === "assistant" && lastTurn.spoken ? lastTurn.id : null;
   const renderItem = useCallback(
-    ({ item }: { item: Item }) => (
-      <TranscriptItem
-        item={item}
-        name={name}
-        live={item.row.kind === "reply" && item.row.live ? live : null}
-        speaking={item.row.turn.id === speakingId}
-        found={foundId === item.row.turn.id}
-        canFork={canFork}
-        onFork={fork}
-      />
-    ),
-    [name, live, speakingId, foundId, canFork, fork],
+    ({ item }: { item: Item }) => {
+      const foldId =
+        item.row.kind === "reply" ? (item.row.layout?.fold?.id ?? item.row.turn.id) : "";
+      return (
+        <TranscriptItem
+          item={item}
+          name={name}
+          live={item.row.kind === "reply" && item.row.live ? live : null}
+          speaking={item.row.turn.id === speakingId}
+          found={foundId === item.row.turn.id}
+          expanded={item.row.kind === "reply" && expanded.has(foldId)}
+          onToggleFold={toggleFold}
+          canFork={canFork}
+          onFork={fork}
+        />
+      );
+    },
+    [name, live, speakingId, foundId, expanded, toggleFold, canFork, fork],
   );
   const beginFind = useCallback(() => setFinding(true), []);
 
@@ -546,6 +572,8 @@ type ItemProps = {
   live: Live | null;
   speaking: boolean;
   found: boolean;
+  expanded: boolean;
+  onToggleFold: (foldId: string) => void;
   canFork: boolean;
   onFork: (turnId: string) => Promise<void>;
 };
@@ -566,6 +594,8 @@ const unchanged = (a: ItemProps, b: ItemProps) => {
     a.live === b.live &&
     a.speaking === b.speaking &&
     a.found === b.found &&
+    a.expanded === b.expanded &&
+    a.onToggleFold === b.onToggleFold &&
     a.canFork === b.canFork &&
     a.onFork === b.onFork &&
     (r.kind === "message" && s.kind === "message"
@@ -573,10 +603,15 @@ const unchanged = (a: ItemProps, b: ItemProps) => {
       : r.kind === "reply" &&
         s.kind === "reply" &&
         r.live === s.live &&
+        r.answer === s.answer &&
+        r.work.length === s.work.length &&
+        r.work.every((item, i) => item === s.work[i]) &&
         r.detached === s.detached &&
         r.retry === s.retry &&
         r.showsChanges === s.showsChanges &&
-        r.layout?.fold?.label === s.layout?.fold?.label)
+        r.layout?.fold?.id === s.layout?.fold?.id &&
+        r.layout?.fold?.label === s.layout?.fold?.label &&
+        r.layout?.foldedUnder === s.layout?.foldedUnder)
   );
 };
 
@@ -586,6 +621,8 @@ const TranscriptItem = memo(function TranscriptItem({
   live,
   speaking,
   found,
+  expanded,
+  onToggleFold,
   canFork,
   onFork,
 }: ItemProps) {
@@ -619,7 +656,8 @@ const TranscriptItem = memo(function TranscriptItem({
           live={live}
           speaking={speaking}
           continued={item.continued}
-          found={found}
+          expanded={expanded}
+          onToggleFold={onToggleFold}
           canFork={canFork}
           onFork={fork}
         />
@@ -630,25 +668,24 @@ const TranscriptItem = memo(function TranscriptItem({
 
 function transcriptItems(
   turns: Conversation["turns"],
+  layouts: Map<string, ReplyLayout>,
   {
     streaming,
-    asking,
-    waiting,
     detached,
     retryable,
+    expanded,
   }: {
     streaming: boolean;
-    asking: boolean;
-    waiting: boolean;
     detached: boolean;
     retryable: boolean;
+    expanded: ReadonlySet<string>;
   },
 ): Item[] {
-  const rows = transcriptRows(turns, layoutReplies(turns, { streaming, asking, waiting }), {
+  const rows = transcriptRows(turns, layouts, {
     streaming,
     detached,
     retryable,
-    expanded: new Set(),
+    expanded,
   });
   let previous: { startedAt?: number } = {};
   const now = Date.now();

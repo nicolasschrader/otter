@@ -162,6 +162,75 @@ describe("a reply", () => {
     expect((rows(turns, { streaming: true })[1] as ReplyRow).showsChanges).toBe(false);
     expect((rows(turns)[1] as ReplyRow).showsChanges).toBe(true);
   });
+
+  it("keeps multi-stage progress inside work while live and folds it once completed", () => {
+    const items = [
+      text("Progress A: inspecting files."),
+      step("ok"),
+      text("Progress B: running checks."),
+      step("ok"),
+      text("Final answer."),
+    ];
+    const liveTurns = [ask("u-1"), reply("a-1", items)];
+    const liveCollapsed = rows(liveTurns, { streaming: true })[1] as ReplyRow;
+    expect(liveCollapsed).toMatchObject({ live: true, answer: "" });
+    expect(liveCollapsed.work).toEqual(items);
+
+    const liveExpanded = rows(liveTurns, {
+      streaming: true,
+      expanded: new Set(["a-1"]),
+    })[1] as ReplyRow;
+    expect(liveExpanded).toMatchObject({ live: true, answer: "" });
+    expect(liveExpanded.work).toEqual(items);
+
+    const doneTurns = [ask("u-1"), reply("a-1", items, { finishedAt: 12_000 })];
+    const doneCollapsed = rows(doneTurns)[1] as ReplyRow;
+    expect(doneCollapsed.answer).toBe("Final answer.");
+    expect(doneCollapsed.work).toEqual([]);
+    expect(doneCollapsed.layout?.fold?.label).toBe("Worked for 12s");
+
+    const doneExpanded = rows(doneTurns, { expanded: new Set(["a-1"]) })[1] as ReplyRow;
+    expect(doneExpanded.answer).toBe("Final answer.");
+    expect(doneExpanded.work).toEqual(items.slice(0, 4));
+  });
+
+  it("preserves legitimate repeated progress lines inside work", () => {
+    const items = [
+      text("Checking the next item."),
+      step("ok"),
+      text("Checking the next item."),
+      step("ok"),
+      text("All items verified."),
+    ];
+    const turns = [ask("u-1"), reply("a-1", items, { finishedAt: 8_000 })];
+    const expanded = rows(turns, { expanded: new Set(["a-1"]) })[1] as ReplyRow;
+    expect(expanded.work).toEqual(items.slice(0, 4));
+    expect(expanded.answer).toBe("All items verified.");
+  });
+
+  it("keeps intermediate post-step text inside its fold on an earlier steered reply", () => {
+    const turns = [
+      ask("u-1"),
+      reply("a-1", [text("Starting"), step("ok"), text("Interim note")], { finishedAt: 20_000 }),
+      ask("u-2", { intent: "steer", startedAt: 5_000 }),
+      reply("a-2", [step("ok"), text("Final answer")], { startedAt: 5_000, finishedAt: 20_000 }),
+    ];
+    const collapsed = rows(turns);
+    const first = collapsed[1] as ReplyRow;
+    const second = collapsed[3] as ReplyRow;
+    expect(first.answer).toBe("");
+    expect(first.work).toEqual([]);
+    expect(second.answer).toBe("Final answer");
+    expect(second.work).toEqual([]);
+
+    const expanded = rows(turns, { expanded: new Set(["a-1", "a-2"]) });
+    expect((expanded[1] as ReplyRow).work).toEqual([
+      text("Starting"),
+      step("ok"),
+      text("Interim note"),
+    ]);
+    expect((expanded[3] as ReplyRow).work).toEqual([step("ok")]);
+  });
 });
 
 describe("a call", () => {
