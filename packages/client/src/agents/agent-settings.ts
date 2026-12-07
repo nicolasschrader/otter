@@ -168,5 +168,5 @@ export function phoneNotificationsDescription(mode: AgentNotificationsMode | nul
       : mode === "needs-you"
         ? "Only approvals, questions and agent messages."
         : "Approvals, questions, agent messages and long finished replies.";
-  return `${what} Otter on your computer follows the same choice. Notifications name the chat and the agent, never what was said.`;
+  return `${what} Never what was said.`;
 }

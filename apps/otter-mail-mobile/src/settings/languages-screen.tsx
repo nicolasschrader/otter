@@ -38,7 +38,7 @@ export function LanguagesScreen() {
 
   return (
     <SettingsPage>
-      <SettingsSection footer="Mail in these isn't translated. The first is the language translations go into.">
+      <SettingsSection footer="Mail in these isn't translated. Translations go into the first.">
         {read.map((code) => (
           <SettingsRow
             key={code}

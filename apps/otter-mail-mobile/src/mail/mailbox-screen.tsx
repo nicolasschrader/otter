@@ -6,6 +6,7 @@ import { folderName } from "@otter/client/mail/label-names";
 import { groupMessagesByDay } from "@otter/client/mail/rows";
 import type { MessageSummary, SyncStatus } from "@otter/client/mail/types";
 import { startup } from "@otter/mobile/start";
+import { AgentMark, agentMarkImage } from "@otter/ui-native/components/agent-mark";
 import { Button } from "@otter/ui-native/components/button";
 import { Chip } from "@otter/ui-native/components/chip";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
@@ -15,6 +16,7 @@ import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
 import { useTheme } from "@otter/ui-native/theme";
 import { FlashList, type FlashListRef, type ListRenderItemInfo } from "@shopify/flash-list";
+import { useImage } from "expo-image";
 import { Link, Stack, useRouter } from "expo-router";
 import {
   useCallback,
@@ -133,6 +135,7 @@ export function MailboxList({
   const markLabelRead = useMarkLabelRead();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
+  const agentImage = useImage(agentMarkImage);
   const router = useRouter();
   const groupByDay = usePreference("otter:group-messages-by-day") !== "false";
   const fullWidth = usePreference("otter:full-width-rows") === "true";
@@ -300,7 +303,8 @@ export function MailboxList({
         <Link.Menu inline>
           {agents ? (
             <Link.MenuAction
-              icon="sparkles"
+              image={agentImage}
+              imageRenderingMode="template"
               onPress={() => sendToAgent([mailPointer(account.email, message)])}
             >
               Send to agent
@@ -370,7 +374,8 @@ export function MailboxList({
     hasCode: (threadId) => codes.has(threadId),
   };
   // Rows draw again when what they show changes, not each time the list does (as sync's status
-  // moves): `codeKey`, `labelsKey` and `agents` change what `latest` gives them.
+  // moves): `codeKey`, `labelsKey`, `agents` and the Pilot's image (loaded after the first draw)
+  // change what `latest` gives them.
   const rowContext = useMemo<RowContext>(
     () => ({
       look: look.id,
@@ -388,7 +393,7 @@ export function MailboxList({
       destructive,
       destructiveTitle,
       latest,
-      keys: [codeKey, labelsKey, agents],
+      keys: [codeKey, labelsKey, agents, agentImage],
     }),
     [
       look.id,
@@ -408,6 +413,7 @@ export function MailboxList({
       codeKey,
       labelsKey,
       agents,
+      agentImage,
     ],
   );
 
@@ -433,12 +439,7 @@ export function MailboxList({
       />
       {selected ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button
-            icon="checkmark"
-            variant="prominent"
-            tintColor={theme.colors.primary}
-            onPress={() => setSelected(null)}
-          >
+          <Stack.Toolbar.Button icon="checkmark" onPress={() => setSelected(null)}>
             Done
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
@@ -655,9 +656,7 @@ export function MailboxList({
                   ]}
                 >
                   <Glass interactive style={styles.selectionCount}>
-                    <Text size="lg" color="primary">
-                      {picked.length} selected
-                    </Text>
+                    <Text size="lg">{picked.length} selected</Text>
                   </Glass>
                 </MenuButton>
                 <View style={{ flex: 1 }} />
@@ -671,7 +670,7 @@ export function MailboxList({
                         setSelected(null);
                       }}
                     >
-                      <Icon name="sparkles" size={21} color="primary" />
+                      <AgentMark size={23} color={theme.colors.foreground} />
                     </MailButton>
                   ) : null}
                   {isBin || label === "ARCHIVE" ? (
@@ -680,7 +679,7 @@ export function MailboxList({
                       disabled={!picked.length}
                       onPress={() => act("restore", picked, true)}
                     >
-                      <Icon name="tray.and.arrow.down" size={21} color="primary" />
+                      <Icon name="tray.and.arrow.down" size={21} />
                     </MailButton>
                   ) : (
                     <MailButton
@@ -688,7 +687,7 @@ export function MailboxList({
                       disabled={!picked.some(actions.canArchive)}
                       onPress={() => act("archive", picked, true)}
                     >
-                      <Icon name="archivebox" size={21} color="primary" />
+                      <Icon name="archivebox" size={21} />
                     </MailButton>
                   )}
                   <MenuButton
@@ -699,7 +698,7 @@ export function MailboxList({
                     ]}
                   >
                     <View style={[styles.selectionIcon, { opacity: picked.length ? 1 : 0.35 }]}>
-                      <Icon name="tag" size={21} color="primary" />
+                      <Icon name="tag" size={21} />
                     </View>
                   </MenuButton>
                   <MailButton
@@ -707,7 +706,7 @@ export function MailboxList({
                     disabled={!picked.length}
                     onPress={() => act(destructive, picked, true)}
                   >
-                    <Icon name="trash" size={21} color="primary" />
+                    <Icon name="trash" size={21} />
                   </MailButton>
                 </Glass>
               </GlassGroup>

@@ -23,7 +23,7 @@ export function MailboxesScreen() {
         {mailboxes.map(({ look, enabled, account, alias }) => (
           <SettingsRow
             key={look.id}
-            icon={<MailboxAvatar mailbox={look} />}
+            icon={<MailboxAvatar mailbox={look} size={22} />}
             mark={alias ? undefined : <ProviderMark account={account} size={14} />}
             title={getAccountDisplayName(look)}
             value={account.signedOut ? "Signed out" : enabled ? undefined : "Off"}
@@ -34,14 +34,11 @@ export function MailboxesScreen() {
         ))}
       </SettingsSection>
       {customs.length > 0 ? (
-        <SettingsSection
-          title="Custom mailboxes"
-          footer="Several mailboxes as one. Make and change them on the Mac or the web."
-        >
+        <SettingsSection title="Custom mailboxes" footer="Edit them on the Mac or the web.">
           {customs.map(({ look, custom, members, enabled }) => (
             <SettingsSwitchRow
               key={look.id}
-              icon={<MailboxAvatar mailbox={look} />}
+              icon={<MailboxAvatar mailbox={look} size={22} />}
               title={getAccountDisplayName(look)}
               description={
                 custom.mailboxes === "all"

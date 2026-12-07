@@ -18,8 +18,7 @@ export function useChooseAgent(open: (id: string) => void) {
     ActionSheetIOS.showActionSheetWithOptions(
       {
         title: "Connect OpenClaw",
-        message:
-          "Choose your existing gateway to connect it on this iPhone and keep using its chats.",
+        message: "Connect your gateway on this iPhone, or add another.",
         options: [
           ...existing.map((p) => {
             const url = p.settings.url;

@@ -10,7 +10,7 @@ import { mailFailure } from "../mail/mail-actions.tsx";
 import { useNotificationConnections } from "./use-mail-notifications.ts";
 
 const setupStatus = {
-  ready: "Connected. Alerts are sent only for verified new mail.",
+  ready: "Connected.",
   retry: "Connection interrupted. Otter is retrying.",
   reauthorize: "Authorization expired. Reconnect to resume alerts.",
   connecting: "Checking the connection…",
@@ -63,12 +63,7 @@ export function MailboxNotifications({ account }: { account: MailAccount }) {
   return (
     <SettingsSection
       title="Background notifications"
-
-      footer={
-        status
-          ? setupStatus[status]
-          : "Receive verified new-mail alerts while the app is closed. Sender and preview load on this iPhone."
-      }
+      footer={status ? setupStatus[status] : "Alerts for new mail while the app is closed."}
     >
       <SettingsButton
         title={connected ? "Disconnect" : status === "reauthorize" ? "Reconnect" : "Connect"}

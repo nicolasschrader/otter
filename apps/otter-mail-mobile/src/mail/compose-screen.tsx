@@ -27,6 +27,7 @@ import { toBase64 } from "@otter/core";
 import { fileBytes } from "@otter/mobile/file-bytes";
 import { showNotice } from "@otter/mobile/notices";
 import { beforeUpdateRestart, holdUpdateRestart } from "@otter/mobile/updates";
+import { agentMarkImage } from "@otter/ui-native/components/agent-mark";
 import { Button } from "@otter/ui-native/components/button";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
 import { Icon } from "@otter/ui-native/components/icon";
@@ -598,7 +599,6 @@ function Composer({
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button
           icon="xmark"
-          tintColor={theme.colors.primary}
           accessibilityLabel="Close"
           disabled={busy}
           onPress={close}
@@ -607,7 +607,8 @@ function Composer({
       <Stack.Toolbar placement="right">
         {agents && (editing || draft.saveState === "saved") ? (
           <Stack.Toolbar.Button
-            icon="sparkles"
+            icon={agentMarkImage}
+            iconRenderingMode="template"
             accessibilityLabel="Send to agent"
             disabled={busy || needsLegacyDraft}
             onPress={() => void handoff()}
@@ -616,8 +617,7 @@ function Composer({
         <Stack.Toolbar.Button
           icon="arrow.up"
           accessibilityLabel="Send"
-          variant={canSend ? "prominent" : "plain"}
-          tintColor={canSend ? theme.colors.primary : theme.colors.canvas}
+          tintColor={canSend ? theme.colors.foreground : theme.colors.faintForeground}
           disabled={busy}
           onPress={() => void sendNow()}
         />

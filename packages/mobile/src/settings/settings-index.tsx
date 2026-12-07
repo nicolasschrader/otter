@@ -10,13 +10,15 @@ import { OtterAccountRow } from "./otter-account.tsx";
 
 /**
  * Settings' first page, the same in both apps, as the Mac's and the web's: the Otter account,
- * the accounts the app uses, Appearance, the app's modules (each its own page), About.
+ * the accounts the app uses, Appearance (how everything looks, the app's modules' too), the
+ * app's modules (each its own page), About.
  * What differs between the apps is in the slots, never in the order.
  */
 export function SettingsIndex({
   header,
   onOtterAccount,
   accounts,
+  appearance,
   modules,
   usage,
   shared,
@@ -29,6 +31,8 @@ export function SettingsIndex({
   onOtterAccount: () => void;
   /** The accounts' rows and Add account, in an app that uses them. */
   accounts?: ReactNode;
+  /** After the color scheme: how the app's modules look (the message list). */
+  appearance?: ReactNode;
   /** A row each, to the module's page. */
   modules: ReactNode;
   /** Whether usage can be shared from this app. */
@@ -46,6 +50,7 @@ export function SettingsIndex({
       {accounts ? <SettingsSection title="Accounts">{accounts}</SettingsSection> : null}
       <SettingsSection title="Appearance">
         <ColorSchemeRow />
+        {appearance}
       </SettingsSection>
       <SettingsSection title="Modules">{modules}</SettingsSection>
       <AboutSection
@@ -55,8 +60,7 @@ export function SettingsIndex({
             <>
               {usage ? (
                 <SettingsFooterText>
-                  Usage is anonymous counts of what you use: never your mail or chats, nothing tied
-                  to your Otter account.
+                  Usage is anonymous counts, never your mail or chats.
                 </SettingsFooterText>
               ) : null}
               {sharedFooter}

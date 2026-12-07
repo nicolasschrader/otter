@@ -6,6 +6,7 @@ import { useAccounts, useMessage } from "@otter/client/mail/hooks";
 import { splitPlainQuote } from "@otter/client/mail/reply";
 import type { MessageDetail, MessageSummary } from "@otter/client/mail/types";
 import { native } from "@otter/mobile/native";
+import { AgentMark } from "@otter/ui-native/components/agent-mark";
 import { Button } from "@otter/ui-native/components/button";
 import { Icon, type IconName } from "@otter/ui-native/components/icon";
 import { Spinner } from "@otter/ui-native/components/spinner";
@@ -388,7 +389,7 @@ function MessageBody({
       {selection && agents ? (
         <Button
           title="Send selection to agent"
-          icon="sparkles"
+          icon={(color, size) => <AgentMark size={size} color={color} />}
           size="sm"
           variant="ghost"
           onPress={() => sendToAgent([mailPointer(email, message, selection)])}

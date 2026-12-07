@@ -10,8 +10,8 @@ import {
 import { View } from "react-native";
 
 import { useTheme } from "../theme.ts";
-import { Icon, type IconName } from "./icon.tsx";
-import { SettingsCell } from "./settings.tsx";
+import type { IconName } from "./icon.tsx";
+import { SettingsCell, SettingsLeading } from "./settings.tsx";
 import { Text } from "./text.tsx";
 
 /** A settings row choosing among a few, in the system's menu, as SettingsKit.swift's menu `Picker`s. */
@@ -34,11 +34,7 @@ export function PickerRow<T extends string>({
   return (
     <View style={{ opacity: disabled ? 0.4 : 1 }}>
       <SettingsCell>
-        {icon ? (
-          <View style={{ width: 24, alignItems: "center" }}>
-            <Icon name={icon} size={19} color="foreground" />
-          </View>
-        ) : null}
+        <SettingsLeading icon={icon} />
         <Text size="base" numberOfLines={1} style={{ flexShrink: 0 }}>
           {title}
         </Text>

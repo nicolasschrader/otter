@@ -23,7 +23,6 @@ import { SettingsSection } from "@otter/ui-native/components/settings";
 import { Sheet } from "@otter/ui-native/components/sheet";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
-import { useTheme } from "@otter/ui-native/theme";
 import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useRef, useState } from "react";
 import { ActionSheetIOS, ScrollView, View } from "react-native";
@@ -33,7 +32,6 @@ import { DateCell, FieldCell, PickerCell, SegmentedCell, StepperCell } from "./f
 
 /** Makes a scheduled task, or changes one (TaskEditor.swift): who runs it, what it does, when, and where its results go. */
 export function TaskEditor() {
-  const theme = useTheme();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const query = useScheduledTasks();
   const providers = useAgentProviders().data?.providers;
@@ -42,7 +40,7 @@ export function TaskEditor() {
   const title = id ? "Edit task" : "New scheduled task";
   if (!agents || !providers || task === undefined)
     return (
-      <Sheet title={title} onCancel={() => router.back()} tint={theme.colors.primary}>
+      <Sheet title={title} onCancel={() => router.back()}>
         {query.isLoading ? (
           <Spinner />
         ) : (
@@ -76,7 +74,6 @@ function Editor({
   agents: AgentScheduledTasks[];
   providers: NonNullable<ReturnType<typeof useAgentProviders>["data"]>["providers"];
 }) {
-  const theme = useTheme();
   const [changed, setChanged] = useState(false);
   const created = useRef<string | null>(null);
   const editor = useTaskEditor({
@@ -134,7 +131,6 @@ function Editor({
       onDone={() => void save()}
       doneLabel={editor.busy ? "Saving…" : task ? "Save" : "Schedule"}
       doneDisabled={editor.busy || !editor.owner}
-      tint={theme.colors.primary}
     >
       <Text size="sm" color="mutedForeground" style={{ paddingHorizontal: 8 }}>
         The agent runs it on its own, on time, whether or not Otter is open.

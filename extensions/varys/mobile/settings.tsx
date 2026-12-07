@@ -24,9 +24,7 @@ export function VarysSettings({ provider }: AgentSettingsProps) {
   if (paired && connection.connected) {
     return (
       <>
-        <SettingsSection
-          footer={`This iPhone has access of its own, listed in ${provider.name}. Disconnecting revokes it there and forgets it here.`}
-        >
+        <SettingsSection footer={`Disconnecting revokes this iPhone's access in ${provider.name}.`}>
           <SettingsRow title="Address" icon="network" value={host(settings.address)} />
           <SettingsButton
             title="Disconnect"
@@ -42,7 +40,7 @@ export function VarysSettings({ provider }: AgentSettingsProps) {
 
   return (
     <>
-      <SettingsSection footer="Your varys agent, usually served on your tailnet with Tailscale Serve, so this iPhone needs Tailscale too. In varys, open Settings → Sharing & access → Connect an app. Choose Works as you and the Chat client preset, then paste the pairing link here. It works once.">
+      <SettingsSection footer="In varys, open Settings → Sharing & access → Connect an app, choose Works as you and the Chat client preset, and paste the link here. On a tailnet, this iPhone needs Tailscale too.">
         <SettingsField placeholder="Pairing link" value={link} onChangeText={setLink} secret />
         <SettingsButton
           title={saving && !useCode ? "Connecting…" : paired ? "Pair again" : "Connect"}
@@ -101,7 +99,7 @@ function VarysDeliveries({ agent, relay }: { agent: string; relay: RelayState })
   return (
     <SettingsSection
       title="Messages from varys"
-      footer="While Otter is open, what varys does shows up at once. Through Otter's relay, varys also tells your devices when there's something new while it's closed: a routine's report, an approval, a question, a finished run. It stays in varys: the relay only hears which thread to read."
+      footer="Reports, approvals, questions and finished runs notify you, even with Otter closed."
     >
       {relay === "signedOut" ? (
         <SettingsRow title="Sign in to your Otter account" />

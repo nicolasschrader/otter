@@ -157,17 +157,24 @@ function Frame({
   );
 }
 
-export type ButtonProps = Common & { title: string; icon?: IconName };
+export type ButtonProps = Common & {
+  title: string;
+  /** A symbol's name, or a mark drawn in the button's color and size (the Pilot). */
+  icon?: IconName | ((color: string, size: number) => ReactNode);
+};
 
 /** A labelled button, in @otter/ui's variants and the phone's glass ones. */
 export function Button({ title, icon, size = "default", ...props }: ButtonProps) {
   const fontSize = size === "sm" ? "sm" : "base";
+  const iconSize = fontSize === "sm" ? 14 : 16;
   return (
     <Frame {...props} size={size} square={false} accessibilityLabel={title}>
       {(color) => (
         <>
-          {icon ? (
-            <Icon name={icon} size={fontSize === "sm" ? 14 : 16} weight="semibold" tint={color} />
+          {typeof icon === "function" ? (
+            icon(color, iconSize)
+          ) : icon ? (
+            <Icon name={icon} size={iconSize} weight="semibold" tint={color} />
           ) : null}
           <Text size={fontSize} weight="semibold" style={{ color }} numberOfLines={1}>
             {title}

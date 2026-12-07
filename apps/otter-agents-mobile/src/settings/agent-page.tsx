@@ -163,7 +163,7 @@ function Page({ provider, kindName }: { provider: ProviderSnapshot; kindName: st
         <Settings provider={provider} update={update} controls={controls} />
       ) : null}
       {provider.enabled && problem ? (
-        <Text size="sm" color="error" style={{ paddingHorizontal: 8 }}>
+        <Text size="sm" color="error" style={{ paddingHorizontal: 16 }}>
           {problem}
         </Text>
       ) : null}
@@ -172,12 +172,10 @@ function Page({ provider, kindName }: { provider: ProviderSnapshot; kindName: st
           <SettingsRow title="Version" icon="info.circle" value={version} />
         </SettingsSection>
       ) : null}
-      <SettingsSection
-        footer={`${provider.name} goes from your agents on every device${provider.kind === "varys" ? ", and this iPhone's access to it ends" : ""}. Its chats stay.`}
-      >
+      <SettingsSection>
         <Confirmation
           title={`Remove ${provider.name}?`}
-          message="It goes from every device, with its connection on this iPhone. Its chats stay."
+          message="It's removed from every device. Its chats stay."
           action="Remove agent"
           onConfirm={remove}
         >

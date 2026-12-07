@@ -58,14 +58,14 @@ export function OtterAccountScreen() {
   if (!user) return <SignIn />;
   return (
     <SettingsPage>
-      <SettingsSection footer="Your accounts, agents, chats and settings follow your Otter account to the Mac, the web and Otter's iPhone apps.">
+      <SettingsSection footer="Your accounts, agents, chats and settings sync to all your devices.">
         <SettingsRow title="Signed in as" icon="person.crop.circle" value={user.email} />
       </SettingsSection>
       <Devices />
       <SettingsSection>
-        <SettingsButton title="Sign out of Otter" onPress={confirmSignOut} />
+        <SettingsButton title="Sign out" onPress={confirmSignOut} />
       </SettingsSection>
-      <SettingsSection footer="Deletes your Otter account everywhere: its agents, chats, linked accounts and settings. Your mail stays with your mail provider.">
+      <SettingsSection footer="Deletes your agents, chats and settings everywhere. Your mail stays with your provider.">
         <SettingsButton title="Delete Otter account…" destructive onPress={confirmDelete} />
       </SettingsSection>
     </SettingsPage>
@@ -86,7 +86,7 @@ function SignIn() {
   };
   return (
     <SettingsPage>
-      <SettingsSection footer="Your accounts and settings follow your Otter account to your other devices.">
+      <SettingsSection footer="Sync your accounts and settings to all your devices.">
         <SettingsButton
           title={busy ? "Signing in…" : "Sign in with Google"}
           disabled={busy}
@@ -104,7 +104,7 @@ function confirmSignOut() {
   ActionSheetIOS.showActionSheetWithOptions(
     {
       title: "Sign out of Otter?",
-      message: "This iPhone stops following your Otter account. Your other devices stay signed in.",
+      message: "Your other devices stay signed in.",
       options: ["Sign out", "Cancel"],
       destructiveButtonIndex: 0,
       cancelButtonIndex: 1,

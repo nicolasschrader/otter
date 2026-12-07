@@ -32,7 +32,6 @@ export function OpenClawSettings({ provider, update, controls }: AgentSettingsPr
   const { settings, code, setCode, useToken, setUseToken, saving, connect } = connection;
   /** Connect once a new code (or the switch back to it) is in the form, which `connect` reads. */
   const connectNext = useRef(false);
-  const footer = `${provider.name}'s gateway, usually over Tailscale. Scan the QR code in its Pair a device screen or from openclaw qr, or paste a setup code from openclaw qr --setup-code-only. Then approve this iPhone on the gateway. Chats live there, so they're the same everywhere; this iPhone's key and tokens stay on it.`;
 
   useEffect(() => {
     if (!connectNext.current) return;
@@ -50,7 +49,7 @@ export function OpenClawSettings({ provider, update, controls }: AgentSettingsPr
     const models = enabledModels(provider).filter((m) => m.slug);
     return (
       <>
-        <SettingsSection footer={footer}>
+        <SettingsSection>
           <SettingsRow title="Gateway" icon="network" value={gatewayHost(settings.url)} />
           {models.length > 0 ? (
             <controls.PickerRow
@@ -73,7 +72,7 @@ export function OpenClawSettings({ provider, update, controls }: AgentSettingsPr
             />
           ) : (
             <SettingsSection
-              footer={`This iPhone was paired with less than OpenClaw's own apps have, so ${provider.name} won't use your devices for what you ask here, and its questions may not reach you.`}
+              footer={`Without it, ${provider.name} can't use your devices from here, and its questions may not reach you.`}
             >
               <SettingsButton
                 title={connection.asking ? "Asking…" : "Allow full access"}
@@ -108,7 +107,10 @@ export function OpenClawSettings({ provider, update, controls }: AgentSettingsPr
 
   return (
     <>
-      <SettingsSection title={settings.url ? "Connect on this iPhone" : undefined} footer={footer}>
+      <SettingsSection
+        title={settings.url ? "Connect on this iPhone" : undefined}
+        footer="Scan the QR code from the gateway's Pair a device screen or openclaw qr, or paste a code from openclaw qr --setup-code-only. Then approve this iPhone on the gateway."
+      >
         {settings.url ? (
           <SettingsRow title="Gateway" icon="network" value={gatewayHost(settings.url)} />
         ) : null}
@@ -211,7 +213,7 @@ function OpenClawDeliveries({ copy }: { copy: AgentSettingsControls["copy"] }) {
   return (
     <SettingsSection
       title="Messages from your agents"
-      footer="What OpenClaw sends to Otter (a scheduled job's result, an approval it waits on) shows up here as a chat with that agent, and notifies you. It stays on your gateway: Otter's relay only tells your devices there's something new."
+      footer="What OpenClaw sends to Otter arrives as a chat with that agent and notifies you."
     >
       {signedOut ? (
         <SettingsRow title="Sign in to your Otter account" />

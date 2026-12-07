@@ -10,7 +10,6 @@ import {
   SettingsSwitchRow,
 } from "@otter/ui-native/components/settings";
 import { Text } from "@otter/ui-native/components/text";
-import { useTheme } from "@otter/ui-native/theme";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Stack, useRouter } from "expo-router";
@@ -23,20 +22,20 @@ import { MailboxAvatar } from "../frame/mail-places.tsx";
 import { mailFailure } from "../mail/mail-actions.tsx";
 import { useMailboxes } from "../mail/mailboxes.ts";
 import { mailSettingsKey } from "../notifications/use-mail-notifications.ts";
+import { useMailAppearanceRows } from "./appearance.tsx";
 import { ProviderMark } from "./provider-mark.tsx";
 
 export function SettingsScreen() {
   const { mailboxes } = useMailboxes();
   const router = useRouter();
-  const theme = useTheme();
   const errorReports = useErrorReports();
+  const appearance = useMailAppearanceRows();
   return (
     <>
       <Stack.Screen options={{ headerBackVisible: false }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button
           icon="xmark"
-          tintColor={theme.colors.primary}
           accessibilityLabel="Close"
           onPress={() => router.back()}
         />
@@ -50,7 +49,7 @@ export function SettingsScreen() {
             .map(({ look, account, enabled }) => (
               <SettingsRow
                 key={look.id}
-                icon={<MailboxAvatar mailbox={look} />}
+                icon={<MailboxAvatar mailbox={look} size={22} />}
                 mark={<ProviderMark account={account} size={14} />}
                 title={getAccountDisplayName(look)}
                 value={account.signedOut ? "Signed out" : enabled ? undefined : "Mail off"}
@@ -76,6 +75,7 @@ export function SettingsScreen() {
             />
           ),
         ]}
+        appearance={appearance}
         modules={
           <SettingsRow title="Mail" icon="envelope" onPress={() => router.push("/settings/mail")} />
         }
@@ -131,7 +131,7 @@ function useErrorReports() {
     ),
     footer: (
       <SettingsFooterText selectable>
-        Error reports say what broke and where, never your mail, passwords or sign-in tokens.
+        Error reports never include your mail or passwords.
         {config.data ? ` Report ID ${config.data.reportId}` : ""}
       </SettingsFooterText>
     ),

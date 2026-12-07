@@ -1,9 +1,9 @@
 import { useAgentProviders } from "@otter/client/agents/agent-providers";
+import { AgentMark } from "@otter/ui-native/components/agent-mark";
 import { Avatar } from "@otter/ui-native/components/avatar";
 import { useTheme } from "@otter/ui-native/theme";
 import { createElement } from "react";
 
-import { OtterMark } from "./otter-mark.tsx";
 import { agentMark } from "./registry.ts";
 
 /**
@@ -30,7 +30,7 @@ export function AgentAvatar({
   const provider = state?.providers.find((p) => p.id === agent);
   const other = provider ? undefined : state?.others.find((o) => o.id === agent);
   const face = gatewayAgent ? provider?.models.find((m) => m.slug === gatewayAgent) : undefined;
-  const mark = agentMark(kind ?? provider?.kind ?? other?.kind) ?? OtterMark;
+  const mark = agentMark(kind ?? provider?.kind ?? other?.kind) ?? AgentMark;
   return (
     <Avatar
       size={size}

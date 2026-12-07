@@ -233,6 +233,14 @@ try {
   }
   await iphoneIcons(catalog, MAIL, "apps/otter-mail-mobile/src/account/otter-mark.png");
   await iphoneIcons(agentsCatalog, AGENT, "apps/otter-agents-mobile/src/account/otter-mark.png");
+
+  // The Pilot as a 22pt template image, for the iPhone's toolbar buttons and menu items.
+  const pilot = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="94 77 832 832">${glyph({ background: "", color: "#000000", mark: AGENT })}</svg>`;
+  for (const scale of [1, 2, 3])
+    write(
+      `packages/ui-native/src/assets/agent-mark${scale > 1 ? `@${scale}x` : ""}.png`,
+      await png(pilot, 22 * scale),
+    );
 } finally {
   await browser.close();
 }

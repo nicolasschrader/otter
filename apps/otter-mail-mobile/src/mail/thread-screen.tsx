@@ -4,12 +4,14 @@ import type { ListMessagesResult } from "@otter/client/mail/api";
 import { capabilitiesOf } from "@otter/client/mail/capabilities";
 import { queryKeys, useLabels, useModifyThread, useThread } from "@otter/client/mail/hooks";
 import type { MessageSummary } from "@otter/client/mail/types";
+import { agentMarkImage } from "@otter/ui-native/components/agent-mark";
 import { Button } from "@otter/ui-native/components/button";
 import { EmptyState } from "@otter/ui-native/components/empty-state";
 import { Spinner } from "@otter/ui-native/components/spinner";
 import { Text } from "@otter/ui-native/components/text";
 import { alpha, useTheme } from "@otter/ui-native/theme";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useImage } from "expo-image";
 import { Stack, useLocalSearchParams, useRouter, useSegments } from "expo-router";
 import { count, track } from "@otter/client/usage";
 import { useEffect, useRef, useState } from "react";
@@ -58,6 +60,7 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
   const route = useSegments()[0] === "search" ? "/search/thread" : "/thread";
   const queries = useQueryClient();
   const theme = useTheme();
+  const agentImage = useImage(agentMarkImage);
   const { mailboxes } = useMailboxes();
   const mailbox = mailboxes.find(({ look }) => look.id === scope);
   const account = mailbox?.account;
@@ -372,7 +375,8 @@ function Conversation({ scope, label, thread }: { scope: string; label: string; 
           <Stack.Toolbar.Spacer />
           {agents && account ? (
             <Stack.Toolbar.Button
-              icon="sparkles"
+              image={agentImage}
+              iconRenderingMode="template"
               tintColor={theme.colors.foreground}
               onPress={() => sendToAgent([mailPointer(account.email, summary)])}
             >
