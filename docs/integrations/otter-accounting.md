@@ -32,7 +32,7 @@ workspace the user is in, seen only by that workspace's members.
     the `accounting` workspace. It is a Lab and opt-in: `lab: "modules:accounting"`
     (`LAB_FLAGS` in contracts' `flags.ts`) and `defaultEnabled: false`, so it is on once the
     user turns on the Lab and then the module in Settings → Modules. The flag's `visibility` is
-    `dev` while its server isn't deployed.
+    `nightly`: not stable, while deleting an Otter account doesn't delete its workspaces.
   - `core/`: `index.ts` registers the `otterAccounting:*` handlers and the agents' tools;
     `accounting.ts` is the API's client: the session, asked of the relay and kept in the
     platform's secrets until it lapses; each call; `exportFile` (saved with `userFiles.save`);

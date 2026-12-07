@@ -4,7 +4,9 @@ https://accounting.otterware.app, a Cloudflare Worker: Otter Accounting's API. I
 and no sign-in of its own. The Accounting plugin in Otter (`extensions/otter-accounting`) is its
 client; the API's schemas are in `packages/contracts/src/accounting.ts`.
 
-**Not deployed yet.** `wrangler.jsonc` has a placeholder D1 id; see [First deploy](#first-deploy).
+Cloudflare Workers Builds deploys it on pushes to `main` that touch it, `packages/ledger`,
+`packages/contracts` or the lockfile ("Deploy Accounting from main": D1 migrations, then the
+Worker).
 
 ## How it is laid out
 
@@ -129,20 +131,17 @@ pnpm --filter @otter/otter-accounting-server typecheck
 `pnpm dev:fake` needs none of this: the plugin's made-up server
 (`extensions/otter-accounting/fake`) runs the same ledger in the app's own database.
 
-## First deploy
+## What it runs on
 
-Nothing here is created yet. In order:
+On the Otterware Cloudflare account, made on 2026-12-08: the D1 database `otter-accounting`
+(Western Europe), the R2 bucket `otter-accounting-proof`, the Worker `otter-accounting` with its
+`WorkspaceLedger` class on the `accounting.otterware.app` custom domain, and its one secret,
+`SECRETS_KEY`. That secret was generated in place and is kept nowhere else: replacing it makes
+every kept Enable Banking key unreadable, and each owner brings theirs again.
 
-1. `wrangler d1 create otter-accounting`, and put its id in `wrangler.jsonc`.
-2. `wrangler r2 bucket create otter-accounting-proof`.
-3. `pnpm --filter @otter/otter-accounting-server run deploy` (migrations, then the Worker with its
-   `WorkspaceLedger` class and the `accounting.otterware.app` custom domain).
-4. `wrangler secret put SECRETS_KEY` (any long random text): it seals the Enable Banking keys
-   users bring.
-5. Deploy the relay, which gains `ACCOUNTING_ORIGIN` and `/v1/accounting/session`.
-6. Add a Workers Builds trigger for this app, as the other Workers have.
-7. Let released apps have the Lab: widen the `modules:accounting` flag's `visibility` from `dev`
-   (`LAB_FLAGS` in `packages/contracts/src/flags.ts`) to `nightly` or `all`.
+To deploy by hand: `pnpm --filter @otter/otter-accounting-server run deploy`. To roll back:
+Cloudflare → the Worker → Deployments → Rollback, then revert on `main`. A ledger's migrations
+don't roll back (each object migrates when it next wakes): fix forward.
 
 ## Not here yet
 

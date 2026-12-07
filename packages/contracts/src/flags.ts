@@ -68,7 +68,7 @@ export const LAB_FLAGS = [
     platforms: ["mac", "linux"],
   },
   {
-    // Dev runs only while accounting.otterware.app isn't deployed; widen it once it is.
+    // Not on stable: deleting an Otter account doesn't delete its Accounting workspaces yet.
     id: "modules:accounting",
     title: "Accounting",
     description:
@@ -76,7 +76,7 @@ export const LAB_FLAGS = [
     kind: "boolean",
     defaultValue: false,
     stage: "alpha",
-    visibility: "dev",
+    visibility: "nightly",
     scope: "synced",
     platforms: ["mac", "linux", "web"],
     link: { label: "Turn it on in Modules", pane: "modules" },

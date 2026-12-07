@@ -11,8 +11,7 @@
     {
       "binding": "DB",
       "database_name": "otter-accounting",
-      // Set when the database is created (`wrangler d1 create otter-accounting`).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "b51f90bf-323b-439a-9d3a-cf7f8b2ad3aa",
       "migrations_dir": "migrations",
     },
   ],
