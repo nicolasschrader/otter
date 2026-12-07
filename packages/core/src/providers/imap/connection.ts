@@ -11,7 +11,7 @@
 import type { ImapSettings } from "@otter/contracts";
 
 import { platform, type AsyncContext } from "../../platform.ts";
-import { throwIfAborted } from "../../pool.ts";
+import { throwIfAborted, whenAborted } from "../../pool.ts";
 import {
   connectImap,
   ImapClient,
@@ -114,15 +114,33 @@ function connectionFor(accountId: string): Connection {
   return connection;
 }
 
-async function acquire(connection: Connection, opened: boolean): Promise<void> {
+async function acquire(
+  connection: Connection,
+  opened: boolean,
+  signal?: AbortSignal,
+): Promise<void> {
+  throwIfAborted(signal);
   if (!connection.busy) {
     connection.busy = true;
     return;
   }
   const rank = RANK[opened ? "opened" : (tier().get() ?? "user")];
-  await new Promise<void>((start) => {
+  await new Promise<void>((resolve, reject) => {
+    const entry = {
+      rank,
+      start: () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      },
+    };
+    const onAbort = () => {
+      const i = connection.waiting.indexOf(entry);
+      if (i >= 0) connection.waiting.splice(i, 1);
+      reject(signal?.reason ?? new Error("The request timed out."));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     const at = connection.waiting.findIndex((w) => w.rank > rank);
-    connection.waiting.splice(at < 0 ? connection.waiting.length : at, 0, { rank, start });
+    connection.waiting.splice(at < 0 ? connection.waiting.length : at, 0, entry);
   });
 }
 
@@ -155,29 +173,66 @@ export async function withImap<T>(
   opts: { retry?: boolean; opened?: Opened } = {},
 ): Promise<T> {
   const { opened } = opts;
-  throwIfAborted(opened?.signal);
+  const signal = opened?.signal;
+  throwIfAborted(signal);
   const connection = connectionFor(accountId);
-  await acquire(connection, opened !== undefined);
+  await acquire(connection, opened !== undefined, signal);
   clearTimeout(connection.idleTimer);
+  const onAbort = () => {
+    if (connection.client) {
+      connection.client.close();
+      connection.client = null;
+    }
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const openWithSignal = async () => {
+    throwIfAborted(signal);
+    const opening = openImap(accountId);
+    const client = signal
+      ? await Promise.race([
+          opening,
+          whenAborted(signal).catch((err) => {
+            void opening.then(
+              (c) => c.close(),
+              () => {},
+            );
+            throw err;
+          }),
+        ])
+      : await opening;
+    if (signal?.aborted) {
+      client.close();
+      throwIfAborted(signal);
+    }
+    return client;
+  };
   try {
     opened?.mark("queued");
-    throwIfAborted(opened?.signal);
+    throwIfAborted(signal);
     const reused = connection.client?.isOpen === true;
-    if (!reused) connection.client = await openImap(accountId);
+    if (!reused) connection.client = await openWithSignal();
     opened?.mark("signedIn");
     try {
-      return await fn(connection.client!);
+      const result = await fn(connection.client!);
+      opened?.mark("read");
+      return result;
     } catch (err) {
       if (!connection.client?.isOpen) connection.client = null;
+      throwIfAborted(signal);
       if (!reused || opts.retry === false || !isConnectionFailure(err)) throw err;
-      connection.client = await openImap(accountId);
-      return await fn(connection.client);
+      connection.client = await openWithSignal();
+      const result = await fn(connection.client);
+      opened?.mark("read");
+      return result;
     }
   } catch (err) {
-    const access = await accessFor(accountId).catch(() => null);
-    if (access) tagFailure(err, access.settings.imap.host, access.settings.username);
+    if (!signal?.aborted) {
+      const access = await accessFor(accountId).catch(() => null);
+      if (access) tagFailure(err, access.settings.imap.host, access.settings.username);
+    }
     throw err;
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     release(connection);
   }
 }

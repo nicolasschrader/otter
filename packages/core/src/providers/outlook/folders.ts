@@ -2,6 +2,7 @@ import { ARCHIVE_LABEL_ID, SNOOZED_LABEL_ID } from "@otter/contracts";
 
 import * as store from "../../services/mail-store.ts";
 import type { MailLabel } from "../../types.ts";
+import type { Opened } from "../provider.ts";
 import { graph, graphAll, graphBatch, isAccessDenied, ok } from "./graph.ts";
 
 export const FOLDER_PREFIX = "folder:";
@@ -127,10 +128,11 @@ function lastListed(accountId: string, mailbox: Mailbox | null, parent: string):
 
 const recoverableRetry = new Map<string, number>();
 
-export async function readMailbox(accountId: string): Promise<Mailbox> {
+export async function readMailbox(accountId: string, opened?: Opened): Promise<Mailbox> {
   const previous = mailboxOf(accountId);
   const known = previous?.wellKnown;
   const wellKnown: Mailbox["wellKnown"] = {};
+  const init = opened ? { opened } : undefined;
   if (known?.inbox) {
     Object.assign(wellKnown, known);
     // A mailbox without an Archive gets one when mail is first archived (by Outlook too).
@@ -138,6 +140,7 @@ export async function readMailbox(accountId: string): Promise<Mailbox> {
       const archive = await graph<{ id?: string }>(
         accountId,
         "/me/mailFolders/archive?$select=id",
+        init,
       ).catch(() => null);
       if (archive?.id) wellKnown.archive = archive.id;
     }
@@ -147,6 +150,7 @@ export async function readMailbox(accountId: string): Promise<Mailbox> {
       const answers = await graphBatch(
         accountId,
         missing.map((name) => ({ method: "GET", url: `/me/mailFolders/${name}?$select=id` })),
+        init,
       ).catch(() => []);
       missing.forEach((name, i) => {
         const id = ok(answers[i]) ? (answers[i]!.body as { id?: string }).id : undefined;
@@ -157,6 +161,7 @@ export async function readMailbox(accountId: string): Promise<Mailbox> {
     const answers = await graphBatch(
       accountId,
       WELL_KNOWN.map((name) => ({ method: "GET", url: `/me/mailFolders/${name}?$select=id` })),
+      init,
     );
     WELL_KNOWN.forEach((name, i) => {
       const id = ok(answers[i]) ? (answers[i]!.body as { id?: string }).id : undefined;
@@ -177,6 +182,7 @@ export async function readMailbox(accountId: string): Promise<Mailbox> {
         parent
           ? `/me/mailFolders/${parent}/childFolders?$top=100&$select=${FOLDER_FIELDS}`
           : `/me/mailFolders?$top=100&$select=${FOLDER_FIELDS}`,
+        init,
       );
     } catch (err) {
       if (!parent || !isAccessDenied(err)) throw err;
@@ -212,6 +218,7 @@ export async function readMailbox(accountId: string): Promise<Mailbox> {
       await graph<{ value?: { displayName: string; color?: string }[] }>(
         accountId,
         "/me/outlook/masterCategories",
+        init,
       ).catch(() => ({ value: [] }))
     ).value?.map((c) => ({ name: c.displayName, color: c.color ?? "none" })) ?? [];
 
@@ -267,9 +274,13 @@ export function inMailbox(accountId: string, folderId: string | undefined): bool
 }
 
 /** inMailbox, listing the folders again first for one made since the last listing. */
-export async function stillInMailbox(accountId: string, folderId: string | undefined) {
+export async function stillInMailbox(
+  accountId: string,
+  folderId: string | undefined,
+  opened?: Opened,
+) {
   if (inMailbox(accountId, folderId)) return true;
-  await readMailbox(accountId);
+  await readMailbox(accountId, opened);
   return inMailbox(accountId, folderId);
 }
 

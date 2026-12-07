@@ -36,7 +36,7 @@ export type Lane = "sync" | "backfill" | "prefetch";
  */
 export type Opened = {
   signal: AbortSignal;
-  mark(step: "queued" | "signedIn" | "answered"): void;
+  mark(step: "queued" | "signedIn" | "answered" | "read"): void;
 };
 
 export class SyncCancelled extends Error {

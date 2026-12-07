@@ -14,7 +14,7 @@
 
 import { OUTLOOK_SIGNED_OUT_MESSAGE } from "../../microsoft.ts";
 import { platform, type AsyncContext } from "../../platform.ts";
-import { requestTimeout, throwIfAborted } from "../../pool.ts";
+import { requestTimeout, throwIfAborted, whenAborted } from "../../pool.ts";
 import type { ErrorKind, Lane, Opened } from "../provider.ts";
 
 export const GRAPH = "https://graph.microsoft.com/v1.0";
@@ -120,18 +120,35 @@ const cooldownUntil = new Map<string, number>();
 export const isCoolingDown = (accountId: string): boolean =>
   Date.now() < (cooldownUntil.get(accountId) ?? 0);
 
-async function takeSlot(accountId: string, opened: boolean): Promise<() => void> {
+async function takeSlot(
+  accountId: string,
+  opened: boolean,
+  signal?: AbortSignal,
+): Promise<() => void> {
+  throwIfAborted(signal);
   let s = slots.get(accountId);
   if (!s) slots.set(accountId, (s = { inFlight: 0, waiting: [] }));
   const lane = tier().get();
   const rank = opened ? RANK.opened : lane ? RANK[lane] : RANK.user;
-  if (lane && isCoolingDown(accountId)) {
+  if (!opened && lane && isCoolingDown(accountId)) {
     await sleep((cooldownUntil.get(accountId) ?? 0) - Date.now());
   }
   if (s.inFlight >= limitFor(rank) || (s.waiting[0] && s.waiting[0].rank <= rank)) {
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
+      const entry = {
+        rank,
+        start: () => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        },
+      };
+      const onAbort = () => {
+        const i = s.waiting.indexOf(entry);
+        if (i >= 0) s.waiting.splice(i, 1);
+        reject(signal?.reason ?? new Error("The request timed out."));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
       const at = s.waiting.findIndex((w) => w.rank > rank);
-      const entry = { rank, start: resolve };
       if (at < 0) s.waiting.push(entry);
       else s.waiting.splice(at, 0, entry);
     });
@@ -182,7 +199,7 @@ async function request<T>(
   const { opened } = init;
   throwIfAborted(opened?.signal);
   const background = tier().get() !== undefined;
-  const release = await takeSlot(accountId, opened !== undefined);
+  const release = await takeSlot(accountId, opened !== undefined, opened?.signal);
   opened?.mark("queued");
   let timeout: ReturnType<typeof requestTimeout> | undefined;
   try {
@@ -190,7 +207,11 @@ async function request<T>(
     try {
       const auth = platform().microsoft;
       if (!auth) throw new Error("This app can't sign in to Outlook.");
-      const token = await auth.getAccessToken(accountId);
+      const getting = auth.getAccessToken(accountId);
+      if (opened?.signal) void getting.catch(() => {});
+      const token = opened?.signal
+        ? await Promise.race([getting, whenAborted(opened.signal)])
+        : await getting;
       opened?.mark("signedIn");
       throwIfAborted(opened?.signal);
       const body =
@@ -222,11 +243,24 @@ async function request<T>(
     }
     release();
     opened?.mark("answered");
-    if (response.ok) return await read(response);
+    if (response.ok) {
+      const result = await read(response);
+      opened?.mark("read");
+      return result;
+    }
 
     const text = await response.text().catch(() => "");
     if (response.status === 401 && !attempt.tokenRefreshed) {
-      await platform().microsoft?.getAccessToken(accountId, { forceRefresh: true });
+      throwIfAborted(opened?.signal);
+      const auth = platform().microsoft;
+      if (auth) {
+        const refreshing = auth.getAccessToken(accountId, { forceRefresh: true });
+        if (opened?.signal) void refreshing.catch(() => {});
+        await (opened?.signal
+          ? Promise.race([refreshing, whenAborted(opened.signal)])
+          : refreshing);
+      }
+      throwIfAborted(opened?.signal);
       return request(accountId, path, init, read, retry, { ...attempt, tokenRefreshed: true });
     }
     const { code, message } = parseError(text);
@@ -238,7 +272,9 @@ async function request<T>(
       }
       const delay = background ? wait : FOREGROUND_RETRY_DELAYS_MS[retry];
       if (delay !== undefined && (!background || retry < BACKGROUND_MAX_RETRIES)) {
-        await sleep(background ? delay : Math.max(delay, Math.min(retryAfter, 10_000)));
+        const ms = background ? delay : Math.max(delay, Math.min(retryAfter, 10_000));
+        await (opened?.signal ? Promise.race([sleep(ms), whenAborted(opened.signal)]) : sleep(ms));
+        throwIfAborted(opened?.signal);
         return request(accountId, path, init, read, retry + 1, attempt);
       }
     }
@@ -307,6 +343,7 @@ const BATCH_SIZE = 20;
 export async function graphBatch(
   accountId: string,
   requests: BatchRequest[],
+  init: Pick<GraphInit, "opened"> = {},
 ): Promise<BatchResponse[]> {
   const results: BatchResponse[] = Array.from({ length: requests.length });
   for (let start = 0; start < requests.length; start += BATCH_SIZE) {
@@ -323,6 +360,7 @@ export async function graphBatch(
         }[];
       }>(accountId, "/$batch", {
         method: "POST",
+        opened: init.opened,
         body: {
           requests: pending.map(({ index, request }) => ({
             id: String(index),

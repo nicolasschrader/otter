@@ -85,9 +85,40 @@ describe("an IMAP account's command connection", () => {
     const read = vi.fn(async () => {});
     const opened = withImap(ME, read, { opened: { signal: deadline.signal, mark: () => {} } });
     deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(opened).rejects.toThrow("timed out");
     finishFirst();
     await first;
-    await expect(opened).rejects.toThrow("timed out");
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it("closes a stalled socket on abort so a retry does not queue behind the expired read", async () => {
+    const deadline = new AbortController();
+    const first = withImap(
+      ME,
+      (client) =>
+        new Promise<void>((_resolve, reject) => {
+          const origClose = client.close.bind(client);
+          client.close = () => {
+            origClose();
+            reject(new Error("socket closed"));
+          };
+        }),
+      { opened: { signal: deadline.signal, mark: () => {} } },
+    );
+    await settle();
+    expect(clients).toHaveLength(1);
+    expect(clients[0]!.isOpen).toBe(true);
+
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(first).rejects.toThrow("timed out");
+    expect(clients[0]!.isOpen).toBe(false);
+
+    // Retry immediately acquires the connection on a fresh socket without waiting.
+    const retryResult = await withImap(ME, async () => "ok", {
+      opened: { signal: new AbortController().signal, mark: () => {} },
+    });
+    expect(retryResult).toBe("ok");
+    expect(clients).toHaveLength(2);
+    expect(clients[1]!.isOpen).toBe(true);
   });
 });

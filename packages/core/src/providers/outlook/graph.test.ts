@@ -99,6 +99,59 @@ describe("Graph's requests in flight", () => {
     expect(errorKind(await message)).toBe("network");
   });
 
+  it("removes an aborted opened waiter from the queue immediately without waiting for busy slots", async () => {
+    const busy = Array.from({ length: 4 }, (_, i) => graph(ME, `/busy/${i}`));
+    await settle();
+    expect(pending).toHaveLength(4);
+
+    const deadline = new AbortController();
+    const opened = { signal: deadline.signal, mark: () => {} };
+    const waiting = graph(ME, "/me/messages/m1", { opened });
+    await settle();
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(waiting).rejects.toThrow("timed out");
+
+    while (pending.length) {
+      pending.shift()!.answer();
+      await settle();
+    }
+    await Promise.all(busy);
+  });
+
+  it("releases the Graph slot when token refresh stalls past the opened deadline", async () => {
+    setPlatform({
+      microsoft: {
+        getAccessToken: () => new Promise<string>(() => {}),
+      },
+      asyncContext: () => ({
+        run: (_v: unknown, fn: () => unknown) => fn(),
+        get: () => undefined,
+      }),
+    } as unknown as Platform);
+
+    const deadline = new AbortController();
+    const stalled = graph(ME, "/me/messages/m1", {
+      opened: { signal: deadline.signal, mark: () => {} },
+    });
+    await settle();
+    deadline.abort(new DOMException("The request timed out.", "TimeoutError"));
+    await expect(stalled).rejects.toThrow("timed out");
+
+    // Restore auth and confirm all 4 slots are free (none leaked by the aborted token wait).
+    setPlatform({
+      microsoft: { getAccessToken: async () => "token" },
+      asyncContext: () => ({
+        run: (_v: unknown, fn: () => unknown) => fn(),
+        get: () => undefined,
+      }),
+    } as unknown as Platform);
+    const allFour = Array.from({ length: 4 }, (_, i) => graph(ME, `/after/${i}`));
+    await settle();
+    expect(pending).toHaveLength(4);
+    for (const p of pending) p.answer();
+    await Promise.all(allFour);
+  });
+
   it("lets the user's requests use every slot", async () => {
     void Promise.all(Array.from({ length: 4 }, (_, i) => graph(ME, `/me/events/${i}`)));
     await settle();

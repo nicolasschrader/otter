@@ -202,12 +202,14 @@ export async function getMessage(
 ): Promise<MessageDetail> {
   const path = `${messagePath(id)}?$select=${SUMMARY_FIELDS},ccRecipients,bccRecipients,replyTo`;
   const knownDraft = getMessageLabelIds(accountId, id)?.includes("DRAFT");
+  // Keep phase timings scoped to the body (`/$value`) request so quick metadata/folder calls don't mask MIME waits.
+  const quiet = opened ? { signal: opened.signal, mark: () => {} } : undefined;
   let [message, parsed] = await Promise.all([
-    graph<ApiMessage>(accountId, path, { opened }),
+    graph<ApiMessage>(accountId, path, { opened: quiet }),
     knownDraft ? Promise.resolve(null) : source(accountId, id, opened),
   ]);
   // Graph still reads deleted mail by its immutable id, from Recoverable Items: it's gone.
-  if (!(await stillInMailbox(accountId, message.parentFolderId))) {
+  if (!(await stillInMailbox(accountId, message.parentFolderId, quiet))) {
     throw new GraphError(404, "ErrorItemNotFound", "Deleted, in Recoverable Items");
   }
   if (message.isDraft && message.changeKey) {
@@ -216,7 +218,7 @@ export async function getMessage(
     // for an older body when the composer checks for conflicts.
     for (let attempt = 0; ; attempt++) {
       parsed = await source(accountId, id, opened);
-      const latest = await graph<ApiMessage>(accountId, path, { opened });
+      const latest = await graph<ApiMessage>(accountId, path, { opened: quiet });
       if (latest.changeKey === message.changeKey) {
         message = latest;
         break;

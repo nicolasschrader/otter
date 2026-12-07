@@ -274,6 +274,7 @@ async function gmailFetch(
     }
 
     const text = await response.text();
+    opened?.mark("read");
     return text ? JSON.parse(text) : {};
   } finally {
     timeout.done();
