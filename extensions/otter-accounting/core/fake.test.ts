@@ -1,0 +1,142 @@
+import { DatabaseSync } from "node:sqlite";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+
+import { setPlatform, utf8Decode, utf8Encode } from "@otter/core/extension-kit";
+import { installFakeAccounting } from "@otter/core/fake";
+
+import * as accounting from "./accounting.ts";
+
+let online = true;
+
+vi.mock("@otter/core/extension-kit", async (original) => ({
+  ...(await original<typeof import("@otter/core/extension-kit")>()),
+  getOtterUser: () => ({ id: "demo-user" }),
+  relayRequest: async () => ({ token: "demo-accounting", expiresAt: Date.now() + 3_600_000 }),
+}));
+
+const files = new Map<string, Uint8Array>();
+const secrets = new Map<string, string>();
+const saved: { name: string; text: string }[] = [];
+const db = new DatabaseSync(":memory:");
+const platform = {
+  database: () => db,
+  files: {
+    read: async (path: string) => files.get(path) ?? null,
+    write: async (path: string, data: Uint8Array | string) =>
+      void files.set(path, typeof data === "string" ? utf8Encode(data) : data),
+    remove: async (path: string) => void files.delete(path),
+    list: async (dir: string) =>
+      [...files.keys()]
+        .filter((path) => path.startsWith(`${dir}/`))
+        .map((path) => ({ name: path.slice(dir.length + 1), size: 1, modifiedAt: 0 })),
+  },
+  secrets: {
+    get: async (name: string) => secrets.get(name) ?? null,
+    set: async (name: string, value: string) => void secrets.set(name, value),
+    delete: async (name: string) => void secrets.delete(name),
+  },
+  userFiles: {
+    save: async (name: string, bytes: Uint8Array) => {
+      saved.push({ name, text: utf8Decode(bytes) });
+      return true;
+    },
+  },
+  broadcast: () => {},
+};
+
+beforeAll(() => {
+  setPlatform(platform as never);
+  installFakeAccounting(platform as never);
+  const made = globalThis.fetch;
+  globalThis.fetch = (input, init) =>
+    online ? made(input, init) : Promise.reject(new TypeError("fetch failed"));
+});
+
+const PERSONAL = "ws-personal";
+
+describe("the made-up Otter Accounting", () => {
+  it("has a Personal and a Holding workspace, each with its own accounts", async () => {
+    expect((await accounting.workspaces()).map((w) => [w.name, w.kind, w.role])).toEqual([
+      ["Personal", "personal", "owner"],
+      ["Holding", "holding", "owner"],
+    ]);
+    const personal = await accounting.overview(PERSONAL);
+    expect(personal.accounts.map((a) => [a.name, a.kind])).toEqual([
+      ["Main account", "bank"],
+      ["Savings", "savings"],
+      ["Revolut", "card"],
+      ["Wallet", "cash"],
+    ]);
+    expect(personal.uncategorized).toBeGreaterThan(0);
+    const holding = await accounting.overview("ws-holding");
+    expect(holding.accounts.map((a) => a.institution)).toEqual(["KBC"]);
+  });
+
+  it("answers the ledger's own queries", async () => {
+    const salary = await accounting.entries(PERSONAL, { q: "salary", limit: 3 });
+    expect(salary.data).toHaveLength(3);
+    expect(salary.totals[0]).toMatchObject({ currency: "EUR", outMinor: 0 });
+    expect(salary.data[0]).toMatchObject({ amountMinor: 3_450_00, merchant: "Acme" });
+    const detail = await accounting.entry(PERSONAL, salary.data[0]!.id);
+    expect(detail.importName).toMatch(/^n26-\d{4}-\d{2}\.csv$/);
+  });
+
+  it("keeps the lists it saw, and not the searches", async () => {
+    await accounting.overview(PERSONAL);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await accounting.saved("overview", PERSONAL)).toMatchObject({
+      data: { data: { accounts: expect.any(Array) } },
+    });
+    expect(await accounting.saved("entries", PERSONAL, { q: "salary", limit: 3 })).toBeNull();
+  });
+
+  it("categorizes, and takes it back", async () => {
+    const before = (await accounting.overview(PERSONAL)).uncategorized;
+    const [first] = (await accounting.entries(PERSONAL, { category: "none", limit: 1 })).data;
+    const groceries = (await accounting.categories(PERSONAL)).find((c) => c.name === "Groceries")!;
+    const done = await accounting.annotate(PERSONAL, [first!.id], { categoryId: groceries.id });
+    expect((await accounting.overview(PERSONAL)).uncategorized).toBe(before - 1);
+    await accounting.undo(PERSONAL, done.batch);
+    expect((await accounting.overview(PERSONAL)).uncategorized).toBe(before);
+  });
+
+  it("holds a cash entry made offline, and sends it once when it's back", async () => {
+    const wallet = (await accounting.overview(PERSONAL)).accounts.find((a) => a.kind === "cash")!;
+    const input = {
+      accountId: wallet.id,
+      bookedOn: "2026-12-01",
+      amountMinor: -4_20,
+      description: "Waffle",
+      key: "offline-waffle-1",
+    };
+    online = false;
+    expect(await accounting.addEntry(PERSONAL, input)).toMatchObject({ waiting: true });
+    expect(await accounting.addEntry(PERSONAL, input)).toMatchObject({ waiting: true });
+    expect((await accounting.waiting(PERSONAL)).map((w) => w.input.description)).toEqual([
+      "Waffle",
+    ]);
+    online = true;
+    await accounting.flush();
+    expect(await accounting.waiting(PERSONAL)).toEqual([]);
+    expect((await accounting.entries(PERSONAL, { q: "waffle" })).data).toHaveLength(1);
+    // Sent again by a retry, it's still one entry.
+    expect((await accounting.addEntry(PERSONAL, input)).batch).toBeNull();
+    expect((await accounting.entries(PERSONAL, { q: "waffle" })).data).toHaveLength(1);
+  });
+
+  it("saves an export where the user chooses", async () => {
+    expect(await accounting.exportFile("ws-holding", { format: "csv" })).toBe(true);
+    expect(saved[0]!.name).toBe("holding.csv");
+    expect(saved[0]!.text).toContain("KBC BUSINESS PACK MONTHLY FEE");
+  });
+
+  it("makes a workspace and deletes it with its ledger", async () => {
+    const made = await accounting.createWorkspace({ name: "Flat", kind: "personal" });
+    expect((await accounting.overview(made.id)).accounts).toEqual([]);
+    await accounting.deleteWorkspace(made.id);
+    await expect(accounting.overview(made.id)).rejects.toThrow("isn't there");
+    expect(
+      db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'fake_ledger_3_%'").get(),
+    ).toEqual({ n: 0 });
+  });
+});

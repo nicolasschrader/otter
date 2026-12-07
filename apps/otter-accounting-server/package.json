@@ -1,0 +1,29 @@
+{
+  "name": "@otter/otter-accounting-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "accounting.otterware.app: Otter Accounting's API. A directory of workspaces and who may reach them, and a ledger per workspace in its own Durable Object.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run",
+    "build": "wrangler deploy --dry-run",
+    "deploy": "wrangler d1 migrations apply otter-accounting --remote && wrangler deploy"
+  },
+  "dependencies": {
+    "@otter/contracts": "workspace:*",
+    "@otter/ledger": "workspace:*",
+    "hono": "4.13.9",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20260927.1",
+    "@types/node": "catalog:",
+    "esbuild": "0.28.1",
+    "miniflare": "5.20260925.0-alpha",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:",
+    "wrangler": "4.141.0"
+  }
+}

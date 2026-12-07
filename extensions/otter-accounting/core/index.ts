@@ -1,0 +1,97 @@
+import type { CreateEntry } from "@otter/contracts/accounting";
+import { onOtterAccountChange, platform, runAsTask } from "@otter/core/extension-kit";
+import type { CoreExtension } from "@otter/core/extension-kit";
+
+import { manifest } from "../manifest.ts";
+import * as accounting from "./accounting.ts";
+import { accountingTools } from "./tools.ts";
+
+type Params = Record<string, unknown> | undefined;
+
+/** An id is a word: it goes into a path. What a call carries besides is Accounting's to check. */
+function ref(value: unknown, what = "request"): string {
+  if (typeof value !== "string" || !/^[\w-]{1,64}$/.test(value))
+    throw new Error(`Invalid Otter Accounting ${what}.`);
+  return value;
+}
+const workspace = (p: Params) => ref(p?.workspace, "workspace");
+const query = (p: Params) =>
+  p?.query && typeof p.query === "object" ? (p.query as Record<string, unknown>) : {};
+
+export default {
+  manifest,
+  activate({ handle, registerTools }) {
+    onOtterAccountChange(() => void accounting.accountChanged());
+    platform().onResume(() => void accounting.flush());
+    void accounting.flush();
+    registerTools(accountingTools);
+
+    const slow = (channel: string, work: (p: Params) => Promise<unknown>) =>
+      handle(`otterAccounting:${channel}`, (params: unknown) => {
+        const p = params as Params;
+        return runAsTask(typeof p?.taskId === "string" ? p.taskId : undefined, () => work(p));
+      });
+
+    handle("otterAccounting:status", () => accounting.status());
+    // Read from disk, so not a task.
+    handle("otterAccounting:saved", (params: unknown) => {
+      const p = params as Params;
+      const what = p?.what;
+      if (
+        what !== "workspaces" &&
+        what !== "overview" &&
+        what !== "categories" &&
+        what !== "entries"
+      )
+        throw new Error("Invalid Otter Accounting request.");
+      return accounting.saved(what, what === "workspaces" ? "" : workspace(p), query(p));
+    });
+    handle("otterAccounting:waiting", (params: unknown) =>
+      accounting.waiting(workspace(params as Params)),
+    );
+    handle("otterAccounting:discardWaiting", (params: unknown) =>
+      accounting.discardWaiting(ref((params as Params)?.key)),
+    );
+
+    slow("workspaces", () => accounting.workspaces());
+    slow("createWorkspace", (p) => accounting.createWorkspace(p?.input));
+    slow("renameWorkspace", (p) => {
+      if (typeof p?.name !== "string") throw new Error("Give it a name.");
+      return accounting.renameWorkspace(workspace(p), p.name);
+    });
+    slow("deleteWorkspace", (p) => accounting.deleteWorkspace(workspace(p)));
+
+    slow("overview", (p) => accounting.overview(workspace(p)));
+    slow("categories", (p) => accounting.categories(workspace(p)));
+    slow("entries", (p) => accounting.entries(workspace(p), query(p)));
+    slow("entry", (p) => accounting.entry(workspace(p), ref(p?.id)));
+    slow("imports", (p) => accounting.imports(workspace(p)));
+    slow("history", (p) => accounting.history(workspace(p)));
+
+    slow("createAccount", (p) => accounting.createAccount(workspace(p), p?.input));
+    slow("updateAccount", (p) => accounting.updateAccount(workspace(p), ref(p?.id), p?.patch));
+    slow("createCategory", (p) => accounting.createCategory(workspace(p), p?.input));
+    slow("updateCategory", (p) => accounting.updateCategory(workspace(p), ref(p?.id), p?.patch));
+
+    slow("addEntry", (p) => {
+      const input = p?.input as CreateEntry | undefined;
+      ref(input?.key);
+      return accounting.addEntry(workspace(p), input!);
+    });
+    slow("amendEntry", (p) => accounting.amendEntry(workspace(p), ref(p?.id), p?.patch));
+    slow("removeEntry", (p) => accounting.removeEntry(workspace(p), ref(p?.id)));
+    slow("annotate", (p) => {
+      if (!Array.isArray(p?.ids)) throw new Error("Invalid Otter Accounting request.");
+      return accounting.annotate(
+        workspace(p),
+        p.ids.map((id) => ref(id)),
+        p.set,
+      );
+    });
+
+    slow("previewImport", (p) => accounting.previewImport(workspace(p), p?.input));
+    slow("importLines", (p) => accounting.importLines(workspace(p), p?.input));
+    slow("undo", (p) => accounting.undo(workspace(p), ref(p?.batch)));
+    slow("exportFile", (p) => accounting.exportFile(workspace(p), query(p)));
+  },
+} satisfies CoreExtension;

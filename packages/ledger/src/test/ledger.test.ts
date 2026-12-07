@@ -1,0 +1,408 @@
+import { describe, expect, it } from "vite-plus/test";
+import {
+  entryQuerySchema,
+  importLineSchema,
+  type Actor,
+  type ImportLine,
+} from "@otter/contracts/accounting";
+
+import { handleLedgerRequest, type LedgerRequest } from "../api.ts";
+import { openLedger } from "../ledger.ts";
+import { memorySql } from "./sqlite.ts";
+
+const robin: Actor = { id: "robin", name: "Robin" };
+
+function setup() {
+  let n = 0;
+  let clock = Date.UTC(2026, 0, 1);
+  const ledger = openLedger(memorySql(), { id: () => `id-${++n}`, now: () => (clock += 1000) });
+  ledger.seed("personal");
+  const account = ledger.createAccount(robin, {
+    name: "Main",
+    kind: "bank",
+    currency: "EUR",
+    institution: "N26",
+    number: null,
+    openingMinor: 100_00,
+  }).data;
+  const category = (name: string) => ledger.categories().find((c) => c.name === name)!.id;
+  return { ledger, account, category };
+}
+
+const line = (bookedOn: string, amountMinor: number, description: string, more = {}) =>
+  importLineSchema.parse({ bookedOn, amountMinor, description, ...more } satisfies ImportLine);
+
+const statement = [
+  line("2026-01-03", -4_50, "Card payment COFFEE CORNER"),
+  line("2026-01-03", -4_50, "Card payment COFFEE CORNER"),
+  line("2026-01-05", -62_10, "DELHAIZE BRUSSELS", { counterparty: "Delhaize" }),
+  line("2026-01-28", 3200_00, "Salary January", { counterparty: "Acme NV" }),
+];
+
+const list = (ledger: ReturnType<typeof setup>["ledger"], query = {}) =>
+  ledger.entries(entryQuerySchema.parse(query));
+
+describe("importing a statement", () => {
+  it("adds its lines and counts them into the balance", () => {
+    const { ledger, account } = setup();
+    const done = ledger.importLines(robin, {
+      accountId: account.id,
+      name: "january.csv",
+      format: "csv",
+      lines: statement,
+      key: "import-january",
+    });
+    expect(done.data).toMatchObject({ added: 4, duplicates: 0, undone: false });
+    expect(ledger.accounts()[0]).toMatchObject({
+      balanceMinor: 100_00 - 4_50 - 4_50 - 62_10 + 3200_00,
+      entryCount: 4,
+      lastBookedOn: "2026-01-28",
+    });
+    expect(ledger.overview().uncategorized).toBe(4);
+  });
+
+  it("keeps a line the statement holds twice, and skips what the ledger already has", () => {
+    const { ledger, account } = setup();
+    const send = (lines: typeof statement, key: string) =>
+      ledger.importLines(robin, {
+        accountId: account.id,
+        name: "s.csv",
+        format: "csv",
+        lines,
+        key,
+      }).data;
+    // The first statement ends mid-day, with one of the two coffees.
+    expect(send(statement.slice(0, 1), "first")).toMatchObject({ added: 1, duplicates: 0 });
+    expect(ledger.previewImport(account.id, statement)).toEqual({
+      lines: ["duplicate", "new", "new", "new"],
+      new: 3,
+      duplicates: 1,
+    });
+    expect(send(statement, "second")).toMatchObject({ added: 3, duplicates: 1 });
+    expect(send(statement, "third")).toMatchObject({ added: 0, duplicates: 4 });
+    expect(list(ledger).data).toHaveLength(4);
+  });
+
+  it("imports once when the same import is sent twice", () => {
+    const { ledger, account } = setup();
+    const input = {
+      accountId: account.id,
+      name: "s.csv",
+      format: "csv" as const,
+      lines: statement,
+      key: "same-key",
+    };
+    const first = ledger.importLines(robin, input);
+    const second = ledger.importLines(robin, input);
+    expect(second).toEqual(first);
+    expect(list(ledger).data).toHaveLength(4);
+  });
+
+  it("knows a line by the bank's own id, whatever its text says now", () => {
+    const { ledger, account } = setup();
+    const send = (description: string, key: string) =>
+      ledger.importLines(robin, {
+        accountId: account.id,
+        name: "s.coda",
+        format: "coda",
+        lines: [line("2026-02-01", -10_00, description, { externalId: "bank-1" })],
+        key,
+      }).data;
+    expect(send("PENDING SHOP", "a").added).toBe(1);
+    expect(send("SHOP BRUSSELS", "b")).toMatchObject({ added: 0, duplicates: 1 });
+  });
+
+  it("is taken back whole by undo, and brought back by undoing that", () => {
+    const { ledger, account } = setup();
+    const done = ledger.importLines(robin, {
+      accountId: account.id,
+      name: "january.csv",
+      format: "csv",
+      lines: statement,
+      key: "import-january",
+    });
+    const undone = ledger.undo(robin, done.batch!);
+    expect(list(ledger).data).toHaveLength(0);
+    expect(ledger.accounts()[0]!.balanceMinor).toBe(100_00);
+    expect(ledger.imports()[0]!.undone).toBe(true);
+    // Undone, its lines are no longer duplicates of anything.
+    expect(ledger.previewImport(account.id, statement).new).toBe(4);
+    expect(() => ledger.undo(robin, done.batch!)).toThrow("already undone");
+    ledger.undo(robin, undone.batch!);
+    expect(list(ledger).data).toHaveLength(4);
+    expect(ledger.history(10).map((b) => b.summary)).toEqual([
+      "Redid: Imported 4 entries from january.csv",
+      "Undid: Imported 4 entries from january.csv",
+      "Imported 4 entries from january.csv",
+      "Added the account Main",
+    ]);
+  });
+});
+
+function imported() {
+  const made = setup();
+  made.ledger.importLines(robin, {
+    accountId: made.account.id,
+    name: "january.csv",
+    format: "csv",
+    lines: statement,
+    key: "import-january",
+  });
+  const [salary, groceries, coffee, coffeeToo] = list(made.ledger).data;
+  return {
+    ...made,
+    salary: salary!,
+    groceries: groceries!,
+    coffee: coffee!,
+    coffeeToo: coffeeToo!,
+  };
+}
+
+describe("what's decided about a line", () => {
+  it("categorizes many at once and undoes them together", () => {
+    const { ledger, category, coffee, coffeeToo } = imported();
+    const done = ledger.annotate(robin, {
+      ids: [coffee.id, coffeeToo.id],
+      set: { categoryId: category("Restaurants & cafés") },
+    });
+    expect(done.data.changed).toBe(2);
+    expect(ledger.overview().uncategorized).toBe(2);
+    expect(ledger.history(1)[0]!.summary).toBe("Categorized 2 entries");
+    ledger.undo(robin, done.batch!);
+    expect(ledger.overview().uncategorized).toBe(4);
+  });
+
+  it("leaves a later correction alone when an earlier edit is undone", () => {
+    const { ledger, category, coffee, coffeeToo } = imported();
+    const bulk = ledger.annotate(robin, {
+      ids: [coffee.id, coffeeToo.id],
+      set: { categoryId: category("Groceries") },
+    });
+    ledger.annotate(robin, { ids: [coffee.id], set: { categoryId: category("Going out") } });
+    expect(ledger.undo(robin, bulk.batch!).data).toEqual({ reverted: 1, skipped: 1 });
+    expect(ledger.entry(coffee.id).categoryId).toBe(category("Going out"));
+    expect(ledger.entry(coffeeToo.id).categoryId).toBeNull();
+  });
+
+  it("writes nothing when nothing changes", () => {
+    const { ledger, coffee } = imported();
+    expect(ledger.annotate(robin, { ids: [coffee.id], set: { note: "" } })).toEqual({
+      data: { changed: 0 },
+      batch: null,
+    });
+  });
+
+  it("splits a line into parts that add up, and a category replaces them", () => {
+    const { ledger, category, groceries } = imported();
+    const parts = [
+      { categoryId: category("Groceries"), amountMinor: -50_00, note: "" },
+      { categoryId: category("Household"), amountMinor: -12_10, note: "bin bags" },
+    ];
+    expect(() =>
+      ledger.annotate(robin, {
+        ids: [groceries.id],
+        set: { splits: [parts[0]!, { ...parts[1]!, amountMinor: -1 }] },
+      }),
+    ).toThrow("don't add up");
+    ledger.annotate(robin, { ids: [groceries.id], set: { splits: parts } });
+    expect(ledger.entry(groceries.id)).toMatchObject({ categoryId: null, splits: parts });
+    expect(list(ledger, { category: category("Housing") }).data.map((e) => e.id)).toEqual([
+      groceries.id,
+    ]);
+    expect(list(ledger, { category: "none" }).data).toHaveLength(3);
+    ledger.annotate(robin, { ids: [groceries.id], set: { categoryId: category("Groceries") } });
+    expect(ledger.entry(groceries.id).splits).toEqual([]);
+  });
+
+  it("keeps the bank's words beside the merchant's name, and finds either", () => {
+    const { ledger, groceries } = imported();
+    ledger.annotate(robin, {
+      ids: [groceries.id],
+      set: { merchant: "Delhaize", note: "party supplies", tags: ["flat"] },
+    });
+    const found = ledger.entry(groceries.id);
+    expect(found).toMatchObject({ description: "DELHAIZE BRUSSELS", merchant: "Delhaize" });
+    expect(found.history).toHaveLength(1);
+    for (const q of ["delhaize brus", "party", "flat", "62.10", "62,10"])
+      expect(list(ledger, { q }).data.map((e) => e.id)).toEqual([groceries.id]);
+    expect(list(ledger, { tag: "flat" }).data).toHaveLength(1);
+    expect(list(ledger, { q: "100%" }).data).toHaveLength(0);
+  });
+});
+
+describe("a manual entry", () => {
+  it("is added once per key, edited, and deleted, each undoable", () => {
+    const { ledger, category } = setup();
+    const wallet = ledger.createAccount(robin, {
+      name: "Wallet",
+      kind: "cash",
+      currency: "EUR",
+      institution: null,
+      number: null,
+      openingMinor: 0,
+    }).data;
+    const input = {
+      accountId: wallet.id,
+      bookedOn: "2026-01-10",
+      amountMinor: -3_00,
+      description: "Bread",
+      counterparty: null,
+      categoryId: category("Groceries"),
+      note: "",
+      key: "device-key-1",
+    };
+    const added = ledger.createEntry(robin, input);
+    expect(ledger.createEntry(robin, input)).toEqual({ data: added.data, batch: null });
+    expect(added.data).toMatchObject({ source: "manual", currency: "EUR", amountMinor: -3_00 });
+
+    const edited = ledger.amendEntry(robin, added.data.id, { amountMinor: -3_50 });
+    expect(ledger.accounts().find((a) => a.id === wallet.id)!.balanceMinor).toBe(-3_50);
+    ledger.undo(robin, edited.batch!);
+    expect(ledger.entry(added.data.id).amountMinor).toBe(-3_00);
+
+    const removed = ledger.removeEntry(robin, added.data.id);
+    expect(() => ledger.entry(added.data.id)).toThrow("isn't there");
+    ledger.undo(robin, removed.batch!);
+    expect(ledger.entry(added.data.id).description).toBe("Bread");
+  });
+
+  it("is the only kind of line whose facts change", () => {
+    const { ledger, coffee } = imported();
+    expect(() => ledger.amendEntry(robin, coffee.id, { amountMinor: 1 })).toThrow(
+      "stays as the bank stated it",
+    );
+    expect(() => ledger.removeEntry(robin, coffee.id)).toThrow("stays as the bank stated it");
+  });
+});
+
+describe("the list", () => {
+  it("pages through every sort without repeating or missing a line", () => {
+    const { ledger, account } = setup();
+    ledger.importLines(robin, {
+      accountId: account.id,
+      name: "year.csv",
+      format: "csv",
+      lines: Array.from({ length: 25 }, (_, i) =>
+        line(`2026-02-${String((i % 5) + 1).padStart(2, "0")}`, (i % 4) * -100 - 100, `Line ${i}`),
+      ),
+      key: "import-year",
+    });
+    for (const sort of ["newest", "oldest", "highest", "lowest"] as const) {
+      const seen: string[] = [];
+      const order: (string | number)[] = [];
+      for (let cursor: string | undefined, pages = 0; pages < 10; pages++) {
+        const page = list(ledger, { sort, limit: 7, cursor });
+        seen.push(...page.data.map((e) => e.id));
+        order.push(
+          ...page.data.map((e) =>
+            sort === "highest" || sort === "lowest" ? e.amountMinor : e.bookedOn,
+          ),
+        );
+        if (!page.pagination.nextCursor) break;
+        cursor = page.pagination.nextCursor;
+      }
+      expect(new Set(seen).size).toBe(25);
+      expect(seen).toHaveLength(25);
+      const sorted = order.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      expect(order).toEqual(sort === "newest" || sort === "highest" ? sorted.reverse() : sorted);
+    }
+  });
+
+  it("filters by day, direction and amount, with totals of all that match", () => {
+    const { ledger } = imported();
+    expect(list(ledger, { direction: "in" }).totals).toEqual([
+      { currency: "EUR", count: 1, inMinor: 3200_00, outMinor: 0 },
+    ]);
+    expect(list(ledger, { from: "2026-01-04", to: "2026-01-27" }).data).toHaveLength(1);
+    expect(list(ledger, { max: -5_00 }).data).toHaveLength(1);
+    expect(list(ledger, { limit: 1 }).totals[0]).toMatchObject({
+      count: 4,
+      inMinor: 3200_00,
+      outMinor: -71_10,
+    });
+  });
+});
+
+describe("exporting", () => {
+  it("writes a spreadsheet's rows, a split as a row per part, text never a formula", () => {
+    const { ledger, category, groceries, coffee } = imported();
+    ledger.annotate(robin, {
+      ids: [groceries.id],
+      set: {
+        splits: [
+          { categoryId: category("Groceries"), amountMinor: -50_00, note: "" },
+          { categoryId: category("Household"), amountMinor: -12_10, note: "" },
+        ],
+      },
+    });
+    ledger.annotate(robin, { ids: [coffee.id], set: { note: '=HYPERLINK("x")' } });
+    const rows = ledger.exportCsv({ to: "2026-01-05" }).trim().split("\r\n");
+    expect(rows[0]).toBe(
+      "Date,Account,Description,Merchant,Counterparty,Counterparty account,Reference,Category,Amount,Currency,Note,Tags,Source,Id",
+    );
+    expect(rows).toHaveLength(5);
+    expect(rows.filter((r) => r.includes("DELHAIZE")).map((r) => r.split(",")[8])).toEqual([
+      "-50.00",
+      "-12.10",
+    ]);
+    expect(rows.join("\n")).toContain(`"'=HYPERLINK(""x"")"`);
+    expect(rows.join("\n")).toContain("Food: Groceries");
+  });
+
+  it("writes the whole workspace, its history included", () => {
+    const { ledger } = imported();
+    const all = ledger.exportAll({ name: "Personal", kind: "personal", currency: "EUR" });
+    expect(all.entries).toHaveLength(4);
+    expect(all.accounts).toHaveLength(1);
+    expect(all.changes.map((c) => c.kind)).toEqual(["account", "import"]);
+  });
+});
+
+describe("the API", () => {
+  const request = (more: Partial<LedgerRequest>): LedgerRequest => ({
+    method: "GET",
+    path: ["overview"],
+    query: new URLSearchParams(),
+    body: undefined,
+    actor: robin,
+    role: "owner",
+    workspace: { name: "Personal", kind: "personal", currency: "EUR" },
+    ...more,
+  });
+
+  it("seeds a new workspace's categories and answers", () => {
+    const ledger = openLedger(memorySql());
+    expect(handleLedgerRequest(ledger, request({}))).toMatchObject({
+      status: 200,
+      body: { data: { accounts: [], uncategorized: 0 } },
+    });
+    expect(ledger.categories().some((c) => c.name === "Groceries")).toBe(true);
+  });
+
+  it("lets a viewer read and nothing else", () => {
+    const ledger = openLedger(memorySql());
+    const post = request({ method: "POST", path: ["accounts"], role: "viewer", body: {} });
+    expect(handleLedgerRequest(ledger, post).status).toBe(403);
+    expect(handleLedgerRequest(ledger, request({ role: "viewer" })).status).toBe(200);
+  });
+
+  it("says what was wrong with a request", () => {
+    const ledger = openLedger(memorySql());
+    const bad = request({ method: "POST", path: ["accounts"], body: { name: "", kind: "bank" } });
+    expect(handleLedgerRequest(ledger, bad)).toMatchObject({
+      status: 400,
+      body: { error: { code: "invalid" } },
+    });
+    expect(handleLedgerRequest(ledger, request({ path: ["entries", "nope"] })).status).toBe(404);
+    expect(handleLedgerRequest(ledger, request({ path: ["nope"] })).status).toBe(404);
+  });
+
+  it("answers an export as a file", () => {
+    const { ledger } = imported();
+    const answer = handleLedgerRequest(
+      ledger,
+      request({ path: ["export"], query: new URLSearchParams({ format: "csv" }) }),
+    );
+    expect(answer).toMatchObject({ file: { name: "personal.csv" } });
+  });
+});

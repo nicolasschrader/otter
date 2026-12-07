@@ -55,6 +55,7 @@
     // Otter's own host: its sign-ins return to it and to the web app at otter.otterware.app.
     "RELAY_HOSTS": "{\"https://relay.otterware.app\":{\"app\":\"https://otter.otterware.app\"}}",
     "DRIVE_ORIGIN": "https://drive.otterware.app",
+    "ACCOUNTING_ORIGIN": "https://accounting.otterware.app",
     "COOKIE_DOMAIN": "mail.otterware.app",
     "PUSH_TOPIC": "projects/otterware/topics/gmail-push",
     "PUSH_AUDIENCE": "https://relay.mail.otterware.app/push/gmail",

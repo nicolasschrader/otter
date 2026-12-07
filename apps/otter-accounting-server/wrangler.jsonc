@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "otter-accounting",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [{ "pattern": "accounting.otterware.app", "custom_domain": true }],
+  // The directory: workspaces, their members and the sessions. No ledger is in it.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "otter-accounting",
+      // Set when the database is created (`wrangler d1 create otter-accounting`).
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  // A ledger per workspace, each in its own object's SQLite.
+  "durable_objects": {
+    "bindings": [{ "name": "WORKSPACE", "class_name": "WorkspaceLedger" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceLedger"] }],
+  "vars": {
+    "OTTER_AUTH_URL": "https://accounts.otterware.app/v1/auth",
+  },
+  "observability": { "enabled": true },
+}
