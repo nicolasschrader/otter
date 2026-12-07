@@ -64,13 +64,19 @@ const SETTINGS_PANES = new Set<string>([
   "accounts",
   "appearance",
   "keybindings",
+  "modules",
   "mail",
   "calendar",
   "drive",
-  "agents",
-  "integrations",
   "browser",
+  "agents",
+  "labs",
 ]);
+
+function parseSettingsPane(pane: string): SettingsPane {
+  if (pane === "integrations") return "accounts";
+  return SETTINGS_PANES.has(pane) ? (pane as SettingsPane) : "general";
+}
 
 export type SettingsSearch = { target?: string };
 
@@ -79,7 +85,7 @@ const settingsRoute = createRoute({
   path: "settings/$pane",
   params: {
     parse: ({ pane }) => ({
-      pane: SETTINGS_PANES.has(pane) ? (pane as SettingsPane) : "general",
+      pane: parseSettingsPane(pane),
     }),
     stringify: ({ pane }) => ({ pane }),
   },
@@ -100,7 +106,7 @@ const settingsItemRoute = createRoute({
   path: "settings/$pane/$item",
   params: {
     parse: ({ pane, item }) => ({
-      pane: SETTINGS_PANES.has(pane) ? (pane as SettingsPane) : "general",
+      pane: parseSettingsPane(pane),
       item,
     }),
     stringify: ({ pane, item }) => ({ pane, item }),

@@ -1,4 +1,7 @@
+import { useAccountEntitlements, useVisibleLabs } from "@otter/client/flags";
+import { isModuleEnabled, useModuleOverrides } from "@otter/client/modules";
 import { useLatest } from "@otter/client/use-latest";
+import { BUILTIN_MODULE_MANIFESTS, type ModuleManifest } from "@otter/contracts/modules";
 import {
   Fragment,
   useCallback,
@@ -14,12 +17,13 @@ import {
   ArrowUpRightIcon,
   CircleHelpIcon,
   CircleUserRoundIcon,
+  FlaskConicalIcon,
   GlobeIcon,
   KeyboardIcon,
+  LayoutGridIcon,
   MailCheckIcon,
   MessageSquareIcon,
   PaletteIcon,
-  PlugIcon,
   ScrollTextIcon,
   SearchIcon,
   Settings2Icon,
@@ -60,23 +64,27 @@ const SETTINGS_SECTION_ICONS: Readonly<
   accounts: CircleUserRoundIcon,
   appearance: PaletteIcon,
   keybindings: KeyboardIcon,
+  modules: LayoutGridIcon,
   mail: MailOutlineIcon,
   calendar: CalendarOutlineIcon,
   drive: (props) => <WorkspaceIcon id="drive" {...props} />,
-  agents: AgentIcon,
-  integrations: PlugIcon,
   browser: GlobeIcon,
+  agents: AgentIcon,
+  labs: FlaskConicalIcon,
 };
 
-const SETTINGS_SECTIONS = (Object.keys(SETTINGS_SECTION_LABELS) as SettingsPane[])
-  .filter((id) => id !== "browser" || features.browser)
-  .filter((id) => id !== "integrations" || hasCategory("integration"))
-  .filter((id) => id !== "drive" || hasCategory("drive"))
-  .map((id) => ({
-    id,
-    label: SETTINGS_SECTION_LABELS[id],
-    icon: SETTINGS_SECTION_ICONS[id],
-  }));
+const APP_PANES: readonly SettingsPane[] = ["general", "accounts", "appearance", "keybindings"];
+const BUILTIN_MODULE_BY_ID: Readonly<Record<string, ModuleManifest>> = Object.fromEntries(
+  BUILTIN_MODULE_MANIFESTS.map((m) => [m.id, m]),
+);
+const DYNAMIC_MODULE_PANES: readonly SettingsPane[] = [
+  "mail",
+  "calendar",
+  "drive",
+  "browser",
+  "agents",
+];
+const UTILITY_PANES: readonly SettingsPane[] = ["labs"];
 
 const ROW =
   "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-(--sidebar-row-content-inset) text-left text-body font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring active:bg-sidebar-row-active [&>svg]:size-3.5 [&>svg]:mx-px [&>svg]:shrink-0";
@@ -96,6 +104,22 @@ export function SettingsNav({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
+  useModuleOverrides();
+  useVisibleLabs();
+  useAccountEntitlements();
+  const enabledModulePanes = DYNAMIC_MODULE_PANES.filter((id) => {
+    if (id === "browser" && !features.browser) return false;
+    if (id === "drive" && !hasCategory("drive")) return false;
+    const manifest = BUILTIN_MODULE_BY_ID[id];
+    return manifest ? isModuleEnabled(manifest) : true;
+  });
+  const sections = [...APP_PANES, "modules" as const, ...enabledModulePanes, ...UTILITY_PANES].map(
+    (id) => ({
+      id,
+      label: SETTINGS_SECTION_LABELS[id],
+      icon: SETTINGS_SECTION_ICONS[id],
+    }),
+  );
   const results = useMemo(() => searchSettings(query), [query]);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
@@ -245,7 +269,7 @@ export function SettingsNav({
             </p>
           )
         ) : (
-          SETTINGS_SECTIONS.map((section) => {
+          sections.map((section) => {
             const Icon = section.icon;
             const active = section.id === pane;
             const heading =
@@ -254,6 +278,7 @@ export function SettingsNav({
                   Modules
                 </div>
               ) : null;
+            const utilitySpacer = section.id === UTILITY_PANES[0] ? "mt-4" : undefined;
             return (
               <Fragment key={section.id}>
                 {heading}
@@ -264,6 +289,7 @@ export function SettingsNav({
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     ROW,
+                    utilitySpacer,
                     active
                       ? "bg-sidebar-row-selected text-sidebar-foreground [&>svg]:text-sidebar-foreground"
                       : ROW_IDLE,

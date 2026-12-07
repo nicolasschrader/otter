@@ -5,12 +5,13 @@ export type SettingsPane =
   | "accounts"
   | "appearance"
   | "keybindings"
+  | "modules"
   | "mail"
   | "calendar"
   | "drive"
+  | "browser"
   | "agents"
-  | "integrations"
-  | "browser";
+  | "labs";
 export type SettingsTarget = { pane?: SettingsPane; item?: string };
 
 export type MailtoTarget = { to: string; cc: string; subject: string; body: string };

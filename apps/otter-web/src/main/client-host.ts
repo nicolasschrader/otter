@@ -3,13 +3,15 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { startChats, useChats } from "@otter/client/agents/chat-store";
 import { setHost } from "@otter/client/host";
+import { startAccountFlags } from "@otter/client/otter-account";
 import { startHeartbeat, startUsage } from "@otter/client/usage";
 import {
   loadSyncedPreferences,
   onSyncedPreferenceArrival,
   syncedPreferenceChanged,
 } from "@otter/client/preferences";
-import type { ThemeSource } from "@otter/contracts";
+import type { ThemeSource, UpdateChannel } from "@otter/contracts";
+import type { ReleaseTrack } from "@otter/contracts/flags";
 import { toast } from "@otter/ui/components/toast";
 import { startWebPresence } from "./agent/web-presence";
 import { closeChatPages } from "@otter/browser/ui/store";
@@ -20,6 +22,7 @@ const marks = new Map<string, string>();
 let resolveAgentContribution:
   | ((kind: string) => { Icon?: React.ComponentType } | undefined)
   | null = null;
+let currentReleaseTrack: ReleaseTrack = import.meta.env.DEV ? "dev" : "stable";
 
 function agentMark(kind: string): string | undefined {
   const Icon = resolveAgentContribution?.(kind)?.Icon;
@@ -78,7 +81,19 @@ export async function startClient(): Promise<void> {
     },
     agentMark,
     usage: usageTransport,
+    releaseTrack: () => currentReleaseTrack,
   });
+  if (!import.meta.env.DEV && window.desktopBridge.updates) {
+    const applyChannel = (channel: UpdateChannel) => {
+      currentReleaseTrack = channel === "nightly" ? "nightly" : "stable";
+    };
+    window.desktopBridge.updates.onState((state) => applyChannel(state.channel));
+    void window.desktopBridge.updates
+      .getState()
+      .then((state) => applyChannel(state.channel))
+      .catch(() => {});
+  }
+  startAccountFlags();
   startUsage();
   startHeartbeat(usageSnapshot);
   // The browser's first render wears the account's palette.
