@@ -63,7 +63,13 @@ function PaneGlyph({ pane }: { pane: SettingsPane }) {
   return Icon ? <Icon selected={false} /> : null;
 }
 
-const APP_PANES: readonly AppSettingsPane[] = ["general", "accounts", "appearance", "keybindings"];
+const APP_PANES: readonly AppSettingsPane[] = [
+  "general",
+  "accounts",
+  "appearance",
+  "keybindings",
+  "labs",
+];
 
 const ROW =
   "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-(--sidebar-row-content-inset) text-left text-body font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring active:bg-sidebar-row-active [&>svg]:size-3.5 [&>svg]:mx-px [&>svg]:shrink-0";
@@ -85,7 +91,7 @@ export function SettingsNav({
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const modules = useEnabledAppModules();
   const modulePanes = modules.flatMap((m) => (m.settingsPane ? [m.settingsPane] : []));
-  const sections: SettingsPane[] = [...APP_PANES, "modules", ...modulePanes, "labs"];
+  const sections: SettingsPane[] = [...APP_PANES, "modules", ...modulePanes];
   // Each render: as modules come and go, their panes' settings come and go with them.
   const results = searchSettings(query);
   const isSearching = query.trim().length > 0;
@@ -243,7 +249,6 @@ export function SettingsNav({
                   Modules
                 </div>
               ) : null;
-            const utilitySpacer = section === "labs" ? "mt-4" : undefined;
             return (
               <Fragment key={section}>
                 {heading}
@@ -254,7 +259,6 @@ export function SettingsNav({
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     ROW,
-                    utilitySpacer,
                     active
                       ? "bg-sidebar-row-selected text-sidebar-foreground [&>svg]:text-sidebar-foreground"
                       : ROW_IDLE,
