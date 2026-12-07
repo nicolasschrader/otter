@@ -281,7 +281,7 @@ function joinable(
   db: SqlDatabase,
   mutation: AgentMutation,
 ): { id: number; mutation: AgentMutation } | null {
-  if (mutation.op === "pref.set") {
+  if (mutation.op === "pref.set" && !mutation.missing) {
     const rows = db
       .prepare("SELECT id, mutation FROM agent_outbox WHERE id > ? ORDER BY id DESC")
       .all(state<number>("sent") ?? 0);

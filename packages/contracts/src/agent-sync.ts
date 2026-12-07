@@ -104,15 +104,19 @@ export type AgentMutation =
        */
       imported?: true;
     }
-  /** Sets one preference; null clears it. */
-  | { op: "pref.set"; name: string; value: unknown }
+  /** Sets one preference; null clears it. `missing`: only if the account has none. */
+  | { op: "pref.set"; name: string; value: unknown; missing?: true }
   /** Adds the mailbox, or adds it again after it was removed: over what's kept of it, if anything. */
   | { op: "mailbox.add"; mailbox: MailboxRecord }
-  /** Changes the fields given (null takes one away) of a mailbox the account has. */
+  /**
+   * Changes the fields given (null takes one away) of a mailbox the account has. `missing`: only
+   * those it has none of.
+   */
   | {
       op: "mailbox.set";
       email: string;
       fields: { [K in keyof MailboxFields]?: MailboxFields[K] | null };
+      missing?: true;
     }
   | { op: "mailbox.remove"; email: string };
 
@@ -331,6 +335,7 @@ export function applyMutation(store: AgentStore, mutation: AgentMutation): void 
     }
     case "pref.set": {
       const key = prefKey(mutation.name);
+      if (mutation.missing && store.get(key) !== undefined) return;
       if (mutation.value === null && store.get(key) == null) return;
       store.set(key, mutation.value);
       return;
@@ -352,6 +357,7 @@ export function applyMutation(store: AgentStore, mutation: AgentMutation): void 
       const next: Record<string, unknown> = { ...before };
       for (const [field, value] of Object.entries(mutation.fields)) {
         if (field === "email" || field === "addedAt" || value === undefined) continue;
+        if (mutation.missing && field in next) continue;
         if (value === null) delete next[field];
         else next[field] = value;
       }

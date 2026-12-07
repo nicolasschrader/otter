@@ -772,6 +772,7 @@ const mutation = z.discriminatedUnion("op", [
     op: z.literal("pref.set"),
     name: z.string().regex(/^[a-zA-Z0-9:._-]{1,100}$/),
     value: z.unknown(),
+    missing: z.literal(true).optional(),
   }),
   z.object({
     op: z.literal("mailbox.add"),
@@ -786,6 +787,7 @@ const mutation = z.discriminatedUnion("op", [
     op: z.literal("mailbox.set"),
     email: mailbox,
     fields: z.object(removable(mailboxFields)).omit({ provider: true }),
+    missing: z.literal(true).optional(),
   }),
   z.object({ op: z.literal("mailbox.remove"), email: mailbox }),
 ]);

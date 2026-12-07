@@ -189,11 +189,11 @@ export function followPreferences(): Promise<void> {
         await writeKeybindings(keybindings);
         broadcast("keybindings:updated");
       }
-      // Only what the account still lacks: a choice made meanwhile went to it already.
-      await share(
-        Object.fromEntries(
-          Object.entries(missing).filter(([name]) => entry(prefKey(name)) === undefined),
-        ),
+      // Only what the account still lacks, here and at the relay: a choice made meanwhile wins.
+      await mutate(
+        Object.entries(missing)
+          .filter(([name]) => entry(prefKey(name)) === undefined)
+          .map(([name, value]) => ({ op: "pref.set", name, value, missing: true })),
       );
     })
     .catch((err: unknown) =>

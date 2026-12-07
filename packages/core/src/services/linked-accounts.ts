@@ -265,7 +265,15 @@ export function followMailboxes(removeLocal: (accountId: string) => Promise<void
       }
       if (changed) broadcast("gmail:accounts-changed");
       for (const account of missing) await accountAdded(account);
-      for (const account of granted) await accountEdited(account, ["services"]);
+      // Only while the account still has no grant for it: a sign-in elsewhere since knows better.
+      await mutate(
+        granted.map((account) => ({
+          op: "mailbox.set",
+          email: key(account.email),
+          fields: { services: account.services },
+          missing: true,
+        })),
+      );
     })
     .catch((err: unknown) =>
       logger.failure("linked-accounts", "Couldn't follow the account's mailboxes", err),

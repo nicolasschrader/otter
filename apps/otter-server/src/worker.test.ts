@@ -1531,6 +1531,25 @@ describe("agent sync", () => {
     expect(await refused({ op: "mailbox.remove", email: "not-an-address" })).toBe(400);
     expect(await refused({ op: "pref.set", name: "pref/../x", value: 1 })).toBe(400);
 
+    // Filling a gap never overwrites what another device set meanwhile.
+    await sync(token, [
+      { op: "pref.set", name: "otter:theme:dark", value: "default", missing: true },
+      { op: "pref.set", name: "otter:contrast", value: "more", missing: true },
+      {
+        op: "mailbox.set",
+        email: "me@fastmail.test",
+        fields: { customPicture: null, services: ["calendar"] },
+        missing: true,
+      },
+    ]);
+    const filled = await entries(token);
+    expect(filled["pref/otter:theme:dark"]).toBe("ocean");
+    expect(filled["pref/otter:contrast"]).toBe("more");
+    expect(filled["mailbox/me@fastmail.test"]).toMatchObject({
+      customPicture: picture,
+      services: ["calendar"],
+    });
+
     await sync(token, [{ op: "mailbox.remove", email: "me@fastmail.test" }]);
     expect((await entries(token))["mailbox/me@fastmail.test"]).toBeNull();
     // A device that kept it changes nothing; adding it again does.
