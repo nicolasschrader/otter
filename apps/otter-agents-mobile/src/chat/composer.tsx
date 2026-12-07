@@ -40,7 +40,7 @@ import { Button as MenuButton, Host, Menu, RNHostView } from "@expo/ui/swift-ui"
 import { accessibilityLabel, disabled } from "@expo/ui/swift-ui/modifiers";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import {
   use,
   useEffect,
@@ -54,6 +54,7 @@ import {
   Keyboard,
   Pressable,
   ScrollView,
+  StyleSheet,
   TextInput,
   useWindowDimensions,
   View,
@@ -61,6 +62,7 @@ import {
 import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 
 import { AgentAvatar } from "../agents/agent-avatar.tsx";
+import { measurePill, setAskMorphTarget, useAskMorph } from "../frame/ask-morph.tsx";
 import {
   pastedImage,
   cameraAvailable,
@@ -89,6 +91,9 @@ export function Composer({
   input: RefObject<ComponentRef<typeof TextInput> | null>;
 }) {
   const theme = useTheme();
+  const { focusComposer } = useLocalSearchParams<{ focusComposer?: string }>();
+  const morph = useAskMorph((s) => (s.morph?.chatId === chatId ? s.morph : null));
+  const pill = useRef<ComponentRef<typeof View>>(null);
   const { fontScale } = useWindowDimensions();
   const agent = useChatAgent(chatId);
   const agentId = agent.id ?? "";
@@ -106,8 +111,7 @@ export function Composer({
   const { open: panel, setHeight: setPanelHeight, setOpen: setPanel } = use(ComposerPanelContext);
   const [canPaste, setCanPaste] = useState(false);
   const panelFocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // A new chat opens ready to type; one with a conversation doesn't take the keyboard.
-  const [opensBlank] = useState(agent.blank && agent.convo?.loaded);
+  const [focusOnOpen] = useState(focusComposer !== "manual" && agent.blank && agent.convo?.loaded);
 
   // A queued message left in the composer would stay held: give it back on leaving the chat.
   useEffect(() => () => cancelQueuedEdit(chatId), [chatId]);
@@ -290,19 +294,23 @@ export function Composer({
         </Animated.View>
       ) : null}
       <GlassGroup spacing={8} style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={panel ? "Show keyboard" : "Attach and more"}
-          onPress={togglePanel}
-        >
-          <Glass
-            shape="circle"
-            interactive
-            style={{ width: SIZE, height: SIZE, alignItems: "center", justifyContent: "center" }}
+        {morph ? (
+          <View style={{ width: SIZE, height: SIZE }} />
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={panel ? "Show keyboard" : "Attach and more"}
+            onPress={togglePanel}
           >
-            <Icon name={panel ? "keyboard" : "plus"} size={panel ? 17 : 20} />
-          </Glass>
-        </Pressable>
+            <Glass
+              shape="circle"
+              interactive
+              style={{ width: SIZE, height: SIZE, alignItems: "center", justifyContent: "center" }}
+            >
+              <Icon name={panel ? "keyboard" : "plus"} size={panel ? 17 : 20} />
+            </Glass>
+          </Pressable>
+        )}
         <Glass
           shape={{ radius: 23 }}
           interactive
@@ -311,11 +319,36 @@ export function Composer({
             minHeight: SIZE,
             flexDirection: "row",
             alignItems: empty ? "center" : "flex-end",
+            opacity: morph ? 0 : 1,
           }}
         >
+          {morph ? (
+            <View
+              ref={pill}
+              collapsable={false}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+              onLayout={() => {
+                if (!pill.current) return;
+                measurePill(pill.current, (bounds) => {
+                  if (!bounds) return;
+                  const accepted = setAskMorphTarget(morph, {
+                    bounds,
+                    model: choosesModel
+                      ? { agent: agent.id ?? null, gatewayAgent: agent.gatewayAgent }
+                      : null,
+                  });
+                  if (accepted)
+                    requestAnimationFrame(() => {
+                      if (useAskMorph.getState().morph === morph) input.current?.focus();
+                    });
+                });
+              }}
+            />
+          ) : null}
           <TextInput
             ref={input}
-            autoFocus={opensBlank}
+            autoFocus={focusOnOpen}
             value={draft}
             onChangeText={type}
             onFocus={() => {
@@ -374,7 +407,9 @@ export function Composer({
             <View style={{ width: 12, height: SIZE }} />
           )}
         </Glass>
-        {running && !hasContent && !editing ? (
+        {morph ? (
+          <View style={{ width: SIZE, height: SIZE }} />
+        ) : running && !hasContent && !editing ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Stop agent"

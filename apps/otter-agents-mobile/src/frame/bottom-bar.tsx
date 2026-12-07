@@ -2,6 +2,7 @@ import { useAgentProviders } from "@otter/client/agents/agent-providers";
 import { scheduledSummary, useScheduledTasks } from "@otter/client/agents/agent-scheduled";
 import { unreadChats } from "@otter/client/agents/chat-list";
 import { useChats } from "@otter/client/agents/chat-store";
+import { useReduceMotion } from "@otter/ui-native/accessibility";
 import {
   DockPill,
   FLOATING_BAR_HEIGHT,
@@ -14,10 +15,12 @@ import { Text } from "@otter/ui-native/components/text";
 import { haptics } from "@otter/ui-native/haptics";
 import { useTheme } from "@otter/ui-native/theme";
 import { router } from "expo-router";
-import { Pressable } from "react-native";
+import { useRef, type ComponentRef } from "react";
+import { Pressable, View } from "react-native";
 
+import { measurePill, startAskMorph, useAskMorph } from "./ask-morph.tsx";
 import { showCard } from "./frame-store.ts";
-import { useAsk } from "./navigation.ts";
+import { openChat, useAsk } from "./navigation.ts";
 import { TABS, type Tab } from "./tabs.ts";
 
 export const TABS_HEIGHT = FLOATING_TABS_HEIGHT;
@@ -55,56 +58,87 @@ export function BottomBar({ tab, hidden }: { tab: Tab; hidden: boolean }) {
  */
 function AskBar() {
   const theme = useTheme();
-  const ask = useAsk();
   const state = useAgentProviders().data;
   const agent = state?.providers.find((p) => p.id === state.selected);
   const words = agent ? `Ask ${agent.name}` : "New chat";
+  const pill = useRef<ComponentRef<typeof View>>(null);
+  const measuring = useRef(false);
+  const reduceMotion = useReduceMotion();
+  const morphing = useAskMorph((s) => s.morph !== null);
+  const ask = useAsk((id) => {
+    if (measuring.current || useAskMorph.getState().morph) return;
+    if (reduceMotion || !pill.current) {
+      openChat(id);
+      return;
+    }
+    measuring.current = true;
+    measurePill(pill.current, (bounds) => {
+      measuring.current = false;
+      if (!bounds) {
+        openChat(id);
+        return;
+      }
+      startAskMorph(id, bounds, words);
+      // Give the overlay a frame to take over the pill before UIKit captures the outgoing screen.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => openChat(id, { morph: true }));
+      });
+    });
+  });
   return (
-    <DockPill>
-      <Pressable
-        onPress={ask}
-        onLongPress={() => {
-          haptics.impact();
-          showCard({ kind: "agents" });
-        }}
-        delayLongPress={400}
-        accessibilityRole="button"
-        accessibilityLabel={words}
-        accessibilityActions={[{ name: "activate" }, { name: "agent", label: "Choose agent" }]}
-        onAccessibilityAction={(event) =>
-          event.nativeEvent.actionName === "agent" ? showCard({ kind: "agents" }) : ask()
-        }
-        testID="New chat"
-        style={{ flex: 1, minHeight: 38, justifyContent: "center", paddingLeft: 14 }}
-      >
-        <Text size="base" color="mutedForeground" numberOfLines={1}>
-          {words}
-        </Text>
-      </Pressable>
-      <Pressable
-        onPress={ask}
-        onLongPress={() => {
-          haptics.impact();
-          showCard({ kind: "drafts" });
-        }}
-        delayLongPress={400}
-        accessibilityRole="button"
-        accessibilityLabel="Write a new chat"
-        accessibilityActions={[{ name: "activate" }, { name: "drafts", label: "Drafts" }]}
-        onAccessibilityAction={(event) =>
-          event.nativeEvent.actionName === "drafts" ? showCard({ kind: "drafts" }) : ask()
-        }
-        style={{
-          width: 38,
-          height: 38,
-          borderRadius: 19,
-          backgroundColor: theme.colors.foreground,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <Icon name="square.and.pencil" size={16} weight="semibold" color="canvas" />
-      </Pressable>
-    </DockPill>
+    <View
+      ref={pill}
+      collapsable={false}
+      accessibilityElementsHidden={morphing}
+      pointerEvents={morphing ? "none" : "auto"}
+      style={morphing ? { opacity: 0 } : undefined}
+    >
+      <DockPill>
+        <Pressable
+          onPress={ask}
+          onLongPress={() => {
+            haptics.impact();
+            showCard({ kind: "agents" });
+          }}
+          delayLongPress={400}
+          accessibilityRole="button"
+          accessibilityLabel={words}
+          accessibilityActions={[{ name: "activate" }, { name: "agent", label: "Choose agent" }]}
+          onAccessibilityAction={(event) =>
+            event.nativeEvent.actionName === "agent" ? showCard({ kind: "agents" }) : ask()
+          }
+          testID="New chat"
+          style={{ flex: 1, minHeight: 38, justifyContent: "center", paddingLeft: 14 }}
+        >
+          <Text size="base" color="mutedForeground" numberOfLines={1}>
+            {words}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={ask}
+          onLongPress={() => {
+            haptics.impact();
+            showCard({ kind: "drafts" });
+          }}
+          delayLongPress={400}
+          accessibilityRole="button"
+          accessibilityLabel="Write a new chat"
+          accessibilityActions={[{ name: "activate" }, { name: "drafts", label: "Drafts" }]}
+          onAccessibilityAction={(event) =>
+            event.nativeEvent.actionName === "drafts" ? showCard({ kind: "drafts" }) : ask()
+          }
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 19,
+            backgroundColor: theme.colors.foreground,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Icon name="square.and.pencil" size={16} weight="semibold" color="canvas" />
+        </Pressable>
+      </DockPill>
+    </View>
   );
 }

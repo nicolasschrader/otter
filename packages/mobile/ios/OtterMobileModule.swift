@@ -16,6 +16,12 @@ public class OtterMobileModule: Module {
 
     ExpoSwiftUI.ViewDefinition(MailTranslationView.self, name: "MailTranslationView", elements: [])
 
+    View(KeyboardDockView.self) {
+      Prop("clearance") { (view, clearance: Double) in
+        view.clearance = CGFloat(clearance)
+      }
+    }
+
     View(LiquidTabControlView.self) {
       Events("onSelect", "onLongPress")
       Prop("items") { (view, items: [LiquidTabItemRecord]) in
