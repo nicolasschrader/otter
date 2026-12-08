@@ -15,6 +15,7 @@ import { MENU_BAR_SHOWN, MENU_BAR_TICK } from "@otter/contracts";
 import { logger } from "../../logger.ts";
 import { getPreloadPath, getWindowUrl } from "../../windows/window-paths.ts";
 import type { MenuBar, MenuBarHost } from "../types.ts";
+import { addPopoverGlass } from "./glass.ts";
 import {
   msUntilNextMinute,
   popoverBounds,
@@ -23,6 +24,8 @@ import {
 } from "./menu-bar-layout.ts";
 
 const WIDTH = 300;
+/** Index's menu bar panel's corners (generalpursuit/index), as macOS 26's. */
+const RADIUS = 16;
 
 export function menuBar(host: MenuBarHost): MenuBar {
   // Held here: a tray icon that is garbage collected disappears.
@@ -63,6 +66,9 @@ export function menuBar(host: MenuBarHost): MenuBar {
       maximizable: false,
       fullscreenable: false,
       skipTaskbar: true,
+      // See-through, over the glass laid behind the page.
+      transparent: true,
+      backgroundColor: "#00000000",
       webPreferences: {
         preload: getPreloadPath(),
         contextIsolation: true,
@@ -72,6 +78,7 @@ export function menuBar(host: MenuBarHost): MenuBar {
         backgroundThrottling: false,
       },
     });
+    addPopoverGlass(created, RADIUS);
     host.prepareWindow(created);
     created.on("blur", () => {
       if (pinned || !created.isVisible()) return;

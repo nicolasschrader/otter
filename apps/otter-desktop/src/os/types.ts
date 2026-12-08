@@ -75,7 +75,7 @@ export interface MenuBarHost {
   openSettings(): void;
   /** Opens an event in the main window's Calendar. */
   openEvent(event: MenuBarEvent): void;
-  /** What app windows get: links open in the browser, the edit menu. */
+  /** What app windows get besides their glass: links open in the browser, the edit menu. */
   prepareWindow(win: BrowserWindow): void;
 }
 

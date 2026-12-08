@@ -1,12 +1,11 @@
 export type Rect = { x: number; y: number; width: number; height: number };
 
-const GAP = 4;
+const GAP = 6;
 
-/** Under the tray icon, centered on it, inside the work area of the display it is on. */
+/** Under the item, as a menu opens under its own: left edges together, on the item's display. */
 export function popoverBounds(tray: Rect, width: number, height: number, workArea: Rect): Rect {
   const y = Math.max(tray.y + tray.height, workArea.y) + GAP;
-  const centered = Math.round(tray.x + tray.width / 2 - width / 2);
-  const x = Math.max(workArea.x, Math.min(centered, workArea.x + workArea.width - width));
+  const x = Math.max(workArea.x, Math.min(Math.round(tray.x), workArea.x + workArea.width - width));
   const bottom = workArea.y + workArea.height - GAP;
   return { x, y, width, height: Math.max(1, Math.min(Math.round(height), bottom - y)) };
 }

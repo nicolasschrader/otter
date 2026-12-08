@@ -288,8 +288,12 @@ export function MenuBarView() {
 
   return (
     // The window shrinks a moment after its content: the surface fills it meanwhile. The
-    // sidebar's palette, as the month it draws has there.
-    <div data-app-sidebar="" className="min-h-screen bg-sidebar-surface text-sidebar-foreground">
+    // sidebar's palette, as the month it draws has there, painted over the Mac's glass as
+    // see-through as the window's frame and rounded with it.
+    <div
+      data-app-sidebar=""
+      className="min-h-screen overflow-hidden rounded-[16px] bg-frame text-sidebar-foreground"
+    >
       <div ref={rootRef} className="flex flex-col">
         <Tray events={soon} timerEnd={countdown.end} />
         {screen.kind === "event" && opened ? (

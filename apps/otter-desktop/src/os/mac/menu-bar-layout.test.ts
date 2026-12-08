@@ -10,10 +10,10 @@ import {
 const workArea = { x: 0, y: 24, width: 1440, height: 876 };
 
 describe("popoverBounds", () => {
-  it("centers the window under the icon, just below the menu bar", () => {
+  it("opens under the item as a menu does, left edges together, just below the menu bar", () => {
     expect(popoverBounds({ x: 1000, y: 0, width: 40, height: 24 }, 300, 400, workArea)).toEqual({
-      x: 870,
-      y: 28,
+      x: 1000,
+      y: 30,
       width: 300,
       height: 400,
     });
@@ -26,13 +26,13 @@ describe("popoverBounds", () => {
 
   it("shortens a window taller than the screen, keeping its top under the menu bar", () => {
     const bounds = popoverBounds({ x: 1000, y: 0, width: 40, height: 24 }, 300, 2000, workArea);
-    expect(bounds).toMatchObject({ y: 28, height: 868 });
+    expect(bounds).toMatchObject({ y: 30, height: 864 });
   });
 
   it("places the window on the display the icon is on", () => {
     const second = { x: 1440, y: -200, width: 1920, height: 1050 };
     const bounds = popoverBounds({ x: 3000, y: -230, width: 30, height: 30 }, 300, 400, second);
-    expect(bounds).toMatchObject({ x: 2865, y: -196 });
+    expect(bounds).toMatchObject({ x: 3000, y: -194 });
   });
 });
 
@@ -61,6 +61,6 @@ describe("shortcutAnchor", () => {
   it("opens the window at the menu bar's right end, on screen", () => {
     const display = { bounds: { x: 0, y: 0, width: 1440, height: 900 }, workArea };
     const bounds = popoverBounds(shortcutAnchor(display), 300, 400, workArea);
-    expect(bounds).toEqual({ x: 1140, y: 28, width: 300, height: 400 });
+    expect(bounds).toEqual({ x: 1140, y: 30, width: 300, height: 400 });
   });
 });

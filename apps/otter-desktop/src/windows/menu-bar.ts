@@ -13,7 +13,6 @@ export const menuBar =
     openEvent: async (event) =>
       (await focusMainWindow()).webContents.send("calendar:openEvent", event),
     prepareWindow(win) {
-      hostOS.prepareWindow(win);
       openLinksExternally(win);
       addContextMenu(win);
     },
