@@ -38,6 +38,7 @@ export function menuBar(host: MenuBarHost): MenuBar {
   let closesOnClick = false;
   let shortcut: string | null = null;
   let tick: NodeJS.Timeout | null = null;
+  let enabled = false;
 
   const sendTick = () => {
     if (win && !win.webContents.isDestroyed()) win.webContents.send(MENU_BAR_TICK);
@@ -92,8 +93,9 @@ export function menuBar(host: MenuBarHost): MenuBar {
         created.hide();
       }
     });
+    // Its page draws the item, so a window closed from elsewhere (File > Close) comes back.
     created.on("closed", () => {
-      if (win === created) win = null;
+      if (win === created) win = enabled ? createWindow() : null;
     });
     created.loadURL(`${getWindowUrl("index.html")}#/menubar`).catch((error: unknown) => {
       if (!created.isDestroyed()) logger.error("menuBar", "Failed to load the window", error);
@@ -127,17 +129,22 @@ export function menuBar(host: MenuBarHost): MenuBar {
     shortcutAnchor(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()));
   const toggle = () => (win?.isVisible() ? hide() : show(anchorNow()));
 
+  // A shortcut macOS won't give us leaves the one that works.
   function setShortcut(next: string | null): void {
     if (next === shortcut) return;
-    if (shortcut) globalShortcut.unregister(shortcut);
-    shortcut = null;
-    if (!next) return;
-    try {
-      if (globalShortcut.register(next, toggle)) shortcut = next;
-      else logger.warn("menuBar", "Shortcut is taken", { shortcut: next });
-    } catch (error) {
-      logger.warn("menuBar", "Shortcut not registered", { shortcut: next, error: String(error) });
+    if (next) {
+      try {
+        if (!globalShortcut.register(next, toggle)) {
+          logger.warn("menuBar", "Shortcut is taken", { shortcut: next });
+          return;
+        }
+      } catch (error) {
+        logger.warn("menuBar", "Shortcut not registered", { shortcut: next, error: String(error) });
+        return;
+      }
     }
+    if (shortcut) globalShortcut.unregister(shortcut);
+    shortcut = next;
   }
 
   function addTray(): Tray {
@@ -177,14 +184,14 @@ export function menuBar(host: MenuBarHost): MenuBar {
     tick = null;
     powerMonitor.off("resume", wake);
     powerMonitor.off("unlock-screen", wake);
-    win?.destroy();
+    const closing = win;
     win = null;
+    closing?.destroy();
     tray?.destroy();
     tray = null;
     pinned = false;
   }
 
-  let enabled = false;
   app.on("will-quit", disable);
 
   return {
