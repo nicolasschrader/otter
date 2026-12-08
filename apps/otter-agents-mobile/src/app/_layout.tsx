@@ -16,6 +16,7 @@ import { FullWindowOverlay } from "react-native-screens";
 import { DEV_TOOLS, coreStarted } from "../core.ts";
 import { useFollowNavigation } from "../frame/navigation.ts";
 import { Notices } from "../frame/notices.tsx";
+import { useFollowShortcuts } from "../frame/shortcuts.ts";
 import { useStackOptions } from "../frame/stack-options.ts";
 import { followColorScheme } from "@otter/mobile/settings/general";
 import { AgentNotificationDevice, useFollowAgentNotifications } from "../notifications/follow.ts";
@@ -74,6 +75,7 @@ function App() {
   const theme = useTheme();
   const account = useOtterAccount();
   useFollowAgentNotifications(account === null ? undefined : (account.user?.id ?? null));
+  useFollowShortcuts(Boolean(account?.user));
   const stack = useStackOptions();
   const base = theme.scheme === "dark" ? DarkTheme : DefaultTheme;
   if (!account) return <Starting />;

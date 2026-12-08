@@ -1,7 +1,8 @@
 // @ts-check
 // What decides whether a change needs a new build or ships as an update (scripts/agents-runtime.ts).
 // Expo's fingerprint leaves out what this app puts into its native project itself: the
-// notification extension (@bacons/apple-targets), the agents' marks the notifications plugin
+// notification extension (@bacons/apple-targets), the App Intents the shortcuts plugin adds to
+// the app's target, the agents' marks the notifications plugin
 // copies into the asset catalog, react-native-enriched-markdown's build flags, and the patches
 // pnpm applies to native packages.
 
@@ -25,6 +26,7 @@ module.exports = {
   ],
   extraSources: [
     { type: "dir", filePath: "targets", reasons: ["appleTargets"] },
+    { type: "dir", filePath: "shortcuts", reasons: ["appIntents"] },
     ...["AgentOpenClaw", "AgentHermes", "AgentVarys"].map((mark) => ({
       type: /** @type {const} */ ("dir"),
       filePath: `assets/${mark}.imageset`,
