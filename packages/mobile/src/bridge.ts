@@ -43,6 +43,7 @@ const FEATURES: BridgeFeatures = {
   phoneCalls: true,
   menuBar: false,
   windowGlass: false,
+  menuBarCalendar: false,
 };
 
 const THEME_SOURCE_KEY = "otter:theme-source";

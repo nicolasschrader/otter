@@ -17,6 +17,7 @@ import {
   type WeekStart,
 } from "../calendar/preferences";
 import { features } from "../features";
+import { MenuBarSection } from "./menu-bar-section";
 import { searchableSetting } from "./settings-search";
 import {
   SettingsSelect,
@@ -231,6 +232,8 @@ export function CalendarPane() {
         {features.menuBar ? <MenuBarHoursRow /> : null}
       </SettingsSection>
       <ConferencingSection meetingsByDefault={prefs.meetingsByDefault} off={prefs.off} />
+
+      {features.menuBarCalendar ? <MenuBarSection prefs={prefs} /> : null}
     </SettingsPageContainer>
   );
 }

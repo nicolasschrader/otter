@@ -236,3 +236,14 @@ export async function focusMainWindow(): Promise<BrowserWindow> {
   app.focus({ steal: true });
   return win;
 }
+
+/** Takes the main window to a place: a same-document navigation, so the page isn't reloaded. */
+export async function showPlace(href: string): Promise<void> {
+  const win = await focusMainWindow();
+  const url = new URL(win.webContents.getURL());
+  url.hash = href;
+  if (url.toString() === win.webContents.getURL()) return;
+  await win.loadURL(url.toString()).catch((error: unknown) => {
+    if (!win.isDestroyed()) logger.error("main", "Failed to show a place", error);
+  });
+}

@@ -5,6 +5,7 @@ import { agentNotifications } from "./agent-notifications.ts";
 import { addWindowGlass } from "./glass.ts";
 import { listMailApps, setDefaultMailApp } from "./mail-apps.ts";
 import { menuBar } from "./menu-bar.ts";
+import { menuBarCalendar } from "./menu-bar-calendar.ts";
 import { macTerminals } from "./terminals.ts";
 
 const TOPBAR_HEIGHT = 42;
@@ -71,6 +72,8 @@ export const macOS: HostOS = {
 
   setLaunchAtLogin: (enabled) => app.setLoginItemSettings({ openAtLogin: enabled }),
   setBadge: (count) => app.dock?.setBadge(count > 0 ? String(count) : ""),
+
+  menuBarCalendar,
 
   mailApps: { list: listMailApps, setDefault: setDefaultMailApp },
   terminals: macTerminals,

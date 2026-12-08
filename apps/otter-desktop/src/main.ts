@@ -27,6 +27,7 @@ import {
   focusedAppWindow,
   getMainWindow,
 } from "./windows/main-window.ts";
+import { menuBar } from "./windows/menu-bar.ts";
 import { handleRendererProtocol, registerRendererScheme } from "./windows/window-paths.ts";
 
 configureAppPaths();
@@ -346,6 +347,10 @@ void app.whenReady().then(async () => {
   setDockBadgeEnabled(startupSettings.dockBadgeEnabled);
   setMenuBarHours(startupSettings.calendarMenuBarHours);
   setMenuBarEnabled(startupSettings.calendarMenuBar);
+  menuBar?.configure({
+    enabled: startupSettings.menuBarCalendar,
+    shortcut: startupSettings.menuBarShortcut,
+  });
   void invokeBackend("errorReports:config").then((config) =>
     followErrorReportsConfig(config as ErrorReportsConfig),
   );

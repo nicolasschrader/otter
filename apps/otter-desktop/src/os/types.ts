@@ -4,6 +4,7 @@ import type {
   MenuItemConstructorOptions,
 } from "electron";
 
+import type { MenuBarTray } from "@otter/contracts";
 import type { Translator } from "@otter/core";
 
 export type MailApp = { id: string; name: string; path: string };
@@ -70,6 +71,28 @@ export interface HostOS {
     show(title: string, menu: MenuItemConstructorOptions[] | null): void;
     hide(): void;
   };
+  /** The calendar in the menu bar: a tray icon and the small window under it. */
+  menuBarCalendar?(host: MenuBarHost): MenuBar;
+}
+
+/** What the menu bar asks of the rest of the app. */
+export interface MenuBarHost {
+  openApp(): void;
+  openCalendarSettings(): void;
+  /** Shows a place (a hash route) in the main window. */
+  openPlace(href: string): void;
+  /** What app windows get: the theme's background, links open in the browser, the edit menu. */
+  prepareWindow(win: BrowserWindow): void;
+}
+
+export interface MenuBar {
+  /** Shows or removes it; off destroys the icon and the window. */
+  configure(settings: { enabled: boolean; shortcut: string | null }): void;
+  setTray(tray: MenuBarTray): void;
+  setHeight(height: number): void;
+  setPinned(pinned: boolean): void;
+  hide(): void;
+  openInApp(href: string): void;
 }
 
 export interface AgentNotifications {

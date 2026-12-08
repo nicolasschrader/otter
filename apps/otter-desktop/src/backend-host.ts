@@ -31,6 +31,7 @@ import { openMeeting, setMenuBarEnabled, setMenuBarHours, setUpcomingEvents } fr
 import { hostOS } from "./os/index.ts";
 import { setPendingOpenMessage } from "./services/open-message-target.ts";
 import { focusMainWindow, getMainWindow } from "./windows/main-window.ts";
+import { menuBar } from "./windows/menu-bar.ts";
 
 let backend: UtilityProcess | null = null;
 let stopping = false;
@@ -440,6 +441,9 @@ function applySettings(settings: AppSettings, patch: Partial<AppSettings>): void
   }
   if (patch.calendarMenuBar !== undefined) setMenuBarEnabled(settings.calendarMenuBar);
   if (patch.calendarMenuBarHours !== undefined) setMenuBarHours(settings.calendarMenuBarHours);
+  if (patch.menuBarCalendar !== undefined || patch.menuBarShortcut !== undefined) {
+    menuBar?.configure({ enabled: settings.menuBarCalendar, shortcut: settings.menuBarShortcut });
+  }
 }
 
 const MIME_BY_EXT: Record<string, string> = {

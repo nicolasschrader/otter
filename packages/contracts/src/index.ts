@@ -1,6 +1,7 @@
 export * from "./connections.ts";
 export * from "./google.ts";
 export * from "./mail.ts";
+export * from "./menu-bar.ts";
 export * from "./meetings.ts";
 export * from "./upcoming.ts";
 export * from "./microsoft.ts";
@@ -72,6 +73,8 @@ export interface BridgeFeatures {
    * the frame is painted over it as see-through as the Glass opacity setting.
    */
   windowGlass: boolean;
+  /** The calendar in the menu bar: the date beside the clock, a month and agenda under it. */
+  menuBarCalendar: boolean;
 }
 
 export interface DesktopBridge {

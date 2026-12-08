@@ -122,7 +122,7 @@ function KeyChips({ value }: { value: string }) {
 
 const SEQUENCE_WINDOW_MS = 1000;
 
-function KeyControl({
+export function KeyControl({
   value,
   recording,
   onRecordingChange,

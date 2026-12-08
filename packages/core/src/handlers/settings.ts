@@ -80,6 +80,19 @@ export function registerSettingsHandlers(): void {
         }
         patch.dockBadgeEnabled = p.dockBadgeEnabled;
       }
+      if (p?.menuBarCalendar !== undefined) {
+        if (typeof p.menuBarCalendar !== "boolean") {
+          throw new Error('Invalid parameter: "menuBarCalendar" must be a boolean.');
+        }
+        patch.menuBarCalendar = p.menuBarCalendar;
+      }
+      if (p?.menuBarShortcut !== undefined) {
+        const shortcut = p.menuBarShortcut;
+        if (shortcut !== null && (typeof shortcut !== "string" || !shortcut.trim())) {
+          throw new Error('Invalid parameter: "menuBarShortcut" must be a shortcut or null.');
+        }
+        patch.menuBarShortcut = shortcut;
+      }
       if (p?.errorReports !== undefined) {
         if (typeof p.errorReports !== "boolean") {
           throw new Error('Invalid parameter: "errorReports" must be a boolean.');

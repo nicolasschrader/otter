@@ -14,6 +14,10 @@ export type AppSettings = {
   calendarMenuBarHours: number;
   launchAtLogin: boolean;
   dockBadgeEnabled: boolean;
+  /** The calendar in the menu bar (Mac). */
+  menuBarCalendar: boolean;
+  /** Opens and closes it from any app: an Electron accelerator ("Alt+Command+C"), or null for none. */
+  menuBarShortcut: string | null;
   /** Languages the user reads (BCP-47 codes, first = where translations go).
       Empty until set: the renderer then falls back to the system languages. */
   readLanguages: string[];
@@ -32,6 +36,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   calendarMenuBarHours: 12,
   launchAtLogin: true,
   dockBadgeEnabled: false,
+  menuBarCalendar: false,
+  menuBarShortcut: null,
   readLanguages: [],
   autoTranslate: false,
   errorReports: true,
