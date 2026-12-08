@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { msUntilNextMinute, popoverBounds, pressCloses } from "./menu-bar-layout.ts";
+import {
+  msUntilNextMinute,
+  popoverBounds,
+  pressCloses,
+  shortcutAnchor,
+} from "./menu-bar-layout.ts";
 
 const workArea = { x: 0, y: 24, width: 1440, height: 876 };
 
@@ -49,5 +54,13 @@ describe("msUntilNextMinute", () => {
   it("waits for the next minute boundary", () => {
     expect(msUntilNextMinute(Date.UTC(2026, 10, 30, 9, 41, 15, 500))).toBe(44_500);
     expect(msUntilNextMinute(Date.UTC(2026, 10, 30, 9, 41))).toBe(60_000);
+  });
+});
+
+describe("shortcutAnchor", () => {
+  it("opens the window at the menu bar's right end, on screen", () => {
+    const display = { bounds: { x: 0, y: 0, width: 1440, height: 900 }, workArea };
+    const bounds = popoverBounds(shortcutAnchor(display), 300, 400, workArea);
+    expect(bounds).toEqual({ x: 1140, y: 28, width: 300, height: 400 });
   });
 });

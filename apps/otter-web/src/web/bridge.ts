@@ -337,7 +337,6 @@ export const webBridge: DesktopBridge = {
     phoneCalls: /mac/i.test(navigator.platform),
     menuBar: false,
     windowGlass: false,
-    menuBarCalendar: false,
   },
   invoke,
   on(channel, listener) {

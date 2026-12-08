@@ -2,7 +2,7 @@ import { ipcMain } from "electron";
 
 import {
   MENU_BAR_HIDE,
-  MENU_BAR_OPEN_IN_APP,
+  MENU_BAR_OPEN_EVENT,
   MENU_BAR_SET_HEIGHT,
   MENU_BAR_SET_PINNED,
   MENU_BAR_SET_TRAY,
@@ -38,8 +38,19 @@ export function registerMenuBarHandlers(): void {
 
   ipcMain.handle(MENU_BAR_HIDE, () => bar.hide());
 
-  ipcMain.handle(MENU_BAR_OPEN_IN_APP, (_event, params: unknown) => {
-    const href = (params as { href?: unknown } | undefined)?.href;
-    if (typeof href === "string" && href.startsWith("/")) bar.openInApp(href);
+  ipcMain.handle(MENU_BAR_OPEN_EVENT, (_event, params: unknown) => {
+    const p = params as Record<string, unknown> | undefined;
+    if (
+      typeof p?.accountId === "string" &&
+      typeof p.calendarId === "string" &&
+      typeof p.id === "string" &&
+      typeof p.startMs === "number"
+    )
+      bar.openEvent({
+        accountId: p.accountId,
+        calendarId: p.calendarId,
+        id: p.id,
+        startMs: p.startMs,
+      });
   });
 }

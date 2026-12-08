@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import {
   MENU_BAR_HIDE,
-  MENU_BAR_OPEN_IN_APP,
+  MENU_BAR_OPEN_EVENT,
   MENU_BAR_SET_HEIGHT,
   MENU_BAR_SET_PINNED,
   MENU_BAR_SHOWN,
@@ -31,7 +31,8 @@ import {
 } from "../calendar/api";
 import { AgendaEvent, dayTitle } from "../calendar/agenda";
 import { MonthDays, MonthStep } from "../calendar/calendar-sidebar";
-import { calendarHref, legible } from "../calendar/calendar-view";
+import { appApi } from "../app-api";
+import { legible } from "../calendar/calendar-view";
 import { defaultCalendarOf, useCalendars } from "../calendar/calendars";
 import {
   DAY,
@@ -121,9 +122,13 @@ export function MenuBarView() {
     return { day, events: agenda.filter((e) => e.startMs < to && e.endMs > from) };
   }).filter((d) => d.events.length);
 
-  // The tray's meeting dot is about now, whatever day is picked.
+  // The item's next meeting and dot are about now, whatever day is picked, and your own calendars
+  // only: someone else's shared one, or a subscription, isn't yours to attend.
   const today = startOfDay(now).getTime();
-  const soon = (useCalendarEvents(refs, today, today + 2 * DAY).data?.events ?? []).filter(keep);
+  const own = new Set(visible.filter((c) => c.info.owned).map((c) => c.key));
+  const soon = (useCalendarEvents(refs, today, today + 2 * DAY).data?.events ?? []).filter(
+    (e) => keep(e) && own.has(calendarKey(e)),
+  );
 
   const writable = visible.filter((c) => c.info.writable);
   const target = defaultCalendarOf(writable, prefs.defaultCalendar);
@@ -178,7 +183,10 @@ export function MenuBarView() {
       kind: "event",
       ref: { accountId: event.accountId, calendarId: event.calendarId, id: event.id },
     });
-  const openSettings = () => tellMain(MENU_BAR_OPEN_IN_APP, { href: "/settings/calendar" });
+  const openSettings = () => {
+    tellMain(MENU_BAR_HIDE);
+    void appApi.openSettings({ pane: "calendar" });
+  };
 
   useEffect(
     () =>
@@ -292,8 +300,11 @@ export function MenuBarView() {
             calendar={calendarOf(opened)}
             onBack={back}
             onOpenInApp={() =>
-              tellMain(MENU_BAR_OPEN_IN_APP, {
-                href: calendarHref(new Date(opened.startMs), opened),
+              tellMain(MENU_BAR_OPEN_EVENT, {
+                accountId: opened.accountId,
+                calendarId: opened.calendarId,
+                id: opened.id,
+                startMs: opened.startMs,
               })
             }
             onDelete={(notify) => {
@@ -342,7 +353,7 @@ export function MenuBarView() {
               <MonthDays
                 month={month}
                 firstWeekday={firstWeekday}
-                weekNumbers={prefs.menuBarWeekNumbers}
+                weekNumbers={prefs.showWeekNumbers}
                 selected={selected}
                 onPick={select}
                 dots={(day) => dots.get(dayKey(day)) ?? []}

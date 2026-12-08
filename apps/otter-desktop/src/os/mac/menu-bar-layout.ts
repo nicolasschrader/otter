@@ -23,16 +23,13 @@ export function msUntilNextMinute(now: number): number {
   return 60_000 - (now % 60_000);
 }
 
-/** A 16pt calendar outline at 2x (BGRA, black on clear), shown until the window draws the icon. */
-export function placeholderIcon(): { bitmap: Buffer; size: number } {
-  const size = 32;
-  const bitmap = Buffer.alloc(size * size * 4);
-  for (let y = 2; y < 30; y++) {
-    for (let x = 3; x < 29; x++) {
-      const edge = x < 5 || x >= 27 || y < 4 || y >= 28;
-      const header = y < 10;
-      if (edge || header) bitmap[(y * size + x) * 4 + 3] = 255;
-    }
-  }
-  return { bitmap, size };
+/** Where the window opens from a shortcut with no item to open under: the menu bar's right end. */
+export function shortcutAnchor(display: { bounds: Rect; workArea: Rect }): Rect {
+  const { bounds, workArea } = display;
+  return {
+    x: bounds.x + bounds.width - GAP,
+    y: bounds.y,
+    width: 0,
+    height: Math.max(0, workArea.y - bounds.y),
+  };
 }

@@ -1,16 +1,17 @@
 import { hostOS } from "../os/index.ts";
 import { addContextMenu } from "./context-menu.ts";
-import { focusMainWindow, openLinksExternally, showPlace } from "./main-window.ts";
+import { focusMainWindow, openLinksExternally } from "./main-window.ts";
 import { setSettingsTarget } from "./settings-window.ts";
 
 export const menuBar =
-  hostOS.menuBarCalendar?.({
+  hostOS.menuBar?.({
     openApp: () => void focusMainWindow(),
-    openCalendarSettings: async () => {
-      setSettingsTarget({ pane: "calendar" });
+    openSettings: async () => {
+      setSettingsTarget({ pane: "general" });
       (await focusMainWindow()).webContents.send("settings:open");
     },
-    openPlace: (href) => void showPlace(href),
+    openEvent: async (event) =>
+      (await focusMainWindow()).webContents.send("calendar:openEvent", event),
     prepareWindow(win) {
       hostOS.prepareWindow(win);
       openLinksExternally(win);

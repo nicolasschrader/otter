@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { DEFAULT_SETTINGS, type AppSettings } from "@otter/contracts";
-import { ipc } from "@otter/client/bridge";
+import { DEFAULT_SETTINGS } from "@otter/contracts";
+import { mailApi, type SyncSettings } from "@otter/client/mail/api";
 import { Button } from "@otter/ui/components/button";
 import { DraftInput } from "@otter/ui/components/input";
 import { Switch } from "@otter/ui/components/switch";
@@ -23,13 +23,18 @@ import { formatClock } from "../menubar/clock-format";
 import { KeyControl } from "./keybindings-pane";
 import { searchableSetting } from "./settings-search";
 
-type MenuBarSettings = Pick<AppSettings, "menuBarCalendar" | "menuBarShortcut">;
+type MenuBarSettings = Pick<SyncSettings, "menuBar" | "menuBarShortcut">;
 
 const ICON_OPTIONS: { value: MenuBarIcon; label: string }[] = [
+  { value: "none", label: "None" },
   { value: "outline", label: "Outline" },
   { value: "filled", label: "Filled" },
-  { value: "none", label: "None" },
 ];
+
+const HOUR_OPTIONS = [1, 3, 6, 12, 24].map((hours) => ({
+  value: String(hours),
+  label: hours === 1 ? "1 hour" : `${hours} hours`,
+}));
 
 const DAY_OPTIONS = Array.from({ length: 10 }, (_, days) => ({
   value: String(days),
@@ -38,16 +43,16 @@ const DAY_OPTIONS = Array.from({ length: 10 }, (_, days) => ({
 
 const CLOCK_PRESETS = ["EEE d MMM HH:mm", "HH:mm", "h:mm a", "EEE h:mm a", "'Week' w"];
 
-/** Main's own settings (the tray, its shortcut), read and saved as Settings → General's are. */
-function useMenuBarSettings() {
+/** Main's own settings (the item, its shortcut), read and saved as Settings → General's are. */
+export function useMenuBarSettings() {
   const [settings, setSettings] = useState<MenuBarSettings | null>(null);
   useEffect(() => {
     let active = true;
     const load = () =>
-      void ipc<AppSettings>("settings:get")
+      void mailApi
+        .getSyncSettings()
         .then((s) => {
-          if (active)
-            setSettings({ menuBarCalendar: s.menuBarCalendar, menuBarShortcut: s.menuBarShortcut });
+          if (active) setSettings({ menuBar: s.menuBar, menuBarShortcut: s.menuBarShortcut });
         })
         .catch(() => {});
     load();
@@ -60,7 +65,7 @@ function useMenuBarSettings() {
   const update = (patch: Partial<MenuBarSettings>) => {
     const before = settings;
     setSettings((s) => (s ? { ...s, ...patch } : s));
-    void ipc("settings:set", patch).catch((error: unknown) => {
+    void mailApi.setSyncSettings(patch).catch((error: unknown) => {
       setSettings(before);
       toast.error(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
     });
@@ -111,36 +116,84 @@ function ShortcutControl({
   );
 }
 
-export function MenuBarSection({ prefs }: { prefs: CalendarPreferences }) {
+/** Settings → General: Otter's item in the menu bar, whatever its modules put there. */
+export function MenuBarSection() {
   const { settings, update } = useMenuBarSettings();
+  return (
+    <SettingsSection title="Menu bar">
+      <SettingsRow
+        {...searchableSetting("menu-bar")}
+        resetAction={
+          settings && settings.menuBar !== DEFAULT_SETTINGS.menuBar ? (
+            <SettingsResetButton
+              label="menu bar"
+              onClick={() => update({ menuBar: DEFAULT_SETTINGS.menuBar })}
+            />
+          ) : null
+        }
+        description="Otter at the top of your screen: your next meeting, and a click for the month and what's coming up. Settings → Calendar chooses what it shows."
+        control={
+          <Switch
+            checked={settings?.menuBar ?? false}
+            disabled={!settings}
+            onCheckedChange={(checked) => update({ menuBar: checked })}
+            aria-label="Show Otter in the menu bar"
+          />
+        }
+      />
+      {settings?.menuBar ? (
+        <SettingsRow
+          {...searchableSetting("menu-bar-shortcut")}
+          description="Opens and closes the menu bar's window from any app."
+          control={
+            <ShortcutControl
+              value={settings.menuBarShortcut}
+              onChange={(menuBarShortcut) => update({ menuBarShortcut })}
+            />
+          }
+        />
+      ) : null}
+    </SettingsSection>
+  );
+}
+
+/** Settings → Calendar: what the calendar shows in the menu bar, while it's on in General. */
+export function CalendarMenuBarSection({ prefs }: { prefs: CalendarPreferences }) {
   const now = useNow();
   const clock = prefs.menuBarClock;
   return (
     <SettingsSection title="Menu bar">
       <SettingsRow
-        {...searchableSetting("menu-bar-calendar")}
-        resetAction={
-          settings && settings.menuBarCalendar !== DEFAULT_SETTINGS.menuBarCalendar ? (
-            <SettingsResetButton
-              label="menu bar calendar"
-              onClick={() => update({ menuBarCalendar: DEFAULT_SETTINGS.menuBarCalendar })}
-            />
-          ) : null
-        }
-        description="Today's date at the top of your screen. Click it for the month and what's coming up."
+        {...searchableSetting("menu-bar-next-meeting")}
+        resetAction={reset(prefs, "menuBarNextMeeting", "next meeting")}
+        description="Your next meeting and how long until it starts, or how long is left of it."
         control={
           <Switch
-            checked={settings?.menuBarCalendar ?? false}
-            disabled={!settings}
-            onCheckedChange={(checked) => update({ menuBarCalendar: checked })}
-            aria-label="Show calendar in menu bar"
+            checked={prefs.menuBarNextMeeting}
+            onCheckedChange={(checked) => setCalendarPreference("menuBarNextMeeting", checked)}
+            aria-label="Next meeting"
           />
         }
       />
+      {prefs.menuBarNextMeeting ? (
+        <SettingsRow
+          {...searchableSetting("menu-bar-meeting-hours")}
+          resetAction={reset(prefs, "menuBarMeetingHours", "next meeting hours")}
+          description="Otherwise the menu bar keeps its room: the meeting shows once it's this near, and while it's on."
+          control={
+            <SettingsSelect
+              value={String(prefs.menuBarMeetingHours)}
+              onValueChange={(v) => setCalendarPreference("menuBarMeetingHours", Number(v))}
+              options={HOUR_OPTIONS}
+              ariaLabel="Show when the next meeting is within"
+            />
+          }
+        />
+      ) : null}
       <SettingsRow
         {...searchableSetting("menu-bar-icon")}
-        resetAction={reset(prefs, "menuBarIcon", "menu bar icon")}
-        description="The day's number in a square, outlined or filled."
+        resetAction={reset(prefs, "menuBarIcon", "date icon")}
+        description="Today's date in a square, outlined or filled. With none, the item shows only while there's something to say."
         control={
           <SettingsSelect
             value={prefs.menuBarIcon}
@@ -221,6 +274,7 @@ export function MenuBarSection({ prefs }: { prefs: CalendarPreferences }) {
         control={
           <Switch
             checked={prefs.menuBarMeetingDot}
+            disabled={prefs.menuBarIcon === "none"}
             onCheckedChange={(checked) => setCalendarPreference("menuBarMeetingDot", checked)}
             aria-label="Meeting dot"
           />
@@ -240,18 +294,6 @@ export function MenuBarSection({ prefs }: { prefs: CalendarPreferences }) {
         }
       />
       <SettingsRow
-        {...searchableSetting("menu-bar-week-numbers")}
-        resetAction={reset(prefs, "menuBarWeekNumbers", "week numbers")}
-        description="Each week's number beside it in the month."
-        control={
-          <Switch
-            checked={prefs.menuBarWeekNumbers}
-            onCheckedChange={(checked) => setCalendarPreference("menuBarWeekNumbers", checked)}
-            aria-label="Week numbers"
-          />
-        }
-      />
-      <SettingsRow
         {...searchableSetting("menu-bar-chime")}
         resetAction={reset(prefs, "menuBarChime", "hourly chime")}
         description="A soft sound at the start of every hour."
@@ -260,16 +302,6 @@ export function MenuBarSection({ prefs }: { prefs: CalendarPreferences }) {
             checked={prefs.menuBarChime}
             onCheckedChange={(checked) => setCalendarPreference("menuBarChime", checked)}
             aria-label="Hourly chime"
-          />
-        }
-      />
-      <SettingsRow
-        {...searchableSetting("menu-bar-shortcut")}
-        description="Opens and closes the menu bar calendar from any app."
-        control={
-          <ShortcutControl
-            value={settings?.menuBarShortcut ?? null}
-            onChange={(menuBarShortcut) => update({ menuBarShortcut })}
           />
         }
       />

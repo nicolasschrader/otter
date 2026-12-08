@@ -20,7 +20,6 @@ const mac: BridgeFeatures = {
   phoneCalls: true,
   menuBar: true,
   windowGlass: true,
-  menuBarCalendar: true,
 };
 
 const linux: BridgeFeatures = {
@@ -32,7 +31,6 @@ const linux: BridgeFeatures = {
   phoneCalls: false,
   menuBar: false,
   windowGlass: false,
-  menuBarCalendar: false,
 };
 
 export function featuresFor(platform: NodeJS.Platform): BridgeFeatures {

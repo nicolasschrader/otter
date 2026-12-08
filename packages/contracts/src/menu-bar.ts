@@ -1,9 +1,9 @@
 /**
- * The menu bar calendar (Mac): main owns the tray icon and the small window under it;
- * that window (the `/menubar` route) draws the icon and says what the tray shows.
+ * Otter in the Mac's menu bar: main owns the item and the small window under it; that window
+ * (the `/menubar` route) draws the item and says what it shows.
  */
 
-/** Renderer → main: what the tray shows. */
+/** Renderer → main: what the item shows; no image and no title remove it. */
 export const MENU_BAR_SET_TRAY = "menuBar:setTray";
 export type MenuBarTray = {
   /** A PNG data URL drawn at 2x for an 18pt-high template image, or null for no icon. */
@@ -25,9 +25,9 @@ export type MenuBarPinned = { pinned: boolean };
 /** Renderer → main: close the window (Escape). */
 export const MENU_BAR_HIDE = "menuBar:hide";
 
-/** Renderer → main: show this place (a hash route, "/calendar/day?date=…") in the main window. */
-export const MENU_BAR_OPEN_IN_APP = "menuBar:openInApp";
-export type MenuBarOpenInApp = { href: string };
+/** Renderer → main: open this event in the main window's Calendar (as `calendar:openEvent`). */
+export const MENU_BAR_OPEN_EVENT = "menuBar:openEvent";
+export type MenuBarEvent = { accountId: string; calendarId: string; id: string; startMs: number };
 
 /** Main → renderer: the window was just shown (it opens on today, unless a new event is being written). */
 export const MENU_BAR_SHOWN = "menuBar:shown";

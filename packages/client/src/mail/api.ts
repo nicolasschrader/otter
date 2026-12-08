@@ -171,10 +171,10 @@ export type SyncSettings = {
   notificationsMode: NotificationsMode;
   agentNotificationsMode: AgentNotificationsMode;
   calendarReminders: boolean;
-  calendarMenuBar: boolean;
-  calendarMenuBarHours: number;
   launchAtLogin: boolean;
   dockBadgeEnabled: boolean;
+  menuBar: boolean;
+  menuBarShortcut: string | null;
   errorReports: boolean;
   usageAnalytics: boolean | null;
 };

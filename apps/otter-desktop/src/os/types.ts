@@ -4,7 +4,7 @@ import type {
   MenuItemConstructorOptions,
 } from "electron";
 
-import type { MenuBarTray } from "@otter/contracts";
+import type { MenuBarEvent, MenuBarTray } from "@otter/contracts";
 import type { Translator } from "@otter/core";
 
 export type MailApp = { id: string; name: string; path: string };
@@ -65,34 +65,28 @@ export interface HostOS {
   /** Agents' notifications with the agent's picture in place of the app's, where the build can. */
   agentNotifications?(): AgentNotifications | null;
 
-  /** The next meeting in the menu bar, and the day's events in its menu (macOS). */
-  menuBar?: {
-    /** `menu`: null keeps the one shown. */
-    show(title: string, menu: MenuItemConstructorOptions[] | null): void;
-    hide(): void;
-  };
-  /** The calendar in the menu bar: a tray icon and the small window under it. */
-  menuBarCalendar?(host: MenuBarHost): MenuBar;
+  /** Otter's item in the menu bar (macOS) and the small window under it. */
+  menuBar?(host: MenuBarHost): MenuBar;
 }
 
 /** What the menu bar asks of the rest of the app. */
 export interface MenuBarHost {
   openApp(): void;
-  openCalendarSettings(): void;
-  /** Shows a place (a hash route) in the main window. */
-  openPlace(href: string): void;
-  /** What app windows get: the theme's background, links open in the browser, the edit menu. */
+  openSettings(): void;
+  /** Opens an event in the main window's Calendar. */
+  openEvent(event: MenuBarEvent): void;
+  /** What app windows get: links open in the browser, the edit menu. */
   prepareWindow(win: BrowserWindow): void;
 }
 
 export interface MenuBar {
-  /** Shows or removes it; off destroys the icon and the window. */
+  /** Off destroys the item and the window; on, the window says what the item shows. */
   configure(settings: { enabled: boolean; shortcut: string | null }): void;
   setTray(tray: MenuBarTray): void;
   setHeight(height: number): void;
   setPinned(pinned: boolean): void;
   hide(): void;
-  openInApp(href: string): void;
+  openEvent(event: MenuBarEvent): void;
 }
 
 export interface AgentNotifications {

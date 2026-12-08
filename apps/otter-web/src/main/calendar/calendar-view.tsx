@@ -1,5 +1,4 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { useRouter, useRouterState } from "@tanstack/react-router";
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useLatest } from "@otter/client/use-latest";
 import { AllowAccessButton } from "../mail/allow-access";
@@ -22,7 +21,6 @@ import { useCalendar } from "./calendar-store";
 import { useCalendarPreferences } from "./preferences";
 import {
   addDays,
-  dayKey,
   monthTitle,
   sameDay,
   startOfDay,
@@ -116,38 +114,6 @@ export function legible(hex: string): string {
   return luminance < 0.12 ? `color-mix(in srgb, ${hex} 45%, var(--color-foreground))` : hex;
 }
 
-/** The Calendar's day view on a day, and an event opened on it: where another window sends the main one. */
-export function calendarHref(
-  day: Date,
-  event?: { accountId: string; calendarId: string; id: string },
-): string {
-  const search = new URLSearchParams({ date: dayKey(day) });
-  if (event) {
-    search.set("account", event.accountId);
-    search.set("calendar", event.calendarId);
-    search.set("event", event.id);
-  }
-  return `/calendar/day?${search}`;
-}
-
-/** Opens what calendarHref names, then takes it off the address. */
-function useOpenedPlace() {
-  const router = useRouter();
-  const { pathname, search } = useRouterState({ select: (s) => s.location });
-  const { date, account, calendar, event } = search as Record<string, unknown>;
-  useEffect(() => {
-    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-    const [y, m, d] = date.split("-").map(Number);
-    const day = new Date(y!, m! - 1, d);
-    if (typeof account === "string" && typeof calendar === "string" && typeof event === "string")
-      useCalendar
-        .getState()
-        .show({ accountId: account, calendarId: calendar, id: event, startMs: day.getTime() });
-    else useCalendar.getState().goTo(day);
-    router.history.replace(pathname);
-  }, [router, pathname, date, account, calendar, event]);
-}
-
 function AllowCalendarAccess({ accounts }: { accounts: MailAccount[] }) {
   const names = accounts.map(getAccountDisplayName);
   return (
@@ -190,7 +156,6 @@ export function CalendarView({
   const actions = useCalendarActions();
   const bodyRef = useRef<HTMLDivElement>(null);
   useSyncWhileShown();
-  useOpenedPlace();
 
   const {
     weekStart: weekStartPref,

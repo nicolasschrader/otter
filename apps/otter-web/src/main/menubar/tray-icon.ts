@@ -36,16 +36,15 @@ export function iconText(now: Date, month: boolean, weekday: boolean): string {
  * (the number knocked out), and a dot at its corner while a meeting is on or about to start.
  */
 export function drawTrayIcon(style: MenuBarIcon, text: string, meeting: boolean): string | null {
-  if (style === "none" && !meeting) return null;
+  if (style === "none") return null;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   const font = `${style === "filled" ? 700 : 600} ${FONT_SIZE}px system-ui, -apple-system, sans-serif`;
   ctx.font = font;
   const textWidth = Math.ceil(ctx.measureText(text).width);
-  const boxWidth = style === "none" ? 0 : Math.max(4 + textWidth + 4, 17);
-  const dotSpace = meeting ? (style === "none" ? 8 : 3) : 0;
-  const width = boxWidth + dotSpace;
+  const boxWidth = Math.max(4 + textWidth + 4, 17);
+  const width = boxWidth + (meeting ? 3 : 0);
   canvas.width = width * SCALE;
   canvas.height = HEIGHT * SCALE;
   ctx.scale(SCALE, SCALE);
@@ -53,27 +52,25 @@ export function drawTrayIcon(style: MenuBarIcon, text: string, meeting: boolean)
   ctx.strokeStyle = "#000";
   const top = (HEIGHT - BOX) / 2;
 
-  if (style !== "none") {
-    ctx.font = font;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    if (style === "filled") {
-      roundRect(ctx, 0, top, boxWidth, BOX, RADIUS);
-      ctx.fill();
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.fillText(text, boxWidth / 2, top + BOX / 2 + 0.5);
-      ctx.globalCompositeOperation = "source-over";
-    } else {
-      ctx.lineWidth = 1;
-      roundRect(ctx, 0.5, top + 0.5, boxWidth - 1, BOX - 1, RADIUS - 0.5);
-      ctx.stroke();
-      ctx.fillText(text, boxWidth / 2, top + BOX / 2 + 0.5);
-    }
+  ctx.font = font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  if (style === "filled") {
+    roundRect(ctx, 0, top, boxWidth, BOX, RADIUS);
+    ctx.fill();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillText(text, boxWidth / 2, top + BOX / 2 + 0.5);
+    ctx.globalCompositeOperation = "source-over";
+  } else {
+    ctx.lineWidth = 1;
+    roundRect(ctx, 0.5, top + 0.5, boxWidth - 1, BOX - 1, RADIUS - 0.5);
+    ctx.stroke();
+    ctx.fillText(text, boxWidth / 2, top + BOX / 2 + 0.5);
   }
 
   if (meeting) {
-    const x = style === "none" ? width / 2 : width - 3;
-    const y = style === "none" ? HEIGHT / 2 : top + 3;
+    const x = width - 3;
+    const y = top + 3;
     // A clear ring parts the dot from the square's corner.
     ctx.globalCompositeOperation = "destination-out";
     ctx.beginPath();

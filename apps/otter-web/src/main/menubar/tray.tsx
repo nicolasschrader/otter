@@ -5,6 +5,7 @@ import { MINUTE } from "../calendar/dates";
 import { useCalendarPreferences } from "../calendar/preferences";
 import { features } from "../features";
 import { clockShowsSeconds, formatClock } from "./clock-format";
+import { nextMeetingText } from "./next-meeting";
 import { playChime } from "./sounds";
 import { tellMain } from "./to-main";
 import { drawTrayIcon, iconText, meetingSoon } from "./tray-icon";
@@ -18,11 +19,11 @@ function useTrayNow(everySecond: boolean): Date {
   useEffect(() => {
     const update = () => setNow(new Date());
     const stops: (() => void)[] = [];
-    if (features.menuBarCalendar) stops.push(window.desktopBridge.on(MENU_BAR_TICK, update));
+    if (features.menuBar) stops.push(window.desktopBridge.on(MENU_BAR_TICK, update));
     if (everySecond) {
       const timer = setInterval(update, 1000);
       stops.push(() => clearInterval(timer));
-    } else if (!features.menuBarCalendar) {
+    } else if (!features.menuBar) {
       let timer: ReturnType<typeof setTimeout>;
       const next = () => {
         timer = setTimeout(
@@ -47,19 +48,28 @@ const remaining = (ms: number) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
-/** Draws the menu bar's icon and text, and sends them to main when they change. */
+/**
+ * Draws the menu bar's item and sends it to main when it changes: the icon, then the timer or the
+ * clock, then the next meeting. With none of them, main takes the item away.
+ */
 export function Tray({ events, timerEnd }: { events: CalEvent[]; timerEnd: number | null }) {
   const prefs = useCalendarPreferences();
   const now = useTrayNow(timerEnd !== null || clockShowsSeconds(prefs.menuBarClock));
-  const clock = timerEnd !== null ? remaining(timerEnd - now.getTime()) : prefs.menuBarClock;
-  const title = timerEnd !== null ? clock : clock ? formatClock(clock, now) : "";
-  // With no icon and no text there would be nothing to click.
-  const style = prefs.menuBarIcon === "none" && !title ? "outline" : prefs.menuBarIcon;
-  const meeting = prefs.menuBarMeetingDot && meetingSoon(events, now.getTime());
+  const at = now.getTime();
+  const clock =
+    timerEnd !== null
+      ? remaining(timerEnd - at)
+      : prefs.menuBarClock
+        ? formatClock(prefs.menuBarClock, now)
+        : "";
+  const meeting = prefs.menuBarNextMeeting
+    ? nextMeetingText(events, at, prefs.menuBarMeetingHours)
+    : "";
+  const title = [clock, meeting].filter(Boolean).join("   ");
   const image = drawTrayIcon(
-    style,
+    prefs.menuBarIcon,
     iconText(now, prefs.menuBarMonth, prefs.menuBarWeekday),
-    meeting,
+    prefs.menuBarMeetingDot && meetingSoon(events, at),
   );
   const tooltip = now.toLocaleDateString(undefined, { dateStyle: "full" });
 
