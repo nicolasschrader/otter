@@ -18,9 +18,7 @@ import {
   type MenuBarIcon,
 } from "../calendar/preferences";
 import { useNow } from "../calendar/time-grid";
-import { fromAccelerator, toAccelerator } from "../menubar/accelerator";
 import { formatClock } from "../menubar/clock-format";
-import { KeyControl } from "./keybindings-pane";
 import { searchableSetting } from "./settings-search";
 
 type MenuBarSettings = Pick<SyncSettings, "menuBar" | "menuBarShortcut">;
@@ -86,36 +84,6 @@ function reset<K extends keyof CalendarPreferences>(
   ) : null;
 }
 
-function ShortcutControl({
-  value,
-  onChange,
-}: {
-  value: string | null;
-  onChange: (accelerator: string | null) => void;
-}) {
-  const [recording, setRecording] = useState(false);
-  const shown = value ? fromAccelerator(value) : null;
-  return (
-    <>
-      <KeyControl
-        value={shown ?? ""}
-        recording={recording}
-        onRecordingChange={setRecording}
-        onChange={(stroke) => {
-          const accelerator = toAccelerator(stroke);
-          if (accelerator) onChange(accelerator);
-          else toast.error("Use ⌘, ⌃ or ⌥ with a key, so it doesn't catch your typing.");
-        }}
-      />
-      {value && !recording ? (
-        <Button size="sm" variant="ghost-muted" onClick={() => onChange(null)}>
-          Clear
-        </Button>
-      ) : null}
-    </>
-  );
-}
-
 /** Settings → General: Otter's item in the menu bar, whatever its modules put there. */
 export function MenuBarSection() {
   const { settings, update } = useMenuBarSettings();
@@ -131,7 +99,7 @@ export function MenuBarSection() {
             />
           ) : null
         }
-        description="Otter at the top of your screen: your next meeting, and a click for the month and what's coming up. Settings → Calendar chooses what it shows."
+        description="Otter at the top of your screen: your next meeting, and a click for the month and what's coming up. Settings → Calendar chooses what it shows; Keybindings, a shortcut to open it from any app."
         control={
           <Switch
             checked={settings?.menuBar ?? false}
@@ -141,18 +109,6 @@ export function MenuBarSection() {
           />
         }
       />
-      {settings?.menuBar ? (
-        <SettingsRow
-          {...searchableSetting("menu-bar-shortcut")}
-          description="Opens and closes the menu bar's window from any app."
-          control={
-            <ShortcutControl
-              value={settings.menuBarShortcut}
-              onChange={(menuBarShortcut) => update({ menuBarShortcut })}
-            />
-          }
-        />
-      ) : null}
     </SettingsSection>
   );
 }

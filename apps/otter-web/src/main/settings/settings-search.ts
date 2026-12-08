@@ -179,8 +179,8 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "menu-bar-shortcut",
-    title: "Keyboard shortcut",
-    pane: "general",
+    title: "Open the menu bar",
+    pane: "keybindings",
     available: features.menuBar,
     searchTerms: ["menu bar open hotkey global shortcut"],
   },
