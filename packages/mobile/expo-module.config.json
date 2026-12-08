@@ -5,7 +5,8 @@
       "OtterMobileModule",
       "OtterTalkModule",
       "OtterAgentBrowserModule",
-      "OtterAgentNotificationsModule"
+      "OtterAgentNotificationsModule",
+      "OtterAgentShortcutsModule"
     ],
     "appDelegateSubscribers": [
       "OtterAgentNotificationsSubscriber",

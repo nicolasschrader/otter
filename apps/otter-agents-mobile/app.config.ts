@@ -72,6 +72,7 @@ const config: ExpoConfig = {
   plugins: [
     "expo-router",
     "./plugins/with-agent-notifications.cjs",
+    "./plugins/with-shortcuts.cjs",
     ...(process.env.OTTER_AGENTS_RELEASE_BUILD ? ["./plugins/with-release-signing.cjs"] : []),
     "@bacons/apple-targets",
     ["expo-font", { fonts: ["../../packages/ui-native/fonts/InterVariable.ttf"] }],

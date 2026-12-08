@@ -52,6 +52,18 @@ bottom of Tools): it floats over the header's trailing buttons. Afterwards the a
 same Metro by itself, and any route opens by link: `dev.otterware.agents.dev://settings/chat`,
 `…://gallery`, `…://self-test` (each link asks "Open in…" again).
 
+## Shortcuts
+
+New Chat is an App Intent offered as an App Shortcut (`shortcuts/NewChatIntent.swift`), so it is
+in Shortcuts, Siri and Spotlight, and can go on the Action Button (Settings › Action Button ›
+Shortcut › Otter Agents › New Chat) with no setup. It must be in the app's own target for Xcode
+to find it: `plugins/with-shortcuts.cjs` copies it there at prebuild. It opens the app and hands
+`@otter/mobile`'s `OtterAgentShortcuts` module the request, which `src/frame/shortcuts.ts` takes
+once the router is ready (held across a cold launch) and does as the ask bar's New chat: the
+selected agent's new chat, in place of the chat on screen, or agent setup when there isn't one.
+To try it in the simulator, run the New Chat
+shortcut from the Shortcuts app.
+
 ## Error reports
 
 Release builds report to Sentry (`otter-agents-ios`, `SENTRY_DSN.agents` in
