@@ -1,5 +1,6 @@
 import {
   app,
+  autoUpdater,
   BrowserWindow,
   globalShortcut,
   Menu,
@@ -192,7 +193,10 @@ export function menuBar(host: MenuBarHost): MenuBar {
     pinned = false;
   }
 
-  app.on("will-quit", disable);
+  // Gone before the app closes its windows, so the one closed above isn't made again: a quit
+  // closes them after before-quit, an update's restart before it.
+  app.on("before-quit", disable);
+  autoUpdater.on("before-quit-for-update", disable);
 
   return {
     configure({ enabled: next, shortcut: keys }) {
